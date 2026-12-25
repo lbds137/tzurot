@@ -344,4 +344,15 @@ describe('memory mode real-chain: command handlers -> UserClient -> gateway rout
     expect(lastReply()).toContain('✅ **Back to normal with Lilith**');
     expect(lastReply()).toContain('What you said while Incognito was on stays out of its memory.');
   });
+
+  it('/memory incognito disable clears Fresh-only too and returns to Normal truthfully', async () => {
+    await handleModeSet(makeContext({ mode: 'fresh', character: 'lilith', timeframe: '4h' }));
+    await handleIncognitoDisable(makeContext({ character: 'lilith' }));
+
+    expect(double.getTarget(LILITH_ID).fresh).toBeNull();
+    expect(double.getTarget(LILITH_ID).incognito).toBeNull();
+    expect(lastReply()).toContain('✅ **Back to normal with Lilith**');
+    expect(lastReply()).not.toContain('stays out of its memory');
+    expect(lastReply().endsWith(OLD_COMMAND_POINTER)).toBe(true);
+  });
 });

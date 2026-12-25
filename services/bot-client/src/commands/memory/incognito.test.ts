@@ -222,6 +222,16 @@ describe('Memory Incognito Handlers', () => {
         content: expect.stringContaining('Autocomplete was unavailable'),
       });
     });
+
+    it('renders the failedAction fallback when the resolver throws', async () => {
+      mockResolvePersonalityId.mockRejectedValue(new Error('unexpected boom'));
+
+      await handleIncognitoEnable(createMockContext({ character: 'lilith' }));
+
+      const reply = (mockEditReply.mock.calls.at(-1)?.[0] as { content: string }).content;
+      expect(reply).toContain('enable incognito mode');
+      expect(reply).not.toContain('Incognito is on');
+    });
   });
 
   describe('handleIncognitoDisable', () => {
@@ -339,6 +349,31 @@ describe('Memory Incognito Handlers', () => {
 
       expect(mockResolvePersonalityId).not.toHaveBeenCalled();
       expect(stub.setSessionMode).not.toHaveBeenCalled();
+    });
+
+    it('stops without calling gateway when character is not found or autocomplete is unavailable', async () => {
+      mockResolvePersonalityId.mockResolvedValueOnce({ kind: 'not-found' });
+      await handleIncognitoDisable(createMockContext({ character: 'unknown' }));
+      expect(mockEditReply).toHaveBeenLastCalledWith({
+        content: expect.stringContaining('unknown'),
+      });
+
+      mockResolvePersonalityId.mockResolvedValueOnce({ kind: 'unavailable' });
+      await handleIncognitoDisable(createMockContext({ character: 'lilith' }));
+      expect(mockEditReply).toHaveBeenLastCalledWith({
+        content: expect.stringContaining('Autocomplete was unavailable'),
+      });
+      expect(stub.setSessionMode).not.toHaveBeenCalled();
+    });
+
+    it('renders the failedAction fallback when the resolver or gateway throws', async () => {
+      mockResolvePersonalityId.mockRejectedValue(new Error('unexpected boom'));
+
+      await handleIncognitoDisable(createMockContext({ character: 'lilith' }));
+
+      const reply = (mockEditReply.mock.calls.at(-1)?.[0] as { content: string }).content;
+      expect(reply).toContain('disable incognito mode');
+      expect(reply).not.toContain('Back to normal');
     });
   });
 

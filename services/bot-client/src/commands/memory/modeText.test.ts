@@ -314,6 +314,19 @@ describe('old command repoint formatters', () => {
       'You were already off the record, so nothing from this chat is kept either.'
     );
     expect(combined.endsWith(OLD_COMMAND_POINTER)).toBe(true);
+
+    const globalOffRecord = formatOldFreshEnableReply({
+      entry: makeEntry({ mode: 'fresh' }),
+      effectiveMode: 'incognito',
+      previousMode: 'normal',
+      characterName: 'Lilith',
+      allSession: { mode: 'offRecord', expiresAt: null },
+    });
+    expect(globalOffRecord).toContain(
+      'You set Fresh for Lilith, but Off the record is on for all characters until you turn it off, so Incognito applies here too.'
+    );
+    expect(globalOffRecord).not.toContain('You were already off the record');
+    expect(globalOffRecord.endsWith(OLD_COMMAND_POINTER)).toBe(true);
   });
 
   it('appends "This chat is still not kept." on fresh disable when result is Off the record', () => {

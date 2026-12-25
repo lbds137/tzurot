@@ -207,7 +207,7 @@ export function formatOldIncognitoDisableReply(input: ModeSetReplyInput): string
 /** Build the repointed `/memory fresh enable` reply from the post-write mode read. */
 export function formatOldFreshEnableReply(input: ModeSetReplyInput): string {
   const parts = [formatModeSetReply(input)];
-  if (input.effectiveMode === 'incognito') {
+  if (input.entry.mode === 'incognito') {
     parts.push('You were already off the record, so nothing from this chat is kept either.');
   }
   parts.push(OLD_COMMAND_POINTER);

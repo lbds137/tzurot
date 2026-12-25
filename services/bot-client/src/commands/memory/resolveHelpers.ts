@@ -13,11 +13,10 @@ import {
 } from '../../utils/apiCheck.js';
 import type { UserClient } from '@tzurot/clients';
 import { getPersonalityName, resolvePersonalityId } from './autocomplete.js';
-import { ALL_CHARACTERS_LABEL } from './modeText.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
 
-export const ALL_PERSONALITIES_LABEL = ALL_CHARACTERS_LABEL;
+export const ALL_PERSONALITIES_LABEL = 'all characters';
 
 /**
  * Shared resolve-or-reply core. Maps a {@link ResolvedPersonality} to either the
