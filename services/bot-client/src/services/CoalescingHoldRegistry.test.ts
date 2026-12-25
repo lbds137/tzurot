@@ -8,6 +8,7 @@ import {
   type Message,
 } from 'discord.js';
 import { COALESCING } from '@tzurot/common-types/constants/message';
+import { PROXY_REPOST } from '@tzurot/common-types/constants/timing';
 import type { ProxyMessageLookupResult } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -2092,6 +2093,151 @@ describe('CoalescingHoldRegistry', () => {
       expect(loggerMocks.info).not.toHaveBeenCalledWith(
         expect.anything(),
         'Dropping held survivor: message was deleted during hold'
+      );
+    });
+
+    it('keeps a young deleted survivor when PluralKit returns not-found within LOOKUP_GRACE_MS', async () => {
+      const slot = buildSlot('activation');
+      const now = Date.now();
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      const fetchM2 = vi.fn().mockRejectedValue(discordApiError(RESTJSONErrorCodes.UnknownMessage));
+
+      const m1 = messageWithFetch('m1', 'u1', now - 10_000, fetchM1);
+      const m2 = messageWithFetch(
+        'm2',
+        'u2',
+        now - (PROXY_REPOST.LOOKUP_GRACE_MS - 1_000),
+        fetchM2
+      );
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+
+      expect(lookupPluralKitMessageMock).toHaveBeenCalledTimes(1);
+      expect(lookupPluralKitMessageMock).toHaveBeenCalledWith('m2');
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+      expect(chatManager.submitChatJob.mock.calls[1][0]).toMatchObject({
+        message: expect.objectContaining({ id: 'm2' }),
+        skipUserMessageSave: true,
+      });
+    });
+
+    it('skips late survivor submission when the hold deadline fires while the liveness fetch is pending', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      let resolveM2Fetch!: (value: unknown) => void;
+      const fetchM2 = vi.fn().mockImplementation(
+        () =>
+          new Promise(resolve => {
+            resolveM2Fetch = resolve;
+          })
+      );
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+      const pendingCycleId = registry.getEntry('channel-1', 'pers-1')?.cycleId;
+      expect(pendingCycleId).toBeDefined();
+      expect(fetchM2).toHaveBeenCalledTimes(1);
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(COALESCING.HOLD_DEADLINE_MS + 10);
+      expect(registry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+
+      resolveM2Fetch({ id: 'm2' });
+      await flushDetachedFanOut();
+
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+      expect(loggerMocks.debug).toHaveBeenCalledWith(
+        { channelId: 'channel-1', personalityId: 'pers-1', cycleId: pendingCycleId },
+        expect.any(String)
+      );
+    });
+
+    it('does not double-submit when the deadline settles a newer held message while the older survivor fetch is pending', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      let resolveM2Fetch!: (value: unknown) => void;
+      const fetchM2 = vi.fn().mockImplementation(
+        () =>
+          new Promise(resolve => {
+            resolveM2Fetch = resolve;
+          })
+      );
+      const fetchM3 = vi.fn().mockResolvedValue({ id: 'm3' });
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+      const m3 = messageWithFetch('m3', 'u3', 3_000, fetchM3);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+      const m2CycleId = registry.getEntry('channel-1', 'pers-1')?.cycleId;
+      expect(m2CycleId).toBeDefined();
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m3, slot), slot, nsfwGate);
+
+      // Deadline fires on m2's cycle: settles and submits m3 (call #2 total, #1 for the burst).
+      await vi.advanceTimersByTimeAsync(COALESCING.HOLD_DEADLINE_MS + 10);
+      await flushDetachedFanOut();
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+      expect(chatManager.submitChatJob.mock.calls[1][0].message.id).toBe('m3');
+
+      // Now m2's pending fetch resolves alive: stale cycle must NOT submit m2.
+      resolveM2Fetch({ id: 'm2' });
+      await flushDetachedFanOut();
+
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(2);
+      expect(loggerMocks.debug).toHaveBeenCalledWith(
+        { channelId: 'channel-1', personalityId: 'pers-1', cycleId: m2CycleId },
+        expect.any(String)
+      );
+    });
+
+    it('skips late survivor submission when clear() runs while the liveness fetch is pending', async () => {
+      const slot = buildSlot('activation');
+      const fetchM1 = vi.fn().mockResolvedValue({ id: 'm1' });
+      let resolveM2Fetch!: (value: unknown) => void;
+      const fetchM2 = vi.fn().mockImplementation(
+        () =>
+          new Promise(resolve => {
+            resolveM2Fetch = resolve;
+          })
+      );
+
+      const m1 = messageWithFetch('m1', 'u1', 1_000, fetchM1);
+      const m2 = messageWithFetch('m2', 'u2', 2_000, fetchM2);
+
+      await registry.submitOrHoldSlot(buildFanOutInput(m1, slot), slot, nsfwGate);
+      await registry.submitOrHoldSlot(buildFanOutInput(m2, slot), slot, nsfwGate);
+
+      await registry.release('channel-1', 'pers-1', 'job-1-m1');
+      await flushDetachedFanOut();
+      const pendingCycleId = registry.getEntry('channel-1', 'pers-1')?.cycleId;
+      expect(pendingCycleId).toBeDefined();
+
+      registry.clear();
+      expect(registry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+
+      resolveM2Fetch({ id: 'm2' });
+      await flushDetachedFanOut();
+
+      expect(chatManager.submitChatJob).toHaveBeenCalledTimes(1);
+      expect(registry.getEntry('channel-1', 'pers-1')).toBeUndefined();
+      expect(loggerMocks.debug).toHaveBeenCalledWith(
+        { channelId: 'channel-1', personalityId: 'pers-1', cycleId: pendingCycleId },
+        expect.any(String)
       );
     });
   });
