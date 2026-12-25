@@ -57,7 +57,11 @@ import {
   type SurvivorSubmitOpts,
 } from './coalescingHoldability.js';
 import { startBoundedPendingSaveDrain, teardownFailedDrainCycle } from './coalescingSaveDrain.js';
-import { handleReleasedSurvivor } from './heldMessageCheck.js';
+import {
+  handleReleasedSurvivor,
+  handoffReleasedSurvivor,
+  isReleasedSurvivorCycleCurrent,
+} from './heldMessageCheck.js';
 import type { RuntimeEntry, StartFanOutInput } from './multiTagCoordinatorHelpers.js';
 import type { ResolvedSlot } from './SlotResolver.js';
 
@@ -132,11 +136,27 @@ export class CoalescingHoldRegistry {
       releaseContext?.survivorMessageId === input.message.id &&
       this.entries.get(key)?.cycleId === releaseContext.cycleId
     ) {
+      const epochAtRelease = this.clearEpoch;
       this.pendingReleases.delete(key);
       return handleReleasedSurvivor(input, personalityId, releaseContext, {
         onGone: this.releaseCycle.bind(this),
-        onAlive: opts =>
-          this.submitInFlightCycle(releaseContext.cycleId, input, resolved, nsfwGate, opts),
+        onAlive: opts => {
+          if (
+            !isReleasedSurvivorCycleCurrent({
+              epochAtRelease,
+              currentEpoch: this.clearEpoch,
+              expectedCycleId: releaseContext.cycleId,
+              currentEntry: this.entries.get(key),
+            })
+          ) {
+            logger.debug(
+              { channelId, personalityId, cycleId: releaseContext.cycleId },
+              'Skipping released survivor submit: hold cycle became stale during liveness check'
+            );
+            return Promise.resolve({ kind: 'held' as const });
+          }
+          return this.submitInFlightCycle(releaseContext.cycleId, input, resolved, nsfwGate, opts);
+        },
       });
     }
 
@@ -492,71 +512,21 @@ export class CoalescingHoldRegistry {
    * promotion path (whose remaining skipped contexts derive their wire ids).
    */
   private beginSurvivorCycle(opts: BeginSurvivorCycleOpts): void {
-    const {
-      channelId,
-      personalityId,
-      survivor,
-      skipped,
-      skippedContexts,
-      previousJobId,
-      reason,
-      holdStartedAt,
-    } = opts;
-    const key = this.keyFor(channelId, personalityId);
+    const key = this.keyFor(opts.channelId, opts.personalityId);
     // Transition the old entry into the new in-flight entry for the survivor,
     // carrying any saves still awaiting so the successor waits for them too.
     const nextEntry = this.createInFlightEntry(
-      channelId,
-      personalityId,
+      opts.channelId,
+      opts.personalityId,
       this.entries.get(key)?.pendingSaves
     );
-    nextEntry.survivorCreatedTimestamp = survivor.input.message.createdTimestamp;
-    const handoff: PendingSurvivorRelease = {
+    nextEntry.survivorCreatedTimestamp = opts.survivor.input.message.createdTimestamp;
+    handoffReleasedSurvivor({
+      ...opts,
+      key,
       cycleId: nextEntry.cycleId,
-      survivorMessageId: survivor.input.message.id,
-      skippedMessages: skipped,
-      skippedContexts,
-      turnMode: survivor.turnMode,
-    };
-    this.pendingReleases.set(key, handoff);
-
-    logger.info(
-      {
-        channelId,
-        personalityId,
-        previousJobId,
-        survivorMessageId: survivor.input.message.id,
-        skippedCount: skipped.length,
-        skippedMessageIds: skipped.map(s => s.messageId),
-        reason,
-        holdDurationMs: Date.now() - holdStartedAt,
-      },
-      'Releasing coalesced survivor trigger'
-    );
-
-    // Detached on purpose: the survivor's full submission (gates, config
-    // resolve, context build, gateway POST, putEntry) must not hold the
-    // channel's ordering loop while it runs. The state transition above is
-    // complete before this call, so the release still happens strictly after
-    // delivery — only the survivor's submission is asynchronous now.
-    void this.onReleaseFanOut({
-      ...survivor.input,
-      slots: [survivor.resolved],
-      truncated: false,
-    })
-      .catch((err: unknown) => {
-        logger.error(
-          { err, channelId, personalityId },
-          'Detached survivor fan-out threw unexpectedly'
-        );
-      })
-      .finally(() => {
-        // If the survivor never consumed the handoff (a refused fan-out, e.g.
-        // shuttingDown, or the release call throwing), clear it — a stale
-        // handoff must not leak onto a later, unrelated trigger for this pair.
-        if (this.pendingReleases.get(key) === handoff) {
-          this.pendingReleases.delete(key);
-        }
-      });
+      pendingReleases: this.pendingReleases,
+      onReleaseFanOut: this.onReleaseFanOut,
+    });
   }
 }
