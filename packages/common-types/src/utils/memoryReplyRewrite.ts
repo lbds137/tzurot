@@ -35,22 +35,64 @@ export function rewriteReplyInExchangeText(text: string, newReply: string): stri
   return splitMemoryContent(rewritten) === null ? null : rewritten;
 }
 
+const LEGACY_DISPLAY_PREFIX_RE = /^\[.+?\]: (.*)$/s;
+
 /**
- * Replace the user message in a stored exchange text, keeping any user-part or
- * trailing referenced-content block and the assistant reply.
- *
- * @returns the new text, or `null` when the stored text is not in the template
- * or the new user text would make the result unparseable or fail round-trip
- * parsing (e.g. containing `\n{assistant}: ` or smuggling a referenced block).
+ * Resolve the replacement user body when `userBody` matches `previousUser`
+ * (or its legacy `[DisplayName]: `-stripped form):
+ * - exact or whitespace-normalized match -> `newUser`
+ * - attachment/transcript tail (`${candidate}\n\n...`) -> `newUser + tail`
+ * - otherwise -> `null` (compare-and-swap guard: refuse to clobber).
  */
-export function rewriteUserInExchangeText(text: string, newUser: string): string | null {
+function resolveReplacementUser(
+  userBody: string,
+  previousUser: string,
+  newUser: string
+): string | null {
+  const candidates = [previousUser];
+  const prefixMatch = LEGACY_DISPLAY_PREFIX_RE.exec(previousUser);
+  if (prefixMatch !== null) {
+    candidates.push(prefixMatch[1]);
+  }
+  const normalizedBody = userBody.replace(/\s+/g, '');
+  for (const candidate of candidates) {
+    if (userBody === candidate || normalizedBody === candidate.replace(/\s+/g, '')) {
+      return newUser;
+    }
+    if (candidate.length > 0 && userBody.startsWith(`${candidate}\n\n`)) {
+      return newUser + userBody.slice(candidate.length);
+    }
+  }
+  return null;
+}
+
+/**
+ * Replace the user message in a stored exchange text using compare-and-swap
+ * against `previousUser`, keeping any attachment/transcript tail, user-part or
+ * trailing referenced-content block, and assistant reply.
+ *
+ * @returns the new text, or `null` when the stored text is not in the
+ * template, its user half does not match `previousUser`, or the replacement
+ * would fail round-trip parsing (e.g. containing `\n{assistant}: ` or smuggling
+ * a referenced block).
+ */
+export function rewriteUserInExchangeText(
+  text: string,
+  previousUser: string,
+  newUser: string
+): string | null {
   if (splitMemoryContent(text) === null) {
     return null;
   }
   const sepIndex = text.indexOf(ASSISTANT_SEPARATOR);
   const userSegment = text.slice(USER_PREFIX.length, sepIndex);
   const userRef = REFERENCED_BLOCK_RE.exec(userSegment)?.[0] ?? '';
-  const rewritten = USER_PREFIX + newUser + userRef + text.slice(sepIndex);
+  const userBody = userSegment.slice(0, userSegment.length - userRef.length);
+  const replacementUser = resolveReplacementUser(userBody, previousUser, newUser);
+  if (replacementUser === null) {
+    return null;
+  }
+  const rewritten = USER_PREFIX + replacementUser + userRef + text.slice(sepIndex);
   const parsed = splitMemoryContent(rewritten);
-  return parsed?.user === newUser ? rewritten : null;
+  return parsed?.user === replacementUser ? rewritten : null;
 }

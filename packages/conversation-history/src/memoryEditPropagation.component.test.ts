@@ -108,6 +108,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
           where: { id: memoryId },
           data: { content, factsExtractedAt: null },
         });
+        return true;
       }),
       enqueueFactExtraction: vi.fn(async params => {
         enqueued.push(params);
@@ -144,6 +145,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-1'],
+        previousUserContent: 'old prompt',
         newUserContent: 'edited prompt',
       },
       hooks
@@ -157,7 +159,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
     expect(p2.text).toBe('not an exchange template');
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({ pendingMemoryId: PENDING_2 }),
-      'Skipping user-edit pending memory rewrite: text does not match exchange template'
+      'Skipping user-edit pending memory rewrite: text does not match exchange template or previous content'
     );
   });
 
@@ -182,6 +184,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-2'],
+        previousUserContent: 'I own a dog',
         newUserContent: 'I own a cat',
       },
       hooks
@@ -234,6 +237,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-locked'],
+        previousUserContent: 'original',
         newUserContent: 'changed',
       },
       hooks
@@ -285,6 +289,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-skip'],
+        previousUserContent: 'chunked',
         newUserContent: 'updated',
       },
       hooks
@@ -298,7 +303,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
     );
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({ memoryId: MEM_2 }),
-      'Skipping user-edit memory rewrite: content does not match exchange template'
+      'Skipping user-edit memory rewrite: content does not match exchange template or previous content'
     );
   });
 
@@ -390,6 +395,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-facts'],
+        previousUserContent: 'old fact',
         newUserContent: 'new fact',
       },
       hooks
@@ -433,6 +439,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-fresh'],
+        previousUserContent: 'fresh msg',
         newUserContent: 'edited fresh msg',
       },
       hooks
@@ -472,6 +479,7 @@ describe('memoryEditPropagation (PGLite component)', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['discord-msg-legacy'],
+        previousUserContent: 'legacy msg',
         newUserContent: 'edited legacy msg',
       },
       hooks
@@ -484,6 +492,98 @@ describe('memoryEditPropagation (PGLite component)', () => {
         sourceMemoryIds: [MEM_1],
       },
     ]);
+  });
+
+  it('preserves attachment description tails when rewriting an edited caption', async () => {
+    await prisma.memory.create({
+      data: {
+        id: MEM_1,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!',
+        messageIds: ['discord-msg-attach'],
+        senders: [],
+        factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+    });
+    const { hooks, written, enqueued } = makeHooks();
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['discord-msg-attach'],
+        previousUserContent: 'look at this',
+        newUserContent: 'look at my cat',
+      },
+      hooks
+    );
+
+    expect(written).toEqual([
+      {
+        memoryId: MEM_1,
+        content: '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!',
+      },
+    ]);
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_1 } });
+    expect(mem.content).toBe(
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!'
+    );
+    expect(enqueued).toEqual([
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        sourceMemoryIds: [MEM_1],
+      },
+    ]);
+  });
+
+  it('leaves a hand-edited memory and its facts untouched when stored user half does not match previousUserContent', async () => {
+    const extractedAt = new Date('2026-01-01T00:00:00Z');
+    await prisma.memory.create({
+      data: {
+        id: MEM_1,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: '{user}: hand-edited memory\n{assistant}: reply',
+        messageIds: ['discord-msg-mismatch'],
+        senders: [],
+        factsExtractedAt: extractedAt,
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: FACT_ACTIVE,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        statement: 'Curated fact',
+        sourceMemoryIds: [MEM_1],
+      },
+    });
+    const { hooks, written, enqueued } = makeHooks();
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['discord-msg-mismatch'],
+        previousUserContent: 'original discord text',
+        newUserContent: 'edited discord text',
+      },
+      hooks
+    );
+
+    expect(written).toEqual([]);
+    expect(enqueued).toEqual([]);
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_1 } });
+    expect(mem.content).toBe('{user}: hand-edited memory\n{assistant}: reply');
+    expect(mem.factsExtractedAt).toEqual(extractedAt);
+    const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ACTIVE } });
+    expect(fact.visibility).toBe('normal');
   });
 
   it('retireFactsOfMemories returns 0 for an empty list without touching the DB', async () => {

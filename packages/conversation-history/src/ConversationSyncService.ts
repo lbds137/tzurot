@@ -237,6 +237,7 @@ export class ConversationSyncService {
           personalityId,
           personaId: dbMsg.personaId,
           discordMessageIds: dbMsg.discordMessageId,
+          previousUserContent: dbMsg.content,
           newUserContent,
         },
         this.editHooks

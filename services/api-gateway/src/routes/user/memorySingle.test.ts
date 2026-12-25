@@ -61,6 +61,7 @@ import {
   handleSetMemoryLock,
   handleDeleteMemory,
   writeMemoryContent,
+  writeMemoryContentIfUnlocked,
 } from './memorySingle.js';
 import { getOwnedPersonaIds } from './memoryHelpers.js';
 import { resolveProvisionedUserId } from '../../utils/resolveProvisionedUserId.js';
@@ -834,6 +835,70 @@ describe('memorySingle handlers', () => {
         summaryLastError: null,
         factsExtractedAt: null,
       });
+    });
+  });
+
+  describe('writeMemoryContentIfUnlocked', () => {
+    it('returns true and writes content, summary reset, and vector when unlocked', async () => {
+      const result = await writeMemoryContentIfUnlocked(
+        mockPrisma as unknown as PrismaClient,
+        TEST_MEMORY_ID,
+        'edited content',
+        { clearFactsExtractedAt: true }
+      );
+
+      expect(result).toBe(true);
+      expect(mockPrisma.memory.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: TEST_MEMORY_ID, isLocked: false },
+          data: expect.objectContaining({
+            content: 'edited content',
+            assistantSummary: null,
+            factsExtractedAt: null,
+          }),
+        })
+      );
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns false when memory is locked (P2025 on isLocked: false guard)', async () => {
+      // Simulate a DB row with isLocked = true: an update carrying isLocked: false
+      // matches 0 rows and raises P2025, whereas an unguarded update would succeed.
+      mockPrisma.memory.update.mockImplementation(
+        async (args: { where: { id: string; isLocked?: boolean } }) => {
+          if (args.where.isLocked === false) {
+            throw Object.assign(new Error('Record to update not found'), { code: 'P2025' });
+          }
+          return defaultMemory;
+        }
+      );
+
+      const result = await writeMemoryContentIfUnlocked(
+        mockPrisma as unknown as PrismaClient,
+        TEST_MEMORY_ID,
+        'edited content',
+        { clearFactsExtractedAt: true }
+      );
+
+      expect(result).toBe(false);
+      expect(mockPrisma.memory.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: TEST_MEMORY_ID, isLocked: false },
+        })
+      );
+    });
+
+    it('rethrows non-P2025 database errors', async () => {
+      mockPrisma.memory.update.mockRejectedValue(new Error('connection lost'));
+
+      await expect(
+        writeMemoryContentIfUnlocked(
+          mockPrisma as unknown as PrismaClient,
+          TEST_MEMORY_ID,
+          'edited content'
+        )
+      ).rejects.toThrow('connection lost');
     });
   });
 });

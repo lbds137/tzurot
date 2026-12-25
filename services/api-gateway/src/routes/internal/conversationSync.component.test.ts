@@ -23,6 +23,7 @@ import {
 } from '@tzurot/common-types/services/SystemSettingsService';
 import { ConversationHistoryService } from '@tzurot/conversation-history';
 import { handleSyncConversation } from './conversationSync.js';
+import { writeMemoryContentIfUnlocked } from '../user/memorySingle.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
 const OWNER_ID = '6a1b0f66-1111-4000-8000-000000000001';
@@ -432,5 +433,113 @@ describe('POST /internal/conversation/sync (PGLite, user edit propagation)', () 
     const firstJobId = (factQueueAddMock.mock.calls[0][2] as { jobId: string }).jobId;
     const secondJobId = (factQueueAddMock.mock.calls[1][2] as { jobId: string }).jobId;
     expect(firstJobId).not.toBe(secondJobId);
+  });
+
+  it('preserves an attachment-description tail when editing the user caption', async () => {
+    await setExtractionEnabled(true);
+    await history.addMessage({
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      personaId: PERSONA_ID,
+      role: MessageRole.User,
+      content: 'look at this',
+      guildId: null,
+      discordMessageId: ORIGINAL,
+      timestamp: at(0),
+    });
+    await prisma.memory.create({
+      data: {
+        id: MEMORY_ID,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!',
+        senders: [],
+        channelId: CHANNEL_ID,
+        messageIds: [ORIGINAL],
+        factsExtractedAt: new Date('2026-01-01T00:02:00Z'),
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: FACT_ACTIVE_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        statement: 'User shared a photo',
+        tier: 'observed',
+        sourceMemoryIds: [MEMORY_ID],
+      },
+    });
+
+    const result = await syncSeeing([{ seconds: 0, content: 'look at my cat' }]);
+
+    expect(result).toEqual({ updated: 1, deleted: 0 });
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEMORY_ID } });
+    expect(mem.content).toBe(
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!'
+    );
+    expect(mem.factsExtractedAt).toBeNull();
+    const activeFact = await prisma.memoryFact.findUniqueOrThrow({
+      where: { id: FACT_ACTIVE_ID },
+    });
+    expect(activeFact.visibility).toBe('deleted');
+    expect(factQueueAddMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a hand-edited memory and keeps its facts normal on compare-and-swap mismatch', async () => {
+    await setExtractionEnabled(true);
+    await addRow(MessageRole.User, 0);
+    await prisma.memory.create({
+      data: {
+        id: MEMORY_ID,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: '{user}: user hand-edited this memory\n{assistant}: hi back',
+        senders: [],
+        channelId: CHANNEL_ID,
+        messageIds: [ORIGINAL],
+        factsExtractedAt: new Date('2026-01-01T00:02:00Z'),
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: FACT_ACTIVE_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        statement: 'Fact from hand-edited memory',
+        tier: 'observed',
+        sourceMemoryIds: [MEMORY_ID],
+      },
+    });
+
+    const result = await syncSeeing([{ seconds: 0, content: 'lu: edited wording' }]);
+
+    expect(result).toEqual({ updated: 1, deleted: 0 });
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEMORY_ID } });
+    expect(mem.content).toBe('{user}: user hand-edited this memory\n{assistant}: hi back');
+    expect(mem.factsExtractedAt).not.toBeNull();
+    const activeFact = await prisma.memoryFact.findUniqueOrThrow({
+      where: { id: FACT_ACTIVE_ID },
+    });
+    expect(activeFact.visibility).toBe('normal');
+    expect(factQueueAddMock).not.toHaveBeenCalled();
+  });
+
+  it('writeMemoryContentIfUnlocked returns false and leaves a locked row untouched in PGLite', async () => {
+    await seedEditableTurn({ isLocked: true });
+
+    const didWrite = await writeMemoryContentIfUnlocked(
+      prisma,
+      MEMORY_ID,
+      '{user}: should not overwrite\n{assistant}: hi back',
+      { clearFactsExtractedAt: true }
+    );
+
+    expect(didWrite).toBe(false);
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEMORY_ID } });
+    expect(mem.content).toBe(
+      `{user}: ${STORED_TEXT}\n\n[Referenced content: prior msg]\n{assistant}: hi back`
+    );
+    expect(mem.factsExtractedAt).not.toBeNull();
+    expect(mem.assistantSummary).toBe('Old neutral summary');
   });
 });

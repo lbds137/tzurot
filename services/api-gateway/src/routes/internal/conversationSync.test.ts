@@ -258,7 +258,7 @@ describe('POST /api/internal/conversation/sync', () => {
       expect(response.status).toBe(200);
       expect(memoryUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: MEMORY_ID },
+          where: { id: MEMORY_ID, isLocked: false },
           data: expect.objectContaining({
             content: '{user}: observed content\n{assistant}: reply',
             factsExtractedAt: null,
@@ -316,6 +316,39 @@ describe('POST /api/internal/conversation/sync', () => {
 
       expect(response.status).toBe(200);
       expect(queueAdd).not.toHaveBeenCalled();
+    });
+
+    it('skips fact retirement and FactExtraction enqueue when memory became locked concurrently (P2025)', async () => {
+      runSyncSpy.mockRestore();
+      const { prisma, memoryUpdate, executeRaw } = makeEditPrisma();
+      memoryUpdate.mockRejectedValueOnce(
+        Object.assign(new Error('Record to update not found'), { code: 'P2025' })
+      );
+      const settings = new SystemSettingsService(prisma as unknown as PrismaClient);
+      await settings.prime();
+      registerSystemSettings(settings);
+      const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const testApp = express();
+      testApp.use(express.json());
+      testApp.post(
+        '/internal/conversation/sync',
+        handleSyncConversation({
+          prisma: prisma as unknown as PrismaClient,
+          factExtractionQueue: { add: queueAdd } as unknown as Queue,
+          ...stubRouteResolvers(),
+        })
+      );
+
+      const response = await request(testApp).post('/internal/conversation/sync').send(VALID_BODY);
+
+      expect(response.status).toBe(200);
+      expect(queueAdd).not.toHaveBeenCalled();
+      // Only the embedding SQL inside the rolled-back $transaction was constructed;
+      // no UPDATE memory_facts retirement query ran.
+      for (const call of executeRaw.mock.calls) {
+        const sql = (call[0] as TemplateStringsArray).join('?');
+        expect(sql).not.toContain('UPDATE memory_facts');
+      }
     });
   });
 });

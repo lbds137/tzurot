@@ -129,6 +129,7 @@ describe('propagateUserEditToMemories', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['', ''],
+        previousUserContent: 'old',
         newUserContent: 'edited',
       },
       hooks
@@ -138,8 +139,8 @@ describe('propagateUserEditToMemories', () => {
     expect(memoryFindMany).not.toHaveBeenCalled();
   });
 
-  it('updates pending_memories BEFORE querying long-term memories', async () => {
-    const { prisma, pendingUpdateMany, memoryFindMany } = makePrisma({
+  it('updates pending_memories BEFORE querying long-term memories with exact query parameters', async () => {
+    const { prisma, $queryRaw, pendingUpdateMany, memoryFindMany } = makePrisma({
       pendingRows: [{ id: 'p-1', text: '{user}: old\n{assistant}: reply' }],
       memories: [
         {
@@ -152,7 +153,7 @@ describe('propagateUserEditToMemories', () => {
       ],
       factsRetired: 1,
     });
-    const writeMemoryContent = vi.fn().mockResolvedValue(undefined);
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
     const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
 
     await propagateUserEditToMemories(
@@ -161,12 +162,33 @@ describe('propagateUserEditToMemories', () => {
         channelId: CHANNEL_ID,
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
-        discordMessageIds: ['d-1'],
+        discordMessageIds: ['', 'd-1'],
+        previousUserContent: 'old',
         newUserContent: 'new',
       },
       { writeMemoryContent, enqueueFactExtraction }
     );
 
+    expect($queryRaw.mock.calls[0]?.slice(1)).toEqual([PERSONALITY_ID, PERSONA_ID, ['d-1'], 100]);
+    expect(memoryFindMany).toHaveBeenCalledWith({
+      where: {
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        visibility: 'normal',
+        type: 'memory',
+        isSummarized: false,
+        messageIds: { hasSome: ['d-1'] },
+      },
+      select: {
+        id: true,
+        content: true,
+        isLocked: true,
+        chunkGroupId: true,
+        factsExtractedAt: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+    });
     expect(pendingUpdateMany).toHaveBeenCalledWith({
       where: { id: 'p-1' },
       data: { text: '{user}: new\n{assistant}: reply' },
@@ -182,11 +204,11 @@ describe('propagateUserEditToMemories', () => {
     });
   });
 
-  it('skips locked, chunked, off-template, and unchanged memories with appropriate logs', async () => {
-    const { prisma, $executeRaw } = makePrisma({
+  it('skips locked, chunked, off-template, mismatched, and unchanged memories with appropriate logs', async () => {
+    const { prisma, pendingUpdateMany, $executeRaw } = makePrisma({
       pendingRows: [
         { id: 'p-bad', text: 'off template' },
-        { id: 'p-same', text: '{user}: edited\n{assistant}: reply' },
+        { id: 'p-mismatch', text: '{user}: hand edited\n{assistant}: reply' },
       ],
       memories: [
         {
@@ -211,15 +233,15 @@ describe('propagateUserEditToMemories', () => {
           factsExtractedAt: null,
         },
         {
-          id: 'mem-same',
-          content: '{user}: edited\n{assistant}: reply',
+          id: 'mem-mismatch',
+          content: '{user}: hand edited\n{assistant}: reply',
           isLocked: false,
           chunkGroupId: null,
-          factsExtractedAt: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
         },
       ],
     });
-    const writeMemoryContent = vi.fn().mockResolvedValue(undefined);
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
     const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
 
     await propagateUserEditToMemories(
@@ -229,11 +251,13 @@ describe('propagateUserEditToMemories', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['d-1'],
+        previousUserContent: 'old',
         newUserContent: 'edited',
       },
       { writeMemoryContent, enqueueFactExtraction }
     );
 
+    expect(pendingUpdateMany).not.toHaveBeenCalled();
     expect(writeMemoryContent).not.toHaveBeenCalled();
     expect($executeRaw).not.toHaveBeenCalled();
     expect(enqueueFactExtraction).not.toHaveBeenCalled();
@@ -247,11 +271,135 @@ describe('propagateUserEditToMemories', () => {
     );
     expect(mockWarn).toHaveBeenCalledWith(
       expect.objectContaining({ memoryId: 'mem-off' }),
-      'Skipping user-edit memory rewrite: content does not match exchange template'
+      'Skipping user-edit memory rewrite: content does not match exchange template or previous content'
+    );
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ memoryId: 'mem-mismatch' }),
+      'Skipping user-edit memory rewrite: content does not match exchange template or previous content'
     );
     expect(mockWarn).toHaveBeenCalledWith(
       expect.objectContaining({ pendingMemoryId: 'p-bad' }),
-      'Skipping user-edit pending memory rewrite: text does not match exchange template'
+      'Skipping user-edit pending memory rewrite: text does not match exchange template or previous content'
+    );
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ pendingMemoryId: 'p-mismatch' }),
+      'Skipping user-edit pending memory rewrite: text does not match exchange template or previous content'
+    );
+  });
+
+  it('skips pending and long-term writes when rewritten text equals stored text', async () => {
+    const { prisma, pendingUpdateMany, $executeRaw } = makePrisma({
+      pendingRows: [{ id: 'p-same', text: '{user}: edited\n{assistant}: reply' }],
+      memories: [
+        {
+          id: 'mem-same',
+          content: '{user}: edited\n{assistant}: reply',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+    });
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
+    const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+    // Legacy [Name]: prefix matches the stored user half, and newUserContent
+    // equals the already-stored text, exercising the `rewritten === existing`
+    // short-circuit on both pending and long-term rows.
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['d-1'],
+        previousUserContent: '[Alice]: edited',
+        newUserContent: 'edited',
+      },
+      { writeMemoryContent, enqueueFactExtraction }
+    );
+
+    expect(pendingUpdateMany).not.toHaveBeenCalled();
+    expect(writeMemoryContent).not.toHaveBeenCalled();
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(enqueueFactExtraction).not.toHaveBeenCalled();
+  });
+
+  it('preserves attachment description tails during user-edit rewrite', async () => {
+    const { prisma, pendingUpdateMany } = makePrisma({
+      pendingRows: [
+        { id: 'p-1', text: '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!' },
+      ],
+      memories: [
+        {
+          id: MEM_1,
+          content: '{user}: look at this\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+    });
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['d-1'],
+        previousUserContent: 'look at this',
+        newUserContent: 'look at my cat',
+      },
+      { writeMemoryContent }
+    );
+
+    expect(pendingUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'p-1' },
+      data: { text: '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!' },
+    });
+    expect(writeMemoryContent).toHaveBeenCalledWith(
+      MEM_1,
+      '{user}: look at my cat\n\n[Image: cat.jpg]\nA cat\n{assistant}: Cute!'
+    );
+  });
+
+  it('excludes memories when writeMemoryContent returns false (concurrently locked)', async () => {
+    const { prisma, $executeRaw } = makePrisma({
+      memories: [
+        {
+          id: MEM_1,
+          content: '{user}: old\n{assistant}: reply',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      factsRetired: 1,
+    });
+    const writeMemoryContent = vi.fn().mockResolvedValue(false);
+    const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['d-1'],
+        previousUserContent: 'old',
+        newUserContent: 'new',
+      },
+      { writeMemoryContent, enqueueFactExtraction }
+    );
+
+    expect(writeMemoryContent).toHaveBeenCalledTimes(1);
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(enqueueFactExtraction).not.toHaveBeenCalled();
+    expect(mockInfo).toHaveBeenCalledWith(
+      { memoryId: MEM_1, channelId: CHANNEL_ID, personalityId: PERSONALITY_ID },
+      'Skipping user-edit memory rewrite: memory became locked or unavailable'
     );
   });
 
@@ -277,7 +425,7 @@ describe('propagateUserEditToMemories', () => {
     const writeMemoryContent = vi
       .fn()
       .mockRejectedValueOnce(new Error('embed fail'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce(true);
     $executeRaw.mockRejectedValueOnce(new Error('db fail'));
     const enqueueFactExtraction = vi.fn().mockRejectedValueOnce(new Error('redis fail'));
 
@@ -289,6 +437,7 @@ describe('propagateUserEditToMemories', () => {
           personalityId: PERSONALITY_ID,
           personaId: PERSONA_ID,
           discordMessageIds: ['d-1'],
+          previousUserContent: 'old',
           newUserContent: 'new',
         },
         { writeMemoryContent, enqueueFactExtraction }
@@ -315,6 +464,92 @@ describe('propagateUserEditToMemories', () => {
     );
   });
 
+  it('enqueues both stamped and unstamped rewritten memories when retiredCount > 0', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        {
+          id: MEM_1,
+          content: '{user}: old\n{assistant}: r1',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: MEM_2,
+          content: '{user}: old\n{assistant}: r2',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: null,
+        },
+      ],
+      factsRetired: 2,
+    });
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
+    const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['d-1'],
+        previousUserContent: 'old',
+        newUserContent: 'new',
+      },
+      { writeMemoryContent, enqueueFactExtraction }
+    );
+
+    expect(enqueueFactExtraction).toHaveBeenCalledWith({
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      sourceMemoryIds: [MEM_1, MEM_2],
+    });
+  });
+
+  it('enqueues only stamped memories when mixed stamped and unstamped memories have retiredCount === 0', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        {
+          id: MEM_1,
+          content: '{user}: old\n{assistant}: r1',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: MEM_2,
+          content: '{user}: old\n{assistant}: r2',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: null,
+        },
+      ],
+      factsRetired: 0,
+    });
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
+    const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['d-1'],
+        previousUserContent: 'old',
+        newUserContent: 'new',
+      },
+      { writeMemoryContent, enqueueFactExtraction }
+    );
+
+    expect(enqueueFactExtraction).toHaveBeenCalledWith({
+      channelId: CHANNEL_ID,
+      personalityId: PERSONALITY_ID,
+      sourceMemoryIds: [MEM_1],
+    });
+  });
+
   it('skips re-extraction when factsExtractedAt is null and no facts were retired', async () => {
     const { prisma } = makePrisma({
       memories: [
@@ -328,7 +563,7 @@ describe('propagateUserEditToMemories', () => {
       ],
       factsRetired: 0,
     });
-    const writeMemoryContent = vi.fn().mockResolvedValue(undefined);
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
     const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
 
     await propagateUserEditToMemories(
@@ -338,12 +573,69 @@ describe('propagateUserEditToMemories', () => {
         personalityId: PERSONALITY_ID,
         personaId: PERSONA_ID,
         discordMessageIds: ['d-1'],
+        previousUserContent: 'old',
         newUserContent: 'new',
       },
       { writeMemoryContent, enqueueFactExtraction }
     );
 
     expect(writeMemoryContent).toHaveBeenCalledTimes(1);
+    expect(enqueueFactExtraction).not.toHaveBeenCalled();
+  });
+
+  it('does not throw when enqueueFactExtraction is omitted for a stamped memory', async () => {
+    const { prisma } = makePrisma({
+      memories: [
+        {
+          id: MEM_1,
+          content: '{user}: old\n{assistant}: reply',
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      factsRetired: 1,
+    });
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+    await expect(
+      propagateUserEditToMemories(
+        prisma,
+        {
+          channelId: CHANNEL_ID,
+          personalityId: PERSONALITY_ID,
+          personaId: PERSONA_ID,
+          discordMessageIds: ['d-1'],
+          previousUserContent: 'old',
+          newUserContent: 'new',
+        },
+        { writeMemoryContent }
+      )
+    ).resolves.toBeUndefined();
+
+    expect(writeMemoryContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips fact retirement and re-extraction when no memories match', async () => {
+    const { prisma, $executeRaw } = makePrisma({ memories: [] });
+    const writeMemoryContent = vi.fn().mockResolvedValue(true);
+    const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['d-1'],
+        previousUserContent: 'old',
+        newUserContent: 'new',
+      },
+      { writeMemoryContent, enqueueFactExtraction }
+    );
+
+    expect(writeMemoryContent).not.toHaveBeenCalled();
+    expect($executeRaw).not.toHaveBeenCalled();
     expect(enqueueFactExtraction).not.toHaveBeenCalled();
   });
 });
