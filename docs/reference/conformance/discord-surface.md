@@ -1399,6 +1399,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/heldMessageCheck.ts | fetch | 1 |
 | services/bot-client/src/services/heldMessageCheck.ts | id | 13 |
 | services/bot-client/src/services/heldMessageCheck.ts | messages | 3 |
+| services/bot-client/src/services/messageDeleteEvidence.ts | cache | 1 |
+| services/bot-client/src/services/messageDeleteEvidence.ts | channels | 2 |
+| services/bot-client/src/services/messageDeleteEvidence.ts | fetch | 1 |
+| services/bot-client/src/services/messageDeleteEvidence.ts | id | 2 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | author | 1 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | client | 1 |
 | services/bot-client/src/services/multiTagCoordinatorHelpers.ts | guildId | 1 |
@@ -2474,6 +2478,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/GatewayWatchdog.ts | Events.Raw | 2 |
 | services/bot-client/src/services/GuildMemberInfoReporter.ts | Events.GuildMemberRemove | 1 |
 | services/bot-client/src/services/GuildMemberInfoReporter.ts | Events.GuildMemberUpdate | 1 |
+| services/bot-client/src/services/MessageDeleteReporter.ts | Events.Raw | 2 |
 | services/bot-client/src/services/ShardLifecycleLogger.ts | Events.Invalidated | 1 |
 | services/bot-client/src/services/ShardLifecycleLogger.ts | Events.ShardDisconnect | 1 |
 | services/bot-client/src/services/ShardLifecycleLogger.ts | Events.ShardError | 1 |
@@ -3206,4 +3211,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3136 entries across 7180 sites.
+Total: 3141 entries across 7188 sites.

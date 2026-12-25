@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod';
+import { DISCORD_SNOWFLAKE } from '../../constants/discord.js';
 import { MessageRole } from '../../constants/index.js';
 import { attachmentMetadataSchema, discordEnvironmentSchema } from './discord.js';
 
@@ -348,6 +349,12 @@ export const messageMetadataSchema = z.object({
    * by `ABORTED_REROLL_ATTEMPTS_KEPT`). A commit refuses an attempt listed here.
    */
   abortedRerollAttempts: z.array(z.string()).optional(),
+  /**
+   * Discord message ids already known deleted for a partially deleted
+   * multi-chunk row (only ids the row itself holds). Once every needed id of
+   * the row is known deleted, the row is forgotten as a whole.
+   */
+  deletedMessageIds: z.array(z.string().regex(DISCORD_SNOWFLAKE.PATTERN)).optional(),
   // Future expansion: sentiment, mood, topic tags, etc.
 });
 

@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3136,
-    "sites": 7180
+    "entries": 3141,
+    "sites": 7188
   },
   "entries": [
     {
@@ -8316,6 +8316,30 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/services/messageDeleteEvidence.ts",
+      "symbol": "cache",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/messageDeleteEvidence.ts",
+      "symbol": "channels",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/messageDeleteEvidence.ts",
+      "symbol": "fetch",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/messageDeleteEvidence.ts",
+      "symbol": "id",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/services/multiTagCoordinatorHelpers.ts",
       "symbol": "author",
       "count": 1
@@ -14613,6 +14637,12 @@
       "file": "services/bot-client/src/services/GuildMemberInfoReporter.ts",
       "symbol": "Events.GuildMemberUpdate",
       "count": 1
+    },
+    {
+      "category": "gateway-events",
+      "file": "services/bot-client/src/services/MessageDeleteReporter.ts",
+      "symbol": "Events.Raw",
+      "count": 2
     },
     {
       "category": "gateway-events",

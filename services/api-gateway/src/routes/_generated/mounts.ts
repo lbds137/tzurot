@@ -46,7 +46,7 @@ import { handleLookupPersonalityFromMessage } from '../user/conversationLookup.j
 import { handlePersistAssistantMessage } from '../internal/conversationAssistantMessage.js';
 import { handlePersistUserMessage } from '../internal/conversationUserMessage.js';
 import { handlePatchForwardedOrigin } from '../internal/conversationForwardedOrigin.js';
-import { handleSyncConversation } from '../internal/conversationSync.js';
+import { handleSyncConversation, handleReportDeletedMessages } from '../internal/conversationSync.js';
 import { handleLoadPersonalityInternal } from '../internal/personalityLoad.js';
 import { handleRoutingContextCreate } from '../internal/routingContextCreate.js';
 import { handleRecentUsers } from '../internal/usersRecent.js';
@@ -142,6 +142,7 @@ export function mountInternalRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/internal/conversation/user-message', handlePersistUserMessage(deps));
   app.post('/api/internal/conversation/forwarded-origin', handlePatchForwardedOrigin(deps));
   app.post('/api/internal/conversation/sync', handleSyncConversation(deps));
+  app.post('/api/internal/conversation/messages-deleted', handleReportDeletedMessages(deps));
   app.get('/api/internal/personality/load', handleLoadPersonalityInternal(deps));
   app.post('/api/internal/v1/routing-context', handleRoutingContextCreate(deps));
   app.get('/api/internal/users/recent', handleRecentUsers(deps));

@@ -17,7 +17,7 @@ import type { SyncResult } from './types.js';
  * Discord does not fill `applicationId` on every webhook post, so one of our own
  * can carry the marker too; the gateway sorts those out by their stored rows.
  */
-function foreignWebhookMarker(message: Message): ObservedSyncMessage['foreignWebhook'] {
+export function foreignWebhookMarker(message: Message): ObservedSyncMessage['foreignWebhook'] {
   const { webhookId, applicationId } = message;
   if (typeof webhookId !== 'string' || webhookId.length === 0) {
     return undefined;
