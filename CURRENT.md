@@ -4,9 +4,17 @@
 
 > **Version**: v3.3.0 — "memory privacy modes, honest deletions, steadier replies" — merged to `main` 2026-12-25 19:20 UTC (PR 3104 via the documented FF path; 24 PRs, 23 runtime + the bump; one additive migration `20261225114458_add_personality_closed_to_new_users`, applied to prod before the merge). Earlier versions: the git tags.
 
+## 🧪 Smoke steps, sorted (2026-12-26): who checks what
+
+The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step that needs real Discord stays with the owner, and each new release adds only that kind. Step text stays in the release sections.
+
+- **Owner, real Discord (2):** 3.3.0 step 5 (`/inspect` fits a phone screen) · 3.1.0 step 1 (reply to a real "joined the server" notice). Status: not run.
+- **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
+- **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
+
 ## 🧪 3.3.0 smoke + watch (merged 2026-12-25 19:20 UTC, PR 3104; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, prod)** Status: not run.
+- **(needs-smoke; who runs each step: § Smoke steps, sorted)** Status: not run.
   1. `/memory mode` on a channel you own: switch to **Fresh** and reply (blank slate, chat kept), **Off the record** (knows you, chat not kept), **Incognito** (blank slate, nothing kept) (#3089). The reply footer and `/inspect` name the mode the reply ran under (#3079). The old `/memory fresh` and `/memory incognito` still run and point at the new command.
   2. `/chime-in` or `/random` with the new `as` option set to "A stranger": the character treats you as someone it does not know (#3080).
   3. Edit one of your own messages in a channel where the character built a memory of the exchange (change a name or a plan): then ask the character about it — the memory reflects the edit, and a fact the edit invalidated retires (#3091). Runtime-unverified propagation; the pieces are unit-pinned.
@@ -17,14 +25,14 @@
 
 ## 🧪 3.2.0 smoke + watch (merged 2026-12-24 15:16 UTC, PR 3082; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, prod)** Status: not run.
+- **(needs-smoke; who runs each step: § Smoke steps, sorted)** Status: not run.
   1. `/character import` with a file whose slug belongs to a character you own (#3075): it asks "Replace This Character?", and Cancel leaves the character unchanged.
   2. Tag two characters in one message (#3073): both answer, once each.
 - **(watch, agent-checkable, prod post-deploy):** `/shapes` is gone from Discord and the counts hold: 10,491 shapes-inc memories, 6 mappings (#3051, #3053) · the first hourly cleanup removes the 10 old undelivered replies (#3060) · the avatar sweep logs 2 orphans (#3065) · "Forgotten memories due for erase" logs a count once a day and nothing is erased (#3067) · at most one alert a day per failing job, none for a healthy one (#3064) · reroll commit latency, transaction timeouts and new MEMORY_BLOCKED (409) answers (#3052) · "Unreadable memory-mode session value" stays rare (#3078).
 
 ## 🧪 3.1.0 smoke + watch (merged 2026-12-23 14:07 UTC, PR 3046; tiers per /tzurot-testing)
 
-- **(needs-smoke, owner, prod)** Status: not run.
+- **(needs-smoke; who runs each step: § Smoke steps, sorted)** Status: not run.
   1. Reply to a real "joined the server" notice and tag a character (#3037): it knows who joined. No real join has been through the code yet.
   2. `/character settings` → Memory switches on a character you own (#3030, #3041): each switch says what it is now and where that comes from.
 - **(watch, agent-checkable, prod post-deploy):** the other-channels block of one of the 18 characters that used to drop its own replies there shows them as summaries, and no stored summary appears in several blocks (#3026) · a shared reply can show the fresh or incognito tag because of someone else in it, and an unreadable mode shows both tags; neither is a bug (#3035, #3042) · an old bot-client may fail to parse one memory-promotion report during the swap (#3026).
@@ -32,7 +40,7 @@
 ## 🧪 3.0.0 smoke + watch (shipped 2026-12-22 18:27 UTC, PR 3023; tiers per /tzurot-testing)
 
 - **Done 2026-12-22 (owner, dev):** settings pages (#3017, #3019, #3020), nothing looked wrong; one live turn saved its memory after #3025.
-- **(needs-smoke, owner, prod) ONE PASS, rewritten 2026-12-22; replaces the open owner items of beta.249 to beta.261. Any character without an override, any channel type unless a step says so. Report pass or fail per number.** Status: not run.
+- **(needs-smoke; who runs each step: § Smoke steps, sorted) ONE PASS, rewritten 2026-12-22; replaces the open owner items of beta.249 to beta.261. Any character without an override, any channel type unless a step says so. Report pass or fail per number.** Status: not run.
   1. Reroll ANOTHER user's reply, then one of your own (#3016, #3021). Both are replaced; the model may differ. The agent then checks that the new `usage_logs` rows carry the owner's user id. Never run live.
   2. On a voiced reply: Edit Response, then Reroll (#2856). Each time the attached audio speaks the new text. If convenient, use one very long reply: a 300s+ regeneration through Railway's proxy has never run.
   3. Right-click a reply → Apps → Chime In (#2819). Post a new message, then Reroll the chime-in (#2847): it must not know about the later message.
