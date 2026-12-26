@@ -29,11 +29,8 @@ export interface MentionTargetUser {
   isBot: boolean;
 }
 
-/** A resolved user mention (persona attached). */
-export interface ResolvedUserMention {
-  discordId: string;
-  /** Internal user UUID. */
-  userId: string;
+/** A resolved user mention — the persona whose name substitutes into the content. */
+interface ResolvedUserMention {
   personaId: string;
   /** The name substituted into the content. */
   personaName: string;
@@ -63,14 +60,14 @@ export interface UserMentionDeps {
 
 export interface UserMentionResult {
   processedContent: string;
-  mentionedUsers: ResolvedUserMention[];
 }
 
 /** Resolve one in-map mention target to its persona, or null (bots, errors). */
 async function resolveKnownTarget(
   target: MentionTargetUser,
   personalityId: string,
-  deps: UserMentionDeps
+  deps: UserMentionDeps,
+  participantPersonaIds: ReadonlySet<string>
 ): Promise<ResolvedUserMention | null> {
   try {
     const provisioned = await deps.getOrCreateUser(
@@ -87,10 +84,12 @@ async function resolveKnownTarget(
 
     const persona = await deps.resolvePersona(target.discordId, personalityId);
     return {
-      discordId: target.discordId,
-      userId: provisioned.userId,
       personaId: persona.personaId,
-      personaName: persona.preferredName ?? target.displayName,
+      // The persona's preferred name is reserved for the conversation's
+      // participants; anyone else is named by their Discord display name.
+      personaName: participantPersonaIds.has(persona.personaId)
+        ? (persona.preferredName ?? target.displayName)
+        : target.displayName,
     };
   } catch (error) {
     logger.error({ err: error, discordId: target.discordId }, 'Failed to resolve known user');
@@ -102,7 +101,8 @@ async function resolveKnownTarget(
 async function resolveUnknownTarget(
   discordId: string,
   personalityId: string,
-  deps: UserMentionDeps
+  deps: UserMentionDeps,
+  participantPersonaIds: ReadonlySet<string>
 ): Promise<ResolvedUserMention | null> {
   try {
     const user = await deps.findUserByDiscordId(discordId);
@@ -111,10 +111,12 @@ async function resolveUnknownTarget(
     }
     const persona = await deps.resolvePersona(discordId, personalityId);
     return {
-      discordId,
-      userId: user.id,
       personaId: persona.personaId,
-      personaName: persona.preferredName ?? user.username,
+      // Same participant rule as in-map targets: the preferred name is for
+      // participants; a non-participant keeps their DB username.
+      personaName: participantPersonaIds.has(persona.personaId)
+        ? (persona.preferredName ?? user.username)
+        : user.username,
     };
   } catch (error) {
     logger.error({ err: error, discordId }, 'Failed to look up existing user');
@@ -128,17 +130,24 @@ async function resolveUnknownTarget(
  * Content-order unique ids, capped at MAX_PER_MESSAGE (beyond-cap ids left
  * raw). In-map ids upsert + persona-resolve; out-of-map ids fall back to the
  * DB lookup. Unresolvable ids (bots, unknown users) stay as raw tags.
+ *
+ * A mentioned person who is one of the conversation's participants (their
+ * persona id is in `participantPersonaIds`) is named by the persona's
+ * preferred name; anyone else is named by their Discord name (display name
+ * for in-map targets, DB username for the fallback) — the preferred name is
+ * reserved for people actually taking part in the conversation.
  */
 export async function resolveUserMentions(
   content: string,
   targets: ReadonlyMap<string, MentionTargetUser>,
   personalityId: string,
-  deps: UserMentionDeps
+  deps: UserMentionDeps,
+  participantPersonaIds: ReadonlySet<string>
 ): Promise<UserMentionResult> {
   const mentionRegex = new RegExp(DISCORD_MENTIONS.USER_PATTERN, 'g');
   const matches = [...content.matchAll(mentionRegex)];
   if (matches.length === 0) {
-    return { processedContent: content, mentionedUsers: [] };
+    return { processedContent: content };
   }
 
   logger.debug({ mentionCount: matches.length }, 'Found user mentions to resolve');
@@ -162,9 +171,17 @@ export async function resolveUserMentions(
     uniqueIds.map(async (discordId): Promise<[string, ResolvedUserMention | null]> => {
       const target = targets.get(discordId);
       if (target !== undefined) {
-        return [discordId, await resolveKnownTarget(target, personalityId, deps)];
+        return [
+          discordId,
+          await resolveKnownTarget(target, personalityId, deps, participantPersonaIds),
+        ];
       }
-      const existing = await resolveUnknownTarget(discordId, personalityId, deps);
+      const existing = await resolveUnknownTarget(
+        discordId,
+        personalityId,
+        deps,
+        participantPersonaIds
+      );
       if (existing === null) {
         logger.debug(
           { discordId },
@@ -196,7 +213,7 @@ export async function resolveUserMentions(
     'Mention resolution complete'
   );
 
-  return { processedContent, mentionedUsers: Array.from(userInfoMap.values()) };
+  return { processedContent };
 }
 
 /**

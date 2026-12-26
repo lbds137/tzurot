@@ -132,8 +132,10 @@ describe('RawEnvelope contract — consumer derivation over PGLite', () => {
     );
 
     // The @-mentioned user in the personal-summon-mention fixture, with a persona
-    // named 'Mentioned' — the rewrite resolves the mention to this name. The id is
-    // a real snowflake because resolveUserMentions drops toy ids via isValidDiscordId.
+    // named 'Mentioned' — the persona's preferred name stays out of the rewrite
+    // here because the fixture gives the user no history row (non-participant).
+    // The id is a real snowflake because resolveUserMentions drops toy ids via
+    // isValidDiscordId.
     const mentionedUserId = generateUserUuid(MENTIONED_DISCORD_ID);
     await seedUserWithPersona(prisma, {
       userId: mentionedUserId,
@@ -259,11 +261,12 @@ describe('RawEnvelope contract — consumer derivation over PGLite', () => {
 
     // The mention id rides the producer's rawMentionedUsers (the normal
     // path, distinct from the component test's DB-fallback). A personal summon
-    // rewrites the token out and surfaces the resolved persona — locking that the
-    // consumer consumes rawMentionedUsers the producer actually emits.
+    // rewrites the token out — locking that the consumer consumes
+    // rawMentionedUsers the producer actually emits. The mentioned user has no
+    // history row here, so they are no participant: the fixture's Discord
+    // display name ships, never the persona's preferred name.
     expect(core.messageContent).not.toContain(`<@${MENTIONED_DISCORD_ID}>`);
-    expect(core.mentionedPersonas).toContainEqual(
-      expect.objectContaining({ personaName: 'Mentioned' })
-    );
+    expect(core.messageContent).toBe('hey @Mentioned User check this out');
+    expect(core.messageContent).not.toContain('@Mentioned check');
   });
 });

@@ -13,6 +13,7 @@ import {
 } from '@tzurot/common-types/utils/referenceEnrichment';
 import { isBotTranscriptReply } from '../../services/channelFetcher/messageTypeFilters.js';
 import { hasVoiceAttachments } from '../../utils/forwardedMessageUtils.js';
+import { eligibleLinkPosterId } from '../../utils/linkPosterAccess.js';
 import type { IReferenceStrategy } from './strategies/IReferenceStrategy.js';
 import { type ReferenceMetadata, type ReferenceResult, ReferenceType } from './types.js';
 import { type LinkExtractor } from './LinkExtractor.js';
@@ -222,16 +223,41 @@ export class ReferenceCrawler {
 
     // For link references or if fetchReference failed, use LinkExtractor.
     // Pass rootMessage so nested links are checked against the root invoking
-    // user's channel access rather than an intermediate message author's access.
-    referencedMessage ??= await this.linkExtractor.fetchMessageFromLink(
-      {
-        guildId: refResult.guildId,
-        channelId: refResult.channelId,
-        messageId: refResult.messageId,
-        fullUrl: refResult.discordUrl ?? '',
-      },
-      rootMessage
-    );
+    // user's channel access rather than an intermediate message author's
+    // access. A link found in a message OTHER than the root additionally
+    // carries that message's own poster requirement: a carrier with no
+    // eligible poster (webhook- or bot-authored) is skipped here — fail
+    // closed — and one with a poster forwards it for the extractor's access
+    // check. A link in the root message, and REPLY references, check the
+    // invoking user alone (as before).
+    const linkCarrier =
+      refResult.type === ReferenceType.LINK && currentMessage !== rootMessage
+        ? currentMessage
+        : undefined;
+    if (linkCarrier !== undefined && eligibleLinkPosterId(linkCarrier) === null) {
+      return null;
+    }
+    referencedMessage ??=
+      linkCarrier === undefined
+        ? await this.linkExtractor.fetchMessageFromLink(
+            {
+              guildId: refResult.guildId,
+              channelId: refResult.channelId,
+              messageId: refResult.messageId,
+              fullUrl: refResult.discordUrl ?? '',
+            },
+            rootMessage
+          )
+        : await this.linkExtractor.fetchMessageFromLink(
+            {
+              guildId: refResult.guildId,
+              channelId: refResult.channelId,
+              messageId: refResult.messageId,
+              fullUrl: refResult.discordUrl ?? '',
+            },
+            rootMessage,
+            linkCarrier
+          );
 
     if (!referencedMessage) {
       return null;

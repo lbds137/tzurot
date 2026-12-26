@@ -11,6 +11,11 @@ import {
 const USER_ID = '567890123456789012';
 const OTHER_ID = '678901234567890123';
 
+/** The conversation's participant persona ids — the mention scope under test. */
+function participants(...personaIds: string[]): ReadonlySet<string> {
+  return new Set(personaIds);
+}
+
 function target(partial: Partial<MentionTargetUser> = {}): MentionTargetUser {
   return {
     discordId: USER_ID,
@@ -33,9 +38,14 @@ function makeDeps(overrides: Partial<UserMentionDeps> = {}): UserMentionDeps {
 describe('resolveUserMentions', () => {
   it('returns content unchanged when there are no mentions', async () => {
     const deps = makeDeps();
-    const result = await resolveUserMentions('plain text', new Map(), 'pers-1', deps);
+    const result = await resolveUserMentions(
+      'plain text',
+      new Map(),
+      'pers-1',
+      deps,
+      participants('persona-1')
+    );
     expect(result.processedContent).toBe('plain text');
-    expect(result.mentionedUsers).toEqual([]);
     expect(deps.getOrCreateUser).not.toHaveBeenCalled();
   });
 
@@ -45,12 +55,10 @@ describe('resolveUserMentions', () => {
       `hey <@${USER_ID}> and again <@!${USER_ID}>`,
       new Map([[USER_ID, target()]]),
       'pers-1',
-      deps
+      deps,
+      participants('persona-1')
     );
     expect(result.processedContent).toBe('hey @Vee and again @Vee');
-    expect(result.mentionedUsers).toEqual([
-      { discordId: USER_ID, userId: 'internal-1', personaId: 'persona-1', personaName: 'Vee' },
-    ]);
     expect(deps.getOrCreateUser).toHaveBeenCalledWith(
       USER_ID,
       'someone',
@@ -68,7 +76,8 @@ describe('resolveUserMentions', () => {
       `<@${USER_ID}>`,
       new Map([[USER_ID, target()]]),
       'pers-1',
-      deps
+      deps,
+      participants('persona-1')
     );
     expect(result.processedContent).toBe('@Someone');
   });
@@ -80,10 +89,10 @@ describe('resolveUserMentions', () => {
       content,
       new Map([[USER_ID, target({ isBot: true })]]),
       'pers-1',
-      deps
+      deps,
+      participants('persona-1')
     );
     expect(result.processedContent).toBe(content);
-    expect(result.mentionedUsers).toEqual([]);
   });
 
   it('resolves out-of-map ids via the DB fallback', async () => {
@@ -91,15 +100,15 @@ describe('resolveUserMentions', () => {
       findUserByDiscordId: vi.fn().mockResolvedValue({ id: 'internal-9', username: 'dbuser' }),
       resolvePersona: vi.fn().mockResolvedValue({ personaId: 'persona-9', preferredName: null }),
     });
-    const result = await resolveUserMentions(`<@${OTHER_ID}>`, new Map(), 'pers-1', deps);
+    const result = await resolveUserMentions(
+      `<@${OTHER_ID}>`,
+      new Map(),
+      'pers-1',
+      deps,
+      participants('persona-9')
+    );
     expect(deps.findUserByDiscordId).toHaveBeenCalledWith(OTHER_ID);
     expect(result.processedContent).toBe('@dbuser');
-    expect(result.mentionedUsers[0]).toEqual({
-      discordId: OTHER_ID,
-      userId: 'internal-9',
-      personaId: 'persona-9',
-      personaName: 'dbuser',
-    });
   });
 
   it('leaves unresolvable mentions raw and continues with the rest', async () => {
@@ -110,10 +119,10 @@ describe('resolveUserMentions', () => {
       `<@${USER_ID}> and <@${OTHER_ID}>`,
       new Map([[USER_ID, target()]]),
       'pers-1',
-      deps
+      deps,
+      participants('persona-1')
     );
     expect(result.processedContent).toBe(`@Vee and <@${OTHER_ID}>`);
-    expect(result.mentionedUsers).toHaveLength(1);
   });
 
   it('caps processing at MAX_PER_MESSAGE unique ids in content order', async () => {
@@ -125,7 +134,13 @@ describe('resolveUserMentions', () => {
     const targets = new Map(ids.map(id => [id, target({ discordId: id })]));
     const deps = makeDeps();
 
-    const result = await resolveUserMentions(content, targets, 'pers-1', deps);
+    const result = await resolveUserMentions(
+      content,
+      targets,
+      'pers-1',
+      deps,
+      participants('persona-1')
+    );
 
     expect(deps.getOrCreateUser).toHaveBeenCalledTimes(DISCORD_MENTIONS.MAX_PER_MESSAGE);
     // Beyond-cap ids stay as raw tags.
@@ -135,7 +150,7 @@ describe('resolveUserMentions', () => {
   it('ignores non-snowflake user ids entirely (no DB fallback round-trip)', async () => {
     const deps = makeDeps();
     const content = 'hi <@1> and <@42>';
-    const result = await resolveUserMentions(content, new Map(), 'pers-1', deps);
+    const result = await resolveUserMentions(content, new Map(), 'pers-1', deps, participants());
     expect(result.processedContent).toBe(content);
     expect(deps.findUserByDiscordId).not.toHaveBeenCalled();
   });
@@ -145,9 +160,8 @@ describe('resolveUserMentions', () => {
       findUserByDiscordId: vi.fn().mockRejectedValue(new Error('db down')),
     });
     const content = `<@${OTHER_ID}>`;
-    const result = await resolveUserMentions(content, new Map(), 'pers-1', deps);
+    const result = await resolveUserMentions(content, new Map(), 'pers-1', deps, participants());
     expect(result.processedContent).toBe(content);
-    expect(result.mentionedUsers).toEqual([]);
   });
 
   it('swallows per-target resolution errors without failing the batch', async () => {
@@ -159,10 +173,37 @@ describe('resolveUserMentions', () => {
       content,
       new Map([[USER_ID, target()]]),
       'pers-1',
-      deps
+      deps,
+      participants('persona-1')
     );
     expect(result.processedContent).toBe(content);
-    expect(result.mentionedUsers).toEqual([]);
+  });
+
+  it('resolves a mentioned non-participant to the Discord name, never the preferred persona name', async () => {
+    const deps = makeDeps();
+    const result = await resolveUserMentions(
+      `<@${USER_ID}>`,
+      new Map([[USER_ID, target()]]),
+      'pers-1',
+      deps,
+      participants()
+    );
+    expect(result.processedContent).toBe('@Someone');
+  });
+
+  it('resolves a DB-fallback non-participant to the username, never the preferred persona name', async () => {
+    const deps = makeDeps({
+      findUserByDiscordId: vi.fn().mockResolvedValue({ id: 'internal-9', username: 'dbuser' }),
+      resolvePersona: vi.fn().mockResolvedValue({ personaId: 'persona-9', preferredName: 'Vee' }),
+    });
+    const result = await resolveUserMentions(
+      `<@${OTHER_ID}>`,
+      new Map(),
+      'pers-1',
+      deps,
+      participants()
+    );
+    expect(result.processedContent).toBe('@dbuser');
   });
 });
 

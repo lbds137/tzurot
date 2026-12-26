@@ -17,6 +17,7 @@ import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { HumanMessage, AIMessage } from '@langchain/core/messages';
 import { ContextStep, reTranscribeExtendedContextVoice } from './ContextStep.js';
+import { ContextAssembler } from '../../../../services/context/ContextAssembler.js';
 import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import type { GenerationContext, ResolvedConfig } from '../types.js';
 
@@ -136,7 +137,6 @@ function makeAssembled(overrides: Record<string, unknown> = {}) {
     history: [] as unknown[],
     referencedMessages: undefined,
     messageContent: 'assembled message content',
-    mentionedPersonas: undefined,
     referencedChannels: undefined,
     crossChannelHistory: undefined,
     participantGuildInfo: undefined,
@@ -227,7 +227,6 @@ describe('ContextStep', () => {
           },
         ],
         referencedMessages: [{ referenceNumber: 1, content: 'ref', authorName: 'A' }],
-        mentionedPersonas: [{ personaId: 'mp-1', personaName: 'Mentioned' }],
       });
       const job = envelopeJob();
 
@@ -249,7 +248,6 @@ describe('ContextStep', () => {
       );
       // jobContext re-sourced in place for the downstream conversationContextBuilder.
       expect(job.data.context.referencedMessages).toBe(assembled.referencedMessages);
-      expect(job.data.context.mentionedPersonas).toBe(assembled.mentionedPersonas);
       expect(job.data.context.activePersonaId).toBe('persona-asm');
       expect(job.data.context.userTimezone).toBe('America/New_York');
       // The worker-rewritten content drives generation.
@@ -354,7 +352,6 @@ describe('ContextStep', () => {
       const { step: envStep } = envelopeStep({
         history: [{ role: MessageRole.User, content: 'h', createdAt: new Date() }],
         referencedMessages: [{ referenceNumber: 1, content: 'ref', authorName: 'A' }],
-        mentionedPersonas: [{ personaId: 'mp-1', personaName: 'Mentioned' }],
       });
       const job = envelopeJob();
 
@@ -365,17 +362,15 @@ describe('ContextStep', () => {
           kind: 'envelope',
           historyLength: 1,
           referencedCount: 1,
-          mentionedCount: 1,
           crossChannelGroups: 0,
         }),
         'Context assembled'
       );
     });
 
-    it('logs zero counts when the assembler returns undefined ref/mention/cross-channel surfaces', async () => {
+    it('logs zero counts when the assembler returns undefined ref/cross-channel surfaces', async () => {
       const { step: envStep } = envelopeStep({
         referencedMessages: undefined,
-        mentionedPersonas: undefined,
         crossChannelHistory: undefined,
       });
       const job = envelopeJob();
@@ -383,9 +378,155 @@ describe('ContextStep', () => {
       await envStep.process({ job, startTime: Date.now(), config });
 
       expect(mockLogger.info).toHaveBeenCalledWith(
-        expect.objectContaining({ referencedCount: 0, mentionedCount: 0, crossChannelGroups: 0 }),
+        expect.objectContaining({ referencedCount: 0, crossChannelGroups: 0 }),
         'Context assembled'
       );
+    });
+  });
+
+  describe('mention scope through the real assembler chain', () => {
+    // The REAL ContextAssembler + REAL participant extraction, with only the
+    // DB/identity seams mocked: the mention rewrite and the participants list
+    // must agree on one participant rule, so this chain runs both ends.
+    const MENTION_DISCORD_ID = '700700700700700700';
+    const MENTIONED_USERNAME = 'stranger';
+    const MENTIONED_DISPLAY = 'Stranger Display';
+
+    function assemblerDeps(
+      historyRows: Record<string, unknown>[],
+      overrides: { findUserByDiscordId?: () => Promise<unknown> } = {}
+    ) {
+      return {
+        dataSource: {
+          getChannelHistoryWindow: vi.fn().mockResolvedValue({
+            messages: historyRows,
+            meta: {
+              inScopeCount: historyRows.length,
+              evicted: 0,
+              take: historyRows.length,
+              chunk: 0,
+              headRowId: (historyRows[0]?.id as string | undefined) ?? null,
+              degraded: false,
+            },
+          }),
+          getCrossChannelHistory: vi.fn().mockResolvedValue([]),
+          getUserTimezone: vi.fn().mockResolvedValue('UTC'),
+          getContextEpoch: vi.fn().mockResolvedValue(undefined),
+          getMessageByDiscordId: vi.fn().mockResolvedValue(null),
+          findUserByDiscordId: overrides.findUserByDiscordId ?? vi.fn().mockResolvedValue(null),
+          getPersonalityNamesByIds: vi.fn().mockResolvedValue(new Map()),
+          getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
+          getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
+        },
+        userService: {
+          getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
+          getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map()),
+        },
+        personaResolver: {
+          resolve: vi.fn(async (discordUserId: string) =>
+            discordUserId === MENTION_DISCORD_ID
+              ? { config: { personaId: 'persona-mentioned', preferredName: 'Chosen Name' } }
+              : { config: { personaId: 'persona-active', preferredName: 'Active One' } }
+          ),
+        },
+        guildInfoRecorder: { record: vi.fn().mockResolvedValue(undefined) },
+      };
+    }
+
+    async function runChain(
+      historyRows: Record<string, unknown>[] = [],
+      overrides: Parameters<typeof assemblerDeps>[1] = {},
+      rawAssemblyInputs: Record<string, unknown> = {
+        rawMessageContent: `hey <@${MENTION_DISCORD_ID}> over here`,
+        rawMentionedUsers: [
+          {
+            discordId: MENTION_DISCORD_ID,
+            username: MENTIONED_USERNAME,
+            displayName: MENTIONED_DISPLAY,
+          },
+        ],
+      }
+    ) {
+      // ContextStep's participant extraction runs through the mocked
+      // conversationUtils — delegate it to the real rule so both ends of the
+      // chain read one membership definition.
+      const real = await vi.importActual<typeof import('../../../utils/participantUtils.js')>(
+        '../../../utils/participantUtils.js'
+      );
+      mockExtractParticipants.mockImplementation(real.extractParticipants);
+
+      const assembler = new ContextAssembler(
+        assemblerDeps(historyRows, overrides) as unknown as ConstructorParameters<
+          typeof ContextAssembler
+        >[0]
+      );
+      const chainStep = new ContextStep(assembler as never);
+      const job = envelopeJob({ channelId: 'channel-789', rawAssemblyInputs });
+      const result = await chainStep.process({ job, startTime: Date.now(), config });
+      return { job, result };
+    }
+
+    it('rewrites a mentioned non-participant to the Discord name and keeps them off the participants list', async () => {
+      const { job, result } = await runChain([]);
+
+      expect(job.data.message).toBe(`hey @${MENTIONED_DISPLAY} over here`);
+      expect((result.preparedContext?.participants ?? []).map(p => p.personaId)).toEqual([
+        'persona-active',
+      ]);
+    });
+
+    it('uses the preferred persona name and one participants entry once the person has a history row', async () => {
+      const row = {
+        id: 'db-1',
+        role: MessageRole.User,
+        content: 'hi from before',
+        createdAt: new Date('2026-06-01T00:00:00Z'),
+        personaId: 'persona-mentioned',
+        personaName: 'Chosen Name',
+        discordMessageId: ['d-1'],
+      };
+      const { job, result } = await runChain([row]);
+
+      expect(job.data.message).toBe('hey @Chosen Name over here');
+      const ids = (result.preparedContext?.participants ?? []).map(p => p.personaId);
+      expect(ids).toContain('persona-active');
+      expect(ids.filter(id => id === 'persona-mentioned')).toHaveLength(1);
+    });
+
+    it('keeps an anonymous-turn row from earning the preferred name or a participants entry', async () => {
+      const row = {
+        id: 'db-2',
+        role: MessageRole.User,
+        content: 'anonymous turn',
+        createdAt: new Date('2026-06-01T00:00:00Z'),
+        personaId: 'persona-mentioned',
+        personaName: 'Chosen Name',
+        discordMessageId: ['d-2'],
+        messageMetadata: { turnMode: { usesPast: true, leavesTrace: false, knowsYou: false } },
+      };
+      const { job, result } = await runChain([row]);
+
+      expect(job.data.message).toBe(`hey @${MENTIONED_DISPLAY} over here`);
+      expect((result.preparedContext?.participants ?? []).map(p => p.personaId)).toEqual([
+        'persona-active',
+      ]);
+    });
+
+    it('resolves an out-of-map non-participant via the DB fallback to the username', async () => {
+      const dbFallback = vi.fn().mockResolvedValue({ id: 'internal-9', username: 'db-stranger' });
+      const { job, result } = await runChain(
+        [],
+        { findUserByDiscordId: dbFallback },
+        {
+          rawMessageContent: `hey <@${MENTION_DISCORD_ID}> over here`,
+          rawMentionedUsers: [],
+        }
+      );
+
+      expect(job.data.message).toBe('hey @db-stranger over here');
+      expect((result.preparedContext?.participants ?? []).map(p => p.personaId)).toEqual([
+        'persona-active',
+      ]);
     });
   });
 
@@ -705,36 +846,19 @@ describe('ContextStep', () => {
       );
     });
 
-    it('should merge mentioned personas into participants', async () => {
-      mockExtractParticipants.mockReturnValue([
+    it('ships the history-scan participants unchanged (no mentioned-personas merge)', async () => {
+      const scanned = [
         { personaId: 'user-1', personaName: 'Alice', isActive: false },
-      ]);
-      const { step: envStep } = envelopeStep({
-        mentionedPersonas: [{ personaId: 'bot-2', personaName: 'OtherBot' }],
-      });
+        { personaId: 'persona-asm', personaName: 'AsmPersona', isActive: true },
+      ];
+      mockExtractParticipants.mockReturnValue(scanned);
+      const { step: envStep } = envelopeStep({});
 
       const result = await envStep.process({ job: envelopeJob(), startTime: Date.now(), config });
 
-      expect(result.preparedContext?.participants).toHaveLength(2);
-      expect(result.preparedContext?.participants).toContainEqual({
-        personaId: 'bot-2',
-        personaName: 'OtherBot',
-        isActive: false,
-      });
-    });
-
-    it('should not duplicate mentioned personas already in participants', async () => {
-      mockExtractParticipants.mockReturnValue([
-        { personaId: 'user-1', personaName: 'Alice', isActive: false },
-        { personaId: 'bot-2', personaName: 'OtherBot', isActive: false },
-      ]);
-      const { step: envStep } = envelopeStep({
-        mentionedPersonas: [{ personaId: 'bot-2', personaName: 'OtherBot' }],
-      });
-
-      const result = await envStep.process({ job: envelopeJob(), startTime: Date.now(), config });
-
-      expect(result.preparedContext?.participants).toHaveLength(2);
+      // The participant list is exactly the history scan's output — there is no
+      // second source appending mentioned personas.
+      expect(result.preparedContext?.participants).toEqual(scanned);
     });
 
     it('should preserve raw conversation history', async () => {

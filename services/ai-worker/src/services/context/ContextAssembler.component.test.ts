@@ -328,11 +328,10 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
 
     // The raw mention token was rewritten (resolved through the DB fallback).
     expect(core.messageContent).not.toContain(`<@${MENTIONED_DISCORD_ID}>`);
-    // The CORRECT mentioned persona surfaced — locks the resolution round-trip,
-    // not just a non-empty result. The seeded mentioned persona's name is 'Mentioned'.
-    expect(core.mentionedPersonas).toContainEqual(
-      expect.objectContaining({ personaName: 'Mentioned' })
-    );
+    // The mentioned user has no history row, so they are no conversation
+    // participant: the seeded persona's preferred name ('Mentioned') must NOT
+    // surface — the DB username ships instead.
+    expect(core.messageContent).toBe('hey @mentioned-user look at this');
   });
 
   // ── Reference enrichment (step 5): voice transcript + dedup ─────────────────

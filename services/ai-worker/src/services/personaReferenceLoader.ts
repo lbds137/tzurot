@@ -42,9 +42,9 @@ export async function loadPersonasAndResolveReferences(
   // Text-only transform: `@Lila` / `@[Lila](user:UUID)` / `<@discord_id>` in static personality
   // fields are replaced with the bare persona name in the rendered prompt. Resolved personas
   // are NOT injected into the participants list — personality fields are author-defined static
-  // content, not live conversation. Live participants come from chat-log scan
-  // (`extractParticipants`) and current-message @mentions (`mentionedPersonas`); a name
-  // appearing in a personality's example text does not mean that user is in the conversation.
+  // content, not live conversation. Live participants come from the chat-log scan
+  // (`extractParticipants`); a name appearing in a personality's example text does not mean
+  // that user is in the conversation.
   const { resolvedPersonality: processedPersonality, resolvedPersonas } =
     await userReferenceResolver.resolvePersonalityReferences(personality);
 

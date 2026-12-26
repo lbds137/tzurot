@@ -61,6 +61,9 @@ function createMockMessage(options: {
   id: string;
   content: string;
   createdTimestamp?: number;
+  authorId?: string;
+  webhookId?: string | null;
+  authorBot?: boolean;
 }): Message {
   const ts = options.createdTimestamp ?? Date.now();
   return {
@@ -69,13 +72,15 @@ function createMockMessage(options: {
     createdTimestamp: ts,
     createdAt: new Date(ts),
     author: {
-      id: USER_ID,
+      id: options.authorId ?? USER_ID,
       globalName: 'TestUser',
       username: 'testuser',
+      ...(options.authorBot !== undefined ? { bot: options.authorBot } : {}),
     },
     member: {
       displayName: 'TestUser',
     },
+    ...(options.webhookId !== undefined ? { webhookId: options.webhookId } : {}),
     attachments: new Map(),
   } as unknown as Message;
 }
@@ -1015,10 +1020,11 @@ describe('HistoryLinkResolver', () => {
       expect(messagesFetch).not.toHaveBeenCalled();
     });
 
-    it('memoizes channel access checks per channel within one resolution pass', async () => {
+    it('memoizes channel access checks per channel AND user within one resolution pass', async () => {
+      const POSTER_ID = 'poster-777000111222333444';
       const linked1 = createMockMessage({ id: LINKED_MSG_ID, content: 'First linked' });
       const linked2 = createMockMessage({ id: LINKED_MSG_ID_2, content: 'Second linked' });
-      const membersFetch = vi.fn().mockResolvedValue({ id: USER_ID });
+      const membersFetch = vi.fn().mockImplementation(async (id: string) => ({ id }));
       const permissionsHas = vi.fn(() => true);
 
       const client = createMockClient({
@@ -1030,14 +1036,18 @@ describe('HistoryLinkResolver', () => {
         permissionsHas,
       });
 
+      // Both carrier messages are authored by a user distinct from the talker,
+      // so one pass checks TWO users against the SAME channel.
       const messages = [
         createMockMessage({
           id: 'msg-1',
           content: `First: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+          authorId: POSTER_ID,
         }),
         createMockMessage({
           id: 'msg-2',
           content: `Second: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID_2}`,
+          authorId: POSTER_ID,
         }),
       ];
 
@@ -1050,9 +1060,13 @@ describe('HistoryLinkResolver', () => {
 
       expect(result.resolvedCount).toBe(2);
       expect(result.failedCount).toBe(0);
-      expect(membersFetch).toHaveBeenCalledTimes(1);
+      // The talking user and the poster — one member fetch each, on the same
+      // channel. A channel-only cache would have answered the poster's check
+      // with the talking user's cached result.
+      expect(membersFetch).toHaveBeenCalledTimes(2);
       expect(membersFetch).toHaveBeenCalledWith(USER_ID);
-      expect(permissionsHas).toHaveBeenCalledTimes(1);
+      expect(membersFetch).toHaveBeenCalledWith(POSTER_ID);
+      expect(permissionsHas).toHaveBeenCalledTimes(2);
 
       // A separate resolution pass does not reuse the previous pass's cache.
       await resolveHistoryLinks(
@@ -1060,6 +1074,7 @@ describe('HistoryLinkResolver', () => {
           createMockMessage({
             id: 'msg-3',
             content: `Again: https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+            authorId: POSTER_ID,
           }),
         ],
         {
@@ -1070,7 +1085,146 @@ describe('HistoryLinkResolver', () => {
         }
       );
 
-      expect(membersFetch).toHaveBeenCalledTimes(2);
+      expect(membersFetch).toHaveBeenCalledTimes(4);
+    });
+
+    describe('poster access gate', () => {
+      const POSTER_ID = 'poster-777000111222333444';
+      const POSTER_A_ID = 'poster-a-777000111222333';
+      const POSTER_B_ID = 'poster-b-888000111222333';
+
+      /** Client whose target guild denies membership fetches for the given ids. */
+      function clientWithDeniedMembers(
+        denied: string[],
+        messagesFetch?: ReturnType<typeof vi.fn>
+      ): Client {
+        return createMockClient({
+          messages: new Map([
+            [LINKED_MSG_ID, createMockMessage({ id: LINKED_MSG_ID, content: 'Linked content' })],
+          ]),
+          ...(messagesFetch !== undefined ? { messagesFetch } : {}),
+          membersFetch: vi.fn().mockImplementation(async (id: string) => {
+            if (denied.includes(id)) {
+              throw new Error('Unknown Member');
+            }
+            return { id };
+          }),
+        });
+      }
+
+      function carrierMessage(id: string, authorId: string, overrides = {}): Message {
+        return createMockMessage({
+          id,
+          content: `See https://discord.com/channels/${DEFAULT_GUILD_ID}/${DEFAULT_CHANNEL_ID}/${LINKED_MSG_ID}`,
+          authorId,
+          ...overrides,
+        });
+      }
+
+      it('skips resolution when the poster lacks access on the channel the talker can see', async () => {
+        const messagesFetch = vi.fn();
+        const client = clientWithDeniedMembers([POSTER_ID], messagesFetch);
+        const messages = [carrierMessage('msg-1', POSTER_ID)];
+
+        const result = await resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        });
+
+        expect(result.resolvedCount).toBe(0);
+        expect(result.failedCount).toBe(1);
+        expect(messagesFetch).not.toHaveBeenCalled();
+      });
+
+      it('skips resolution when the talker lacks access even though the poster has it', async () => {
+        const messagesFetch = vi.fn();
+        const client = clientWithDeniedMembers([USER_ID], messagesFetch);
+        const messages = [carrierMessage('msg-1', POSTER_ID)];
+
+        const result = await resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        });
+
+        expect(result.resolvedCount).toBe(0);
+        expect(result.failedCount).toBe(1);
+        expect(messagesFetch).not.toHaveBeenCalled();
+      });
+
+      it('resolves when both the talker and the poster can access', async () => {
+        const client = clientWithDeniedMembers([]);
+        const messages = [carrierMessage('msg-1', POSTER_ID)];
+
+        const result = await resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        });
+
+        expect(result.resolvedCount).toBe(1);
+        expect(result.failedCount).toBe(0);
+        expect(result.resolvedReferences.get('msg-1')).toHaveLength(1);
+      });
+
+      it('skips resolution when the carrier is webhook-authored (no eligible poster)', async () => {
+        const messagesFetch = vi.fn();
+        const client = clientWithDeniedMembers([], messagesFetch);
+        const messages = [carrierMessage('msg-1', POSTER_ID, { webhookId: 'webhook-9' })];
+
+        const result = await resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        });
+
+        expect(result.resolvedCount).toBe(0);
+        expect(result.failedCount).toBe(1);
+        expect(messagesFetch).not.toHaveBeenCalled();
+      });
+
+      it('skips resolution when the carrier is bot-authored (no eligible poster)', async () => {
+        const messagesFetch = vi.fn();
+        const client = clientWithDeniedMembers([], messagesFetch);
+        const messages = [carrierMessage('msg-1', POSTER_ID, { authorBot: true })];
+
+        const result = await resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        });
+
+        expect(result.resolvedCount).toBe(0);
+        expect(result.failedCount).toBe(1);
+        expect(messagesFetch).not.toHaveBeenCalled();
+      });
+
+      it('resolves when at least one of two posters can access', async () => {
+        const client = clientWithDeniedMembers([POSTER_A_ID]);
+        const messages = [
+          carrierMessage('msg-1', POSTER_A_ID),
+          carrierMessage('msg-2', POSTER_B_ID),
+        ];
+
+        const result = await resolveHistoryLinks(messages, {
+          client,
+          budget: 100,
+          invokerDiscordId: USER_ID,
+          sourceGuildId: DEFAULT_GUILD_ID,
+        });
+
+        // One target fetched once; the allowed poster's carrier carries the
+        // resolution into the context.
+        expect(result.resolvedCount).toBe(1);
+        expect(result.failedCount).toBe(0);
+        expect(result.resolvedReferences.get('msg-2')).toHaveLength(1);
+      });
     });
   });
 });

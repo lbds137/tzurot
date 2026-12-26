@@ -354,6 +354,9 @@ describe('ReferenceCrawler', () => {
 
       expect(result.messages.has('depth-1')).toBe(true);
       expect(result.messages.has('depth-2')).toBe(true);
+      // The nested link is checked against the ROOT invoking user's channel
+      // access (2nd arg) AND the carrier message's own eligible poster (3rd
+      // arg = depth-1, the message the link was found in).
       expect(mockLinkExtractor.fetchMessageFromLink).toHaveBeenCalledWith(
         {
           guildId: 'guild-1',
@@ -361,10 +364,199 @@ describe('ReferenceCrawler', () => {
           messageId: 'depth-2',
           fullUrl: 'https://discord.com/channels/guild-1/other-chan/depth-2',
         },
-        rootMessage
+        rootMessage,
+        depth1Message
       );
       expect(mockLinkExtractor.fetchMessageFromLink).not.toHaveBeenCalledWith(
         expect.anything(),
+        depth1Message
+      );
+    });
+
+    it('forwards no poster for a link found in the root message (behaves as before)', async () => {
+      const referencedMessage = createMockMessage({
+        id: 'ref-1',
+        content: 'Linked',
+        createdAt: new Date('2025-01-01T12:00:00Z'),
+      });
+
+      const rootMessage = createMockMessage({
+        id: 'root-msg',
+        content: 'root with a link',
+      });
+
+      vi.mocked(mockStrategy.extract).mockResolvedValue([
+        {
+          messageId: 'ref-1',
+          channelId: 'chan-1',
+          guildId: 'guild-1',
+          type: ReferenceType.LINK,
+          discordUrl: 'https://discord.com/channels/guild-1/chan-1/ref-1',
+        },
+      ]);
+
+      vi.mocked(mockLinkExtractor.fetchMessageFromLink).mockResolvedValue(referencedMessage);
+
+      const crawler = new ReferenceCrawler({
+        maxReferences: 10,
+        strategies: [mockStrategy],
+        linkExtractor: mockLinkExtractor,
+      });
+
+      const result = await crawler.crawl(rootMessage);
+
+      expect(result.messages.has('ref-1')).toBe(true);
+      // Exactly the two historical arguments — no poster check applies to a
+      // link in the root message.
+      expect(mockLinkExtractor.fetchMessageFromLink).toHaveBeenCalledWith(
+        {
+          guildId: 'guild-1',
+          channelId: 'chan-1',
+          messageId: 'ref-1',
+          fullUrl: 'https://discord.com/channels/guild-1/chan-1/ref-1',
+        },
+        rootMessage
+      );
+      expect(mockLinkExtractor.fetchMessageFromLink).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not fetch a nested link whose carrier is webhook-authored (no eligible poster)', async () => {
+      const depth2Message = createMockMessage({
+        id: 'depth-2',
+        content: 'Linked from another channel',
+        createdAt: new Date('2025-01-01T12:00:00Z'),
+      });
+
+      const depth1Message = createMockMessage({
+        id: 'depth-1',
+        content: 'See https://discord.com/channels/guild-1/other-chan/depth-2',
+        author: createMockUser({ id: 'carrier-webhook' }),
+        webhookId: 'webhook-9',
+        createdAt: new Date('2025-01-01T12:01:00Z'),
+        reference: null,
+      });
+
+      const rootMessage = createMockMessage({
+        id: 'root-msg',
+        content: 'Replying to depth-1',
+        author: createMockUser({ id: 'user-a' }),
+        createdAt: new Date('2025-01-01T12:02:00Z'),
+        reference: { messageId: 'depth-1' } as any,
+        fetchReference: vi.fn().mockResolvedValue(depth1Message),
+      });
+
+      vi.mocked(mockStrategy.extract).mockImplementation(async msg => {
+        if (msg.id === 'root-msg') {
+          return [
+            {
+              messageId: 'depth-1',
+              channelId: 'shared-chan',
+              guildId: 'guild-1',
+              type: ReferenceType.REPLY,
+            },
+          ];
+        }
+        if (msg.id === 'depth-1') {
+          return [
+            {
+              messageId: 'depth-2',
+              channelId: 'other-chan',
+              guildId: 'guild-1',
+              type: ReferenceType.LINK,
+              discordUrl: 'https://discord.com/channels/guild-1/other-chan/depth-2',
+            },
+          ];
+        }
+        return [];
+      });
+
+      vi.mocked(mockLinkExtractor.fetchMessageFromLink).mockResolvedValue(depth2Message);
+
+      const crawler = new ReferenceCrawler({
+        maxReferences: 10,
+        strategies: [mockStrategy],
+        linkExtractor: mockLinkExtractor,
+      });
+
+      const result = await crawler.crawl(rootMessage);
+
+      // The reply (depth-1) itself resolves; the LINK inside it is never
+      // fetched because a webhook-authored carrier has no eligible poster.
+      expect(result.messages.has('depth-1')).toBe(true);
+      expect(result.messages.has('depth-2')).toBe(false);
+      expect(mockLinkExtractor.fetchMessageFromLink).not.toHaveBeenCalled();
+    });
+
+    it('does not fetch a nested link when the poster access check denies it downstream', async () => {
+      const depth2Message = createMockMessage({
+        id: 'depth-2',
+        content: 'Linked from another channel',
+        createdAt: new Date('2025-01-01T12:00:00Z'),
+      });
+
+      const depth1Message = createMockMessage({
+        id: 'depth-1',
+        content: 'See https://discord.com/channels/guild-1/other-chan/depth-2',
+        author: createMockUser({ id: 'poster-b' }),
+        createdAt: new Date('2025-01-01T12:01:00Z'),
+        reference: null,
+      });
+
+      const rootMessage = createMockMessage({
+        id: 'root-msg',
+        content: 'Replying to depth-1',
+        author: createMockUser({ id: 'user-a' }),
+        createdAt: new Date('2025-01-01T12:02:00Z'),
+        reference: { messageId: 'depth-1' } as any,
+        fetchReference: vi.fn().mockResolvedValue(depth1Message),
+      });
+
+      vi.mocked(mockStrategy.extract).mockImplementation(async msg => {
+        if (msg.id === 'root-msg') {
+          return [
+            {
+              messageId: 'depth-1',
+              channelId: 'shared-chan',
+              guildId: 'guild-1',
+              type: ReferenceType.REPLY,
+            },
+          ];
+        }
+        if (msg.id === 'depth-1') {
+          return [
+            {
+              messageId: 'depth-2',
+              channelId: 'other-chan',
+              guildId: 'guild-1',
+              type: ReferenceType.LINK,
+              discordUrl: 'https://discord.com/channels/guild-1/other-chan/depth-2',
+            },
+          ];
+        }
+        return [];
+      });
+
+      // The extractor's poster gate denies the carrier (simulated here — the
+      // real check is pinned in LinkExtractor's own suite); the crawler must
+      // honor the denial and fetch nothing. A crawler that FORGOT to forward
+      // the poster would take the success branch and collect depth-2.
+      vi.mocked(mockLinkExtractor.fetchMessageFromLink).mockImplementation(
+        async (_link, _invoking, poster) => (poster !== undefined ? null : depth2Message)
+      );
+
+      const crawler = new ReferenceCrawler({
+        maxReferences: 10,
+        strategies: [mockStrategy],
+        linkExtractor: mockLinkExtractor,
+      });
+
+      const result = await crawler.crawl(rootMessage);
+
+      expect(result.messages.has('depth-1')).toBe(true);
+      expect(result.messages.has('depth-2')).toBe(false);
+      expect(mockLinkExtractor.fetchMessageFromLink).toHaveBeenCalledWith(
+        expect.anything(),
+        rootMessage,
         depth1Message
       );
     });

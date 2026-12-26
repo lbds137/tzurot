@@ -33,10 +33,7 @@ import type {
   ReferencedMessage,
   TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
-import type {
-  MentionedPersona,
-  ReferencedChannel,
-} from '@tzurot/common-types/types/schemas/personality';
+import type { ReferencedChannel } from '@tzurot/common-types/types/schemas/personality';
 import type { RenderableDigestRow } from '../recentDaysDigest/recentDaysDigestStore.js';
 
 export interface CrossChannelHistoryParams {
@@ -201,8 +198,6 @@ export interface AssembledCore {
    * for anonymous pokes.
    */
   messageContent: string;
-  /** Personas resolved from user mentions; undefined when none (payload parity). */
-  mentionedPersonas: MentionedPersona[] | undefined;
   /** Channels resolved from channel mentions; undefined when none (payload parity). */
   referencedChannels: ReferencedChannel[] | undefined;
   /**
