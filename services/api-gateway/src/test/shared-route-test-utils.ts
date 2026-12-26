@@ -143,6 +143,13 @@ export function stubRouteResolvers(): {
         deferred: [],
         unmatched: [],
       }),
+      settleDeferredRows: vi.fn().mockResolvedValue({
+        scanned: 0,
+        kept: 0,
+        forgotten: 0,
+        stillDeferred: 0,
+        cleared: 0,
+      }),
     } as unknown as ConversationSyncService,
   };
 }

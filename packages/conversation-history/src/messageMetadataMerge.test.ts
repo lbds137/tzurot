@@ -15,6 +15,8 @@ import {
   markHistoryWindowIncognito,
   findRowsQuoting,
   removeStoredQuotes,
+  clearProxyRepostDeferrals,
+  findDeferredRepostRows,
 } from './messageMetadataMerge.js';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type RawCapableConversationHistoryClient } from './ConversationMessageMapper.js';
@@ -277,5 +279,101 @@ describe('removeStoredQuotes', () => {
     executeRaw.mockRejectedValue(new Error('update failed'));
 
     await expect(removeStoredQuotes(tx, [ROW_ID], ['111'])).rejects.toThrow('update failed');
+  });
+});
+
+describe('clearProxyRepostDeferrals', () => {
+  let executeRaw: ReturnType<typeof vi.fn>;
+  let tx: Pick<PrismaClient, '$executeRaw'>;
+
+  beforeEach(() => {
+    executeRaw = vi.fn().mockResolvedValue(0);
+    tx = { $executeRaw: executeRaw } as unknown as Pick<PrismaClient, '$executeRaw'>;
+  });
+
+  it('returns 0 without querying when rowIds is empty', async () => {
+    expect(await clearProxyRepostDeferrals(tx, [])).toBe(0);
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('removes proxyRepostDeferral guarded by object check and bumps updated_at', async () => {
+    executeRaw.mockResolvedValue(2);
+
+    const changed = await clearProxyRepostDeferrals(tx, [ROW_ID]);
+
+    expect(changed).toBe(2);
+    const [strings, boundRowIds] = executeRaw.mock.calls[0] as [string[], string[]];
+    const sql = strings.join('');
+    expect(sql).toContain("message_metadata - 'proxyRepostDeferral'");
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
+    expect(sql).toContain("message_metadata ? 'proxyRepostDeferral'");
+    expect(sql).toContain('updated_at = NOW()');
+    expect(boundRowIds).toEqual([ROW_ID]);
+  });
+
+  it('propagates database errors', async () => {
+    executeRaw.mockRejectedValue(new Error('clear failed'));
+
+    await expect(clearProxyRepostDeferrals(tx, [ROW_ID])).rejects.toThrow('clear failed');
+  });
+});
+
+describe('findDeferredRepostRows', () => {
+  let queryRaw: ReturnType<typeof vi.fn>;
+  let prisma: Pick<PrismaClient, '$queryRaw'>;
+
+  beforeEach(() => {
+    queryRaw = vi.fn().mockResolvedValue([]);
+    prisma = { $queryRaw: queryRaw } as unknown as Pick<PrismaClient, '$queryRaw'>;
+  });
+
+  it('returns empty without querying when limit is non-positive', async () => {
+    expect(await findDeferredRepostRows(prisma, 0)).toEqual([]);
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('queries live user rows with proxyRepostDeferral ordered oldest deferredAt first and maps columns', async () => {
+    const createdAt = new Date('2026-06-01T10:00:00.000Z');
+    queryRaw.mockResolvedValue([
+      {
+        id: ROW_ID,
+        channel_id: '123456789012345678',
+        discord_message_id: ['999999999999999999'],
+        message_metadata: {
+          proxyRepostDeferral: {
+            deferredAt: '2026-06-01T10:01:00.000Z',
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        },
+        created_at: createdAt,
+      },
+    ]);
+
+    const rows = await findDeferredRepostRows(prisma, 100);
+
+    expect(rows).toEqual([
+      {
+        id: ROW_ID,
+        channelId: '123456789012345678',
+        discordMessageId: ['999999999999999999'],
+        messageMetadata: {
+          proxyRepostDeferral: {
+            deferredAt: '2026-06-01T10:01:00.000Z',
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        },
+        createdAt,
+      },
+    ]);
+    const [strings, boundLimit] = queryRaw.mock.calls[0] as [string[], number];
+    const sql = strings.join('');
+    expect(sql).toContain('deleted_at IS NULL');
+    expect(sql).toContain("role = 'user'");
+    expect(sql).toContain("message_metadata ? 'proxyRepostDeferral'");
+    expect(sql).toContain("message_metadata->'proxyRepostDeferral'->>'deferredAt'");
+    expect(sql).toContain('ASC NULLS LAST');
+    expect(boundLimit).toBe(100);
   });
 });

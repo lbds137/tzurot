@@ -21,6 +21,7 @@ import { ConversationSyncService } from '@tzurot/conversation-history';
 import {
   createConversationSyncService,
   handleReportDeletedMessages,
+  handleSettleDeferredReposts,
   handleSyncConversation,
 } from './conversationSync.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
@@ -454,6 +455,59 @@ describe('POST /api/internal/conversation/messages-deleted', () => {
     const res = await request(testApp)
       .post('/internal/conversation/messages-deleted')
       .send(VALID_DELETE_BODY);
+
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({ error: 'INTERNAL_ERROR' });
+  });
+});
+
+describe('POST /api/internal/conversation/settle-deferred-reposts', () => {
+  function buildApp(settleDeferredRowsMock: ReturnType<typeof vi.fn>) {
+    const testApp = express();
+    testApp.use(express.json());
+    const stubs = stubRouteResolvers();
+    testApp.post(
+      '/internal/conversation/settle-deferred-reposts',
+      handleSettleDeferredReposts({
+        ...stubs,
+        prisma: {} as unknown as PrismaClient,
+        conversationSync: {
+          runSync: vi.fn(),
+          applyLiveDeletes: vi.fn(),
+          settleDeferredRows: settleDeferredRowsMock,
+        } as unknown as ConversationSyncService,
+      })
+    );
+    testApp.use(
+      (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+        res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+      }
+    );
+    return testApp;
+  }
+
+  it('returns 200 with the settlement summary from conversationSync.settleDeferredRows', async () => {
+    const summary = { scanned: 3, kept: 1, forgotten: 1, stillDeferred: 1, cleared: 0 };
+    const settleDeferredRows = vi.fn().mockResolvedValue(summary);
+    const testApp = buildApp(settleDeferredRows);
+
+    const res = await request(testApp)
+      .post('/internal/conversation/settle-deferred-reposts')
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(summary);
+    expect(settleDeferredRows).toHaveBeenCalledTimes(1);
+    expect(settleDeferredRows).toHaveBeenCalledWith();
+  });
+
+  it('propagates service throws to Express error handling (500)', async () => {
+    const settleDeferredRows = vi.fn().mockRejectedValue(new Error('settlement failed'));
+    const testApp = buildApp(settleDeferredRows);
+
+    const res = await request(testApp)
+      .post('/internal/conversation/settle-deferred-reposts')
+      .send({});
 
     expect(res.status).toBe(500);
     expect(res.body).toMatchObject({ error: 'INTERNAL_ERROR' });
