@@ -23,7 +23,11 @@ import {
   isFreeModel,
   isRouterAliasModel,
 } from './ai.js';
-import { BOT_FOOTER_PATTERNS, sanitizeModelIdForDisplay } from './discord.js';
+import {
+  BOT_FOOTER_PATTERNS,
+  sanitizeModelIdForDisplay,
+  sanitizePresetNameForDisplay,
+} from './discord.js';
 import { type QuotaFallbackCategoryValue } from './error.js';
 import {
   DEFAULT_FOOTER_STYLE,
@@ -37,8 +41,11 @@ import {
   FOOTER_SEPARATOR,
   FOOTER_UNAVAILABLE,
   FOOTER_ZAI_ROUTE_PREFIX,
+  MAX_PRESET_NOTICES_PER_REPLY,
+  PRESET_NOTICE_TEMPLATES,
   type FooterModeTag,
   type FooterStyle,
+  type PresetNotice,
 } from './footerVocabulary.js';
 import { type IncognitoKind } from '../types/schemas/message.js';
 
@@ -78,6 +85,8 @@ export interface FooterInput {
   incognitoKind?: IncognitoKind;
   /** The reply was delivered after its turn had timed out. */
   isLateReply?: boolean;
+  /** One-time preset-change notices appended after the notice line in every style. */
+  presetNotices?: readonly PresetNotice[];
 }
 
 /** A model id as shown: exact provider slug sanitized for link text, never truncated. */
@@ -287,15 +296,27 @@ function buildNoticeLine(input: FooterInput): string | null {
   return null;
 }
 
+/** Preset-change notice lines, capped at MAX_PRESET_NOTICES_PER_REPLY. */
+function buildPresetNoticeLines(notices: readonly PresetNotice[] | undefined): string[] {
+  if (notices === undefined || notices.length === 0) {
+    return [];
+  }
+  return notices.slice(0, MAX_PRESET_NOTICES_PER_REPLY).map(({ presetName, changeKind }) => {
+    const { prefix, suffix } = PRESET_NOTICE_TEMPLATES[changeKind];
+    return `${prefix}${sanitizePresetNameForDisplay(presetName)}${suffix}`;
+  });
+}
+
 /**
  * The footer lines for a reply, each WITHOUT the `-# ` prefix, in render
  * order. Empty when nothing applies.
  */
 export function buildFooterLines(input: FooterInput): string[] {
   const style = input.style ?? DEFAULT_FOOTER_STYLE;
-  return [buildFirstLine(input, style), buildNoticeLine(input)].filter(
+  const lines = [buildFirstLine(input, style), buildNoticeLine(input)].filter(
     (line): line is string => line !== null
   );
+  return [...lines, ...buildPresetNoticeLines(input.presetNotices)];
 }
 
 /** Whole-line, non-global copies of the two lines that carry mode tags. */

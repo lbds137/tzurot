@@ -9,11 +9,17 @@ import {
   isValidDiscordId,
   filterValidDiscordIds,
   sanitizeModelIdForDisplay,
+  sanitizePresetNameForDisplay,
   stripMarkdownDelimiters,
   toInertCodeSpan,
   DISCORD_PROVIDER_CHOICES,
 } from './discord.js';
-import { AIProvider, buildModelInfoUrl, listZaiCodingPlanModels } from './ai.js';
+import {
+  AIProvider,
+  CONFIG_NAME_MAX_LENGTH,
+  buildModelInfoUrl,
+  listZaiCodingPlanModels,
+} from './ai.js';
 import { STT_PROVIDERS, sttProviderDisplayName, sttProviderInfoUrl } from '../types/sttProvider.js';
 import { stripBotFooters } from '../utils/discord.js';
 
@@ -270,6 +276,24 @@ describe('BOT_FOOTER_PATTERNS.MODE_ENDED', () => {
   });
 });
 
+describe('BOT_FOOTER_PATTERNS.PRESET_NOTICE', () => {
+  it.each([
+    '-# Preset Fast Chat was updated — your replies now use the new settings.',
+    "-# Preset Fast Chat is no longer shared; you'll keep using it.",
+  ])('matches and strips %s', line => {
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.PRESET_NOTICE.source})$`);
+    expect(matcher.test(line)).toBe(true);
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
+  });
+
+  it('does not match or strip arbitrary user subtext starting with Preset', () => {
+    const line = '-# Preset thoughts from the user';
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.PRESET_NOTICE.source})$`);
+    expect(matcher.test(line)).toBe(false);
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe(`Hello world!\n${line}`);
+  });
+});
+
 describe('footer text sanitizers', () => {
   describe('stripMarkdownDelimiters', () => {
     it('removes the characters that build a masked link or an angle-bracket URL', () => {
@@ -320,6 +344,57 @@ describe('footer text sanitizers', () => {
       for (const [input] of HOSTILE_MODEL_ID_TABLE) {
         expect(sanitizeModelIdForDisplay(input)).not.toContain('://');
       }
+    });
+  });
+
+  describe('sanitizePresetNameForDisplay', () => {
+    it('keeps non-ASCII letters and emoji intact', () => {
+      expect(sanitizePresetNameForDisplay('日本語 プリセット 🎨✨')).toBe('日本語 プリセット 🎨✨');
+    });
+
+    it('collapses runs of whitespace and control characters including newlines to one space', () => {
+      expect(sanitizePresetNameForDisplay('Line1\n\r\t\u0000  Line2\u007fLine3')).toBe(
+        'Line1 Line2 Line3'
+      );
+    });
+
+    it('strips markdown link/angle delimiters and breaks URL schemes and invite paths', () => {
+      expect(sanitizePresetNameForDisplay('[x](http://y)')).toBe('xhttp:y');
+      expect(sanitizePresetNameForDisplay('<@1>')).toBe('@1');
+      expect(sanitizePresetNameForDisplay('discord.gg/free')).toBe('free');
+      expect(sanitizePresetNameForDisplay('discord.discord.gg/gg/free')).toBe('free');
+      expect(sanitizePresetNameForDisplay('http:discord.gg//evil.example')).toBe(
+        'http:evil.example'
+      );
+    });
+
+    it('escapes inline markdown characters after trimming and capping', () => {
+      expect(sanitizePresetNameForDisplay('  a\\b`c*d_e~f|g  ')).toBe('a\\\\b\\`c\\*d\\_e\\~f\\|g');
+    });
+
+    it('caps at CONFIG_NAME_MAX_LENGTH without splitting a surrogate pair', () => {
+      const exactAscii = 'a'.repeat(CONFIG_NAME_MAX_LENGTH + 20);
+      expect(sanitizePresetNameForDisplay(exactAscii)).toBe('a'.repeat(CONFIG_NAME_MAX_LENGTH));
+
+      // Place a 2-unit emoji straddling index 99..100 so a naive slice(0, 100)
+      // would leave a lone high surrogate at index 99.
+      const straddling = 'a'.repeat(CONFIG_NAME_MAX_LENGTH - 1) + '🎉tail';
+      const sanitized = sanitizePresetNameForDisplay(straddling);
+      expect(sanitized).toBe('a'.repeat(CONFIG_NAME_MAX_LENGTH - 1));
+      expect(sanitized.length).toBe(CONFIG_NAME_MAX_LENGTH - 1);
+
+      // An emoji that finishes cleanly at index 100 survives whole.
+      const cleanFit = 'a'.repeat(CONFIG_NAME_MAX_LENGTH - 2) + '🎉tail';
+      expect(sanitizePresetNameForDisplay(cleanFit)).toBe(
+        'a'.repeat(CONFIG_NAME_MAX_LENGTH - 2) + '🎉'
+      );
+    });
+
+    it('falls back to unnamed when sanitization leaves nothing', () => {
+      expect(sanitizePresetNameForDisplay('')).toBe('unnamed');
+      expect(sanitizePresetNameForDisplay('   \n\t\u0000  ')).toBe('unnamed');
+      expect(sanitizePresetNameForDisplay('[]()<>')).toBe('unnamed');
+      expect(sanitizePresetNameForDisplay('discord.gg/')).toBe('unnamed');
     });
   });
 

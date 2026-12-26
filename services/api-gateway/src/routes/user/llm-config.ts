@@ -402,7 +402,7 @@ function createUpdateHandler(
     // nameCollision rather than letting Express return a 500.
     let updated;
     try {
-      updated = await service.update(configId, patch);
+      updated = await service.update(configId, patch, { editorDiscordId: discordUserId });
     } catch (err) {
       if (isPrismaUniqueConstraintError(err) && patch.name !== undefined) {
         return sendError(

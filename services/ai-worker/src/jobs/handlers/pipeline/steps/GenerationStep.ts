@@ -36,6 +36,7 @@ import { generateWithDuplicateRetry } from './duplicateRetry.js';
 import { piggybackFields } from './guestModeOverrides.js';
 import { logDuplicateDetectionSetup } from './duplicateDetectionDiagnostics.js';
 import { getRecentAssistantMessages } from '../../../../utils/conversationHistoryUtils.js';
+import { loadPresetNotices } from '../../../../services/presetNotices.js';
 import { buildConversationContext } from './conversationContextBuilder.js';
 import { stampLlmDeadline } from './llmBudget.js';
 
@@ -427,6 +428,7 @@ export class GenerationStep implements IPipelineStep {
         );
       }
       const rerollMemory = buildRerollMemory(jobContext.reroll, storedMemories);
+      const presetNoticeFields = await loadPresetNotices(this.prisma, jobContext.userInternalId);
 
       return {
         ...context,
@@ -468,6 +470,7 @@ export class GenerationStep implements IPipelineStep {
             // from the wrapper above) — the footer announces it, never silent.
             quotaFallback: quotaFallbackInfo,
             ...piggybackFields(auth),
+            ...presetNoticeFields,
           },
         },
       };

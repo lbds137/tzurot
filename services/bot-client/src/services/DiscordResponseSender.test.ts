@@ -30,6 +30,12 @@ vi.mock('../utils/retentionGatewayCalls.js', () => ({
     (mockReportPersonaDmUndeliverable as (...args: unknown[]) => unknown)(...args),
 }));
 
+const mockReportPresetNoticesShown = vi.fn().mockResolvedValue(true);
+vi.mock('../utils/presetNoticeGatewayCalls.js', () => ({
+  reportPresetNoticesShown: (...args: unknown[]) =>
+    (mockReportPresetNoticesShown as (...args: unknown[]) => unknown)(...args),
+}));
+
 // Hoisted spy so individual tests can flip `isBotOwner` per case without
 // re-mocking the whole common-types module. Default returns false (matches
 // the prod path for non-owner users).
@@ -84,6 +90,7 @@ describe('DiscordResponseSender', () => {
   let mockPersonality: LoadedPersonality;
 
   beforeEach(() => {
+    mockReportPresetNoticesShown.mockClear();
     mockWebhookManager = {
       sendAsPersonality: vi.fn().mockResolvedValue({ id: 'msg-123' }),
     };
@@ -1519,6 +1526,89 @@ describe('DiscordResponseSender', () => {
 
       const sentContent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
       expect(sentContent).toBe('Hello.\n-# Voice: 2 notices · /inspect');
+    });
+  });
+
+  describe('preset-change notice acknowledgement', () => {
+    const ID_1 = '11111111-1111-4111-8111-111111111111';
+    const ID_2 = '22222222-2222-4222-8222-222222222222';
+
+    it('acknowledges the exact presetNoticeIds only after every chunk is delivered', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-1');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-1' });
+      const events: string[] = [];
+      mockWebhookManager.sendAsPersonality.mockImplementation(async () => {
+        events.push('send');
+        return { id: `msg-${events.length}` };
+      });
+      mockReportPresetNoticesShown.mockImplementation(async () => {
+        events.push('ack');
+        return true;
+      });
+
+      await sender.sendResponse({
+        content: 'a'.repeat(2500),
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [{ presetName: 'Shared', changeKind: 'updated' }],
+        presetNoticeIds: [ID_1, ID_2],
+      });
+
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledTimes(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledWith([ID_1, ID_2]);
+      expect(events).toEqual(['send', 'send', 'ack']);
+    });
+
+    it('does not acknowledge when presetNoticeIds is empty or absent', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-2');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-2' });
+
+      await sender.sendResponse({
+        content: 'Hello.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNoticeIds: [],
+      });
+
+      expect(mockReportPresetNoticesShown).not.toHaveBeenCalled();
+    });
+
+    it('does not acknowledge when the first chunk fails to send', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-3');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-3' });
+      mockWebhookManager.sendAsPersonality.mockRejectedValueOnce(new Error('discord 503'));
+
+      await expect(
+        sender.sendResponse({
+          content: 'Hello.',
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          presetNotices: [{ presetName: 'Shared', changeKind: 'updated' }],
+          presetNoticeIds: [ID_1],
+        })
+      ).rejects.toThrow('discord 503');
+
+      expect(mockReportPresetNoticesShown).not.toHaveBeenCalled();
+    });
+
+    it('does not acknowledge on partial delivery when a later chunk fails', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-4');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-4' });
+      mockWebhookManager.sendAsPersonality
+        .mockResolvedValueOnce({ id: 'msg-1' })
+        .mockRejectedValueOnce(new Error('chunk 2 failed'));
+
+      await expect(
+        sender.sendResponse({
+          content: 'a'.repeat(2500),
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          presetNotices: [{ presetName: 'Shared', changeKind: 'updated' }],
+          presetNoticeIds: [ID_1],
+        })
+      ).rejects.toBeInstanceOf(PartialDeliveryError);
+
+      expect(mockReportPresetNoticesShown).not.toHaveBeenCalled();
     });
   });
 });

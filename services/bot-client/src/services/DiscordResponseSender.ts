@@ -14,6 +14,7 @@ import { type WebhookManager } from '../utils/WebhookManager.js';
 import { redisService } from '../redis.js';
 import { appendFooterToChunks } from '../utils/appendFooterToChunks.js';
 import { classifyDmError, dmErrorCode } from '../utils/dmErrorClassifier.js';
+import { reportPresetNoticesShown } from '../utils/presetNoticeGatewayCalls.js';
 import { reportPersonaDmUndeliverable } from '../utils/retentionGatewayCalls.js';
 import { stripDmPrefix, toSendFailure } from './partialDelivery.js';
 import { buildResponseFooter, type ResponseFooterOptions } from './responseFooter.js';
@@ -58,6 +59,8 @@ interface SendResponseOptions extends ResponseFooterOptions {
   ttsAudioKey?: string;
   /** MIME type of TTS audio (e.g., 'audio/wav', 'audio/mpeg') for file extension */
   ttsAudioContentType?: string;
+  /** Row ids of preset-change notices rendered in this reply, acked after full delivery. */
+  presetNoticeIds?: string[];
 }
 
 /** Shared options for internal send methods */
@@ -148,6 +151,10 @@ export class DiscordResponseSender {
       }
     } catch (error) {
       throw toSendFailure(error, { chunkMessageIds, plainChunks, totalChunks: chunks.length });
+    }
+
+    if (options.presetNoticeIds !== undefined && options.presetNoticeIds.length > 0) {
+      void reportPresetNoticesShown(options.presetNoticeIds);
     }
 
     logger.debug(

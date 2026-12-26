@@ -31,6 +31,7 @@ import { isPrismaUniqueConstraintErrorOn } from '@tzurot/common-types/utils/pris
 import { CloneNameExhaustedError, AutoSuffixCollisionError } from './LlmConfigErrors.js';
 import { resolveNonCollidingName } from './llmConfigNameCollision.js';
 import { compareConfigsForList, derivePointerSets } from './llmConfigListHelpers.js';
+import { detectPresetChange, recordPresetChange } from './presetChangeNotices.js';
 
 // Re-exported so route/test importers keep a stable `from './LlmConfigService.js'`
 // path (mirrors TtsConfigService's re-export of its error classes).
@@ -341,9 +342,14 @@ export class LlmConfigService {
    *
    * @param configId - ID of config to update
    * @param data - Partial update data
+   * @param options - Editor context used to exclude the editor from change notices
    * @returns Updated config with detail fields
    */
-  async update(configId: string, data: Partial<LlmConfigUpdateInput>): Promise<RawConfigDetail> {
+  async update(
+    configId: string,
+    data: Partial<LlmConfigUpdateInput>,
+    options: { editorDiscordId: string }
+  ): Promise<RawConfigDetail> {
     // Build update object with only provided fields
     const updateData: Record<string, unknown> = {};
 
@@ -369,11 +375,38 @@ export class LlmConfigService {
       updateData.isGlobal = data.isGlobal;
     }
 
-    const config = await this.prisma.llmConfig.update({
-      where: { id: configId },
-      data: updateData,
-      select: LLM_CONFIG_DETAIL_SELECT,
-    });
+    const touchesNotifiableFields =
+      data.model !== undefined || data.provider !== undefined || data.isGlobal !== undefined;
+
+    const config = touchesNotifiableFields
+      ? await this.prisma.$transaction(async tx => {
+          const before = await tx.llmConfig.findUnique({
+            where: { id: configId },
+            select: { name: true, model: true, provider: true, isGlobal: true },
+          });
+          const updated = await tx.llmConfig.update({
+            where: { id: configId },
+            data: updateData,
+            select: LLM_CONFIG_DETAIL_SELECT,
+          });
+          if (before !== null) {
+            const changeKind = detectPresetChange(before, data);
+            if (changeKind !== null) {
+              await recordPresetChange(tx, {
+                llmConfigId: configId,
+                presetName: before.name,
+                changeKind,
+                editorDiscordId: options.editorDiscordId,
+              });
+            }
+          }
+          return updated;
+        })
+      : await this.prisma.llmConfig.update({
+          where: { id: configId },
+          data: updateData,
+          select: LLM_CONFIG_DETAIL_SELECT,
+        });
 
     logger.info({ configId, updates: Object.keys(updateData) }, 'Updated LLM config');
 

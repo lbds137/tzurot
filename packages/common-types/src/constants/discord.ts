@@ -4,6 +4,7 @@
  * Discord API limits, colors, and text truncation limits.
  */
 
+import { CONFIG_NAME_MAX_LENGTH } from './ai.js';
 import {
   FOOTER_BOTH_ROUTES_SUFFIX,
   FOOTER_LABELS,
@@ -15,6 +16,7 @@ import {
   FOOTER_TRANSCRIPT_PREFIX,
   FOOTER_UNAVAILABLE,
   FOOTER_ZAI_ROUTE_PREFIX,
+  PRESET_NOTICE_TEMPLATES,
   escapeFooterRegex,
   footerReasonPhrases,
 } from './footerVocabulary.js';
@@ -354,6 +356,32 @@ const URL_SCHEME_SEPARATOR = /:\/+/g;
 /** An invite or gift path. Not verified: from memory, Discord links these with no scheme. */
 const DISCORD_INVITE_PATH = /discord(?:app)?\.(?:gg|gift|com\/invite)\//gi;
 
+/** Runs of whitespace or Unicode control characters (newlines included). */
+const WHITESPACE_OR_CONTROL_RUN = /[\s\p{Cc}]+/gu;
+/** Discord inline formatting delimiters escaped when rendering a preset name. */
+const PRESET_NAME_MARKDOWN_ESCAPE = /[\\`*_~|]/g;
+
+/** Repeatedly remove URL scheme separators and Discord invite/gift paths until fixed. */
+function stripUrlSchemesAndInvites(value: string): string {
+  let result = value;
+  let previous: string;
+  do {
+    previous = result;
+    result = result.replace(URL_SCHEME_SEPARATOR, ':').replace(DISCORD_INVITE_PATH, '');
+  } while (result !== previous);
+  return result;
+}
+
+/** Cap a string at `maxLength` UTF-16 code units without splitting a surrogate pair. */
+function capWithoutSplittingSurrogate(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+  const lastCode = value.charCodeAt(maxLength - 1);
+  const end = lastCode >= 0xd800 && lastCode <= 0xdbff ? maxLength - 1 : maxLength;
+  return value.slice(0, end);
+}
+
 /**
  * Sanitize a model id for rendering in Discord text, where a bare URL would
  * auto-link and a free-text id could disguise a link as our own footer. Removes
@@ -364,13 +392,21 @@ const DISCORD_INVITE_PATH = /discord(?:app)?\.(?:gg|gift|com\/invite)\//gi;
  * modal. The result can be empty, as with `stripMarkdownDelimiters`.
  */
 export function sanitizeModelIdForDisplay(value: string): string {
-  let result = value.replace(MODEL_ID_DISALLOWED_CHARS, '');
-  let previous: string;
-  do {
-    previous = result;
-    result = result.replace(URL_SCHEME_SEPARATOR, ':').replace(DISCORD_INVITE_PATH, '');
-  } while (result !== previous);
-  return result;
+  return stripUrlSchemesAndInvites(value.replace(MODEL_ID_DISALLOWED_CHARS, ''));
+}
+
+/**
+ * Sanitize a user-chosen preset name for rendering inside a Discord footer line.
+ * Keeps non-ASCII letters and emoji while preventing multi-line breakout, masked
+ * or bare links, invite links, and inline markdown formatting. An input that
+ * collapses to empty renders as `unnamed`.
+ */
+export function sanitizePresetNameForDisplay(name: string): string {
+  const collapsed = name.replace(WHITESPACE_OR_CONTROL_RUN, ' ');
+  const stripped = stripUrlSchemesAndInvites(stripMarkdownDelimiters(collapsed)).trim();
+  const capped = capWithoutSplittingSurrogate(stripped, CONFIG_NAME_MAX_LENGTH);
+  const escaped = capped.replace(PRESET_NAME_MARKDOWN_ESCAPE, '\\$&');
+  return escaped.length > 0 ? escaped : 'unnamed';
 }
 
 /**
@@ -442,6 +478,11 @@ const MODE_ENDED_ALTERNATION = Object.values(FOOTER_MODE_ENDED_ENTRIES)
     const suffixAlt = suffixes.map(escapeFooterRegex).join('|');
     return `${escapeFooterRegex(prefix)}[^\\n]+ ended <t:\\d+:R>\\. (?:${suffixAlt})`;
   })
+  .join('|');
+
+/** Each one-time preset-change notice prefix paired with its fixed suffix. */
+const PRESET_NOTICE_ALTERNATION = Object.values(PRESET_NOTICE_TEMPLATES)
+  .map(({ prefix, suffix }) => `${escapeFooterRegex(prefix)}[^\\n]+${escapeFooterRegex(suffix)}`)
   .join('|');
 
 /**
@@ -542,6 +583,11 @@ export const BOT_FOOTER_PATTERNS = {
    * {@link FOOTER_MODE_ENDED_ENTRIES}.
    */
   MODE_ENDED: new RegExp(`(?:^|\\n)-# (?:${MODE_ENDED_ALTERNATION})${LINE_END}`, 'g'),
+  /**
+   * One-time preset-change notice, generated from
+   * {@link PRESET_NOTICE_TEMPLATES}.
+   */
+  PRESET_NOTICE: new RegExp(`(?:^|\\n)-# (?:${PRESET_NOTICE_ALTERNATION})${LINE_END}`, 'g'),
   /**
    * Transcription attribution: `via [<provider>](<url>)` (bot-client
    * VoiceTranscriptionService). Scoped to canonical STT provider info URLs

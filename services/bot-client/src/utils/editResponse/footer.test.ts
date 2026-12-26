@@ -247,6 +247,25 @@ describe('extractTrailingFooter', () => {
       `\n${MODEL_LINE}\n${endedLine}`
     );
   });
+
+  it('keeps two different PRESET_NOTICE lines, collapses identical ones, and ranks after MODE_ENDED', () => {
+    const endedLine =
+      '-# 👻 Incognito for Lilith ended <t:1766613600:R>. From this reply on, chats are remembered again.';
+    const noticeA = '-# Preset Alpha was updated — your replies now use the new settings.';
+    const noticeB = "-# Preset Beta is no longer shared; you'll keep using it.";
+
+    // Distinct preset notices both survive in order; identical copies collapse.
+    const doubled = `Reply\n${MODEL_LINE}\n${endedLine}\n${noticeA}\n${noticeB}\n${noticeA}`;
+    expect(extractTrailingFooter(doubled)).toBe(
+      `\n${MODEL_LINE}\n${endedLine}\n${noticeA}\n${noticeB}`
+    );
+    expect(stripTrailingFooter(doubled)).toBe('Reply');
+
+    // Out-of-order paste reorders preset notices after MODE_ENDED.
+    expect(extractTrailingFooter(`Reply\n${noticeA}\n${endedLine}\n${MODEL_LINE}`)).toBe(
+      `\n${MODEL_LINE}\n${endedLine}\n${noticeA}`
+    );
+  });
 });
 
 describe('stripTrailingFooter', () => {
