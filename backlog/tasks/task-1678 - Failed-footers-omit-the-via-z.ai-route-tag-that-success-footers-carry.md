@@ -1,9 +1,13 @@
 ---
 id: TASK-1678
-title: 'Failed: footers do not name the second route, and one failure path ignores the footer style'
-status: To Do
-assignee: []
+title: >-
+  Failed: footers do not name the second route, and one failure path ignores the
+  footer style
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-06T09:48:57Z'
+updated_date: '2026-12-26T23:17:43Z'
 labels:
   - area:bot-client
   - size:M
