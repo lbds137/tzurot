@@ -122,6 +122,22 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
       expect(overlap, `overlap between retention and ${name}`).toEqual([]);
     }
   });
+  it('runs the deferred-repost settlement sweep hourly on a minute no other row uses', () => {
+    const settleRow = REPEATABLE_JOB_SCHEDULE.find(
+      job => job.name === SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS
+    );
+    expect(settleRow?.pattern).toBe('53 * * * *');
+
+    const settleMinutes = new Set(expandMinuteField(settleRow!.pattern.split(' ')[0]));
+    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+      if (name === SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS) {
+        continue;
+      }
+      const otherMinutes = expandMinuteField(pattern.split(' ')[0]);
+      const overlap = otherMinutes.filter(m => settleMinutes.has(m));
+      expect(overlap, `overlap between settle-deferred-reposts and ${name}`).toEqual([]);
+    }
+  });
 });
 
 describe('WATCHED_JOBS', () => {

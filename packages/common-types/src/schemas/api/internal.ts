@@ -408,6 +408,16 @@ export const ReportDeletedMessagesResponseSchema = z.object({
 
 export type ReportDeletedMessagesResponse = z.infer<typeof ReportDeletedMessagesResponseSchema>;
 
+export const SettleDeferredRepostsResponseSchema = z.object({
+  scanned: z.number().int().nonnegative(),
+  kept: z.number().int().nonnegative(),
+  forgotten: z.number().int().nonnegative(),
+  stillDeferred: z.number().int().nonnegative(),
+  cleared: z.number().int().nonnegative(),
+});
+
+export type SettleDeferredRepostsResponse = z.infer<typeof SettleDeferredRepostsResponseSchema>;
+
 // ============================================================================
 // GET /internal/personality/load
 // Routing read: resolves a personality by name/slug/alias/ID with the same

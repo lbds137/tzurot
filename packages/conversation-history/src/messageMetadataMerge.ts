@@ -279,3 +279,90 @@ export async function removeStoredQuotes(
     WHERE ch.id = f.id
   `;
 }
+
+/**
+ * Remove `proxyRepostDeferral` from `message_metadata` on the named rows in
+ * one UPDATE, bumping `updated_at = NOW()` for cross-environment LWW sync.
+ *
+ * Rows without an object `message_metadata` carrying `proxyRepostDeferral`
+ * are left untouched so `updated_at` does not move on a no-op. Empty `rowIds`
+ * returns `0` with no query.
+ */
+export async function clearProxyRepostDeferrals(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  rowIds: string[]
+): Promise<number> {
+  if (rowIds.length === 0) {
+    return 0;
+  }
+
+  return tx.$executeRaw`
+    UPDATE conversation_history
+    SET message_metadata = message_metadata - 'proxyRepostDeferral',
+        updated_at = NOW()
+    WHERE id = ANY(${rowIds}::uuid[])
+      AND CASE
+            WHEN jsonb_typeof(message_metadata) = 'object'
+            THEN message_metadata ? 'proxyRepostDeferral'
+            ELSE false
+          END
+  `;
+}
+
+/** Live user history row carrying a pending `proxyRepostDeferral` entry. */
+export interface DeferredRepostRow {
+  id: string;
+  channelId: string;
+  discordMessageId: string[];
+  messageMetadata: unknown;
+  createdAt: Date;
+}
+
+interface RawDeferredRepostRow {
+  id: string;
+  channel_id: string;
+  discord_message_id: string[];
+  message_metadata: unknown;
+  created_at: Date | string;
+}
+
+/**
+ * Find up to `limit` live user rows carrying `message_metadata.proxyRepostDeferral`,
+ * ordered oldest `deferredAt` first so the rows closest to the settlement age
+ * ceiling are judged first.
+ */
+export async function findDeferredRepostRows(
+  prisma: Pick<PrismaClient, '$queryRaw'>,
+  limit: number
+): Promise<DeferredRepostRow[]> {
+  if (limit <= 0) {
+    return [];
+  }
+
+  const rows = await prisma.$queryRaw<RawDeferredRepostRow[]>`
+    SELECT id, channel_id, discord_message_id, message_metadata, created_at
+    FROM conversation_history
+    WHERE deleted_at IS NULL
+      AND role = 'user'
+      AND CASE
+            WHEN jsonb_typeof(message_metadata) = 'object'
+            THEN message_metadata ? 'proxyRepostDeferral'
+            ELSE false
+          END
+    ORDER BY CASE
+               WHEN jsonb_typeof(message_metadata) = 'object'
+               THEN message_metadata->'proxyRepostDeferral'->>'deferredAt'
+               ELSE NULL
+             END ASC NULLS LAST,
+             id ASC
+    LIMIT ${limit}
+  `;
+
+  return rows.map(row => ({
+    id: row.id,
+    channelId: row.channel_id,
+    discordMessageId: row.discord_message_id,
+    messageMetadata: row.message_metadata,
+    createdAt: row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
+  }));
+}

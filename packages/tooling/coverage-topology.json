@@ -2564,6 +2564,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:settleDeferredReposts",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /conversation/settle-deferred-reposts",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:setTtsDefaultConfig",
       "kind": "http-route",
       "producer": "client",

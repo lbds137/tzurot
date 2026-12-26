@@ -41,6 +41,7 @@ import {
   ConversationSyncResponseSchema,
   ReportDeletedMessagesRequestSchema,
   ReportDeletedMessagesResponseSchema,
+  SettleDeferredRepostsResponseSchema,
   DmSessionSetRequestSchema,
   DmSessionSetResponseSchema,
   GuildMemberInfoRecordRequestSchema,
@@ -410,6 +411,24 @@ const baseInternalRoutes = {
     serviceOnly: true,
     timeoutMs: GATEWAY_TIMEOUTS.WRITE,
     externalCallBudgetMs: PROXY_REPOST.LOOKUP_BUDGET_MS,
+  },
+
+  /**
+   * POST /api/internal/conversation/settle-deferred-reposts
+   * Hourly settlement sweep for deferred PluralKit-missing user rows: re-judges
+   * deferred rows without a Discord snapshot, keeping reposted messages and
+   * forgetting definitively-deleted or aged-out rows.
+   */
+  settleDeferredReposts: {
+    audience: 'internal',
+    method: 'post',
+    path: '/conversation/settle-deferred-reposts',
+    id: 'settleDeferredReposts',
+    input: z.object({}),
+    output: SettleDeferredRepostsResponseSchema,
+    serviceOnly: true,
+    timeoutMs: 30_000,
+    externalCallBudgetMs: PROXY_REPOST.DEFERRED_SWEEP_LOOKUP_BUDGET_MS,
   },
 
   /**

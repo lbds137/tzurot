@@ -34,9 +34,25 @@ vi.mock('@tzurot/common-types/utils/logger', async importOriginal => {
   };
 });
 
-vi.mock('./lockHistoryRows.js', () => ({ lockHistoryRows: vi.fn() }));
+const { mockRecordProxyRepostDeferrals, mockClearProxyRepostDeferrals } = vi.hoisted(() => ({
+  mockRecordProxyRepostDeferrals: vi.fn(),
+  mockClearProxyRepostDeferrals: vi.fn(),
+}));
 
-import { judgeMissingUserRows, moveRowsToCopy, type SettledCopy } from './proxyReposts.js';
+vi.mock('./lockHistoryRows.js', () => ({ lockHistoryRows: vi.fn() }));
+vi.mock('./messageMetadataMerge.js', () => ({
+  clearProxyRepostDeferrals: mockClearProxyRepostDeferrals,
+}));
+vi.mock('./proxyRepostDeferralStore.js', () => ({
+  recordProxyRepostDeferrals: mockRecordProxyRepostDeferrals,
+}));
+
+import {
+  judgeMissingUserRows,
+  moveRowsToCopy,
+  type RateLimitState,
+  type SettledCopy,
+} from './proxyReposts.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
 
 const CHANNEL = 'channel-1';
@@ -90,6 +106,9 @@ const KEPT = { kept: ['row'], deferred: [], gone: [] };
 describe('judgeMissingUserRows', () => {
   let t: ReturnType<typeof setup>;
   beforeEach(() => {
+    vi.clearAllMocks();
+    mockRecordProxyRepostDeferrals.mockResolvedValue(undefined);
+    mockClearProxyRepostDeferrals.mockResolvedValue(0);
     t = setup();
   });
 
@@ -198,6 +217,28 @@ describe('judgeMissingUserRows', () => {
       t.lookup.mockResolvedValue(found(idAt(1)));
       t.$transaction.mockRejectedValue(new Error('lock timeout'));
       expect(await t.judge()).toEqual(DEFERRED);
+      expect(mockRecordProxyRepostDeferrals).toHaveBeenCalledWith(t.prisma, [
+        {
+          rowId: 'row',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            deferredMessageId: ORIGINAL,
+            candidateCopyIds: [idAt(1)],
+            copyMayFollow: false,
+          },
+        },
+      ]);
+    });
+
+    it('still returns deferred verdicts if persisting deferrals throws', async () => {
+      t.lookup.mockResolvedValue({ kind: 'unavailable', rateLimited: false });
+      mockRecordProxyRepostDeferrals.mockRejectedValueOnce(new Error('persist failed'));
+
+      expect(await t.judge()).toEqual(DEFERRED);
+      expect(mockLoggerError).toHaveBeenCalledWith(
+        expect.objectContaining({ channelId: CHANNEL, deferredCount: 1 }),
+        'Failed to persist proxy repost deferrals'
+      );
     });
 
     it.each([
@@ -303,6 +344,42 @@ describe('judgeMissingUserRows', () => {
 
       expect(await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))] })).toEqual(DEFERRED);
       expect(t.lookup.mock.calls).toEqual([[idAt(1)]]);
+    });
+
+    it('shares rate-limit cooldown across passes via rateLimit state', async () => {
+      const rateLimit: RateLimitState = { until: 0 };
+      t.lookup.mockResolvedValueOnce({ kind: 'unavailable', rateLimited: true });
+
+      expect(
+        await t.judge({
+          observedMessages: [post(idAt(1)), post(idAt(2))],
+          rateLimit,
+          now: NOW,
+        })
+      ).toEqual(DEFERRED);
+      expect(rateLimit.until).toBe(NOW + PROXY_REPOST.RATE_LIMIT_COOLDOWN_MS);
+      expect(t.lookup).toHaveBeenCalledTimes(1);
+
+      // Before cooldown expires: zero lookups.
+      expect(
+        await t.judge({
+          observedMessages: [post(idAt(1))],
+          rateLimit,
+          now: NOW + PROXY_REPOST.RATE_LIMIT_COOLDOWN_MS - 1,
+        })
+      ).toEqual(DEFERRED);
+      expect(t.lookup).toHaveBeenCalledTimes(1);
+
+      // At cooldown expiry: asks again.
+      t.lookup.mockResolvedValueOnce(found(idAt(1)));
+      expect(
+        await t.judge({
+          observedMessages: [post(idAt(1))],
+          rateLimit,
+          now: NOW + PROXY_REPOST.RATE_LIMIT_COOLDOWN_MS,
+        })
+      ).toEqual(KEPT);
+      expect(t.lookup).toHaveBeenCalledTimes(2);
     });
 
     it('asks the next post after an unavailable answer that is not a rate limit', async () => {
@@ -423,6 +500,7 @@ describe('judgeMissingUserRows', () => {
         where: { id: 'a' },
         data: { discordMessageId: { set: [idAt(1), ORIGINAL] } },
       });
+      expect(mockClearProxyRepostDeferrals).toHaveBeenCalledWith(t.prisma, ['a']);
     });
   });
 
