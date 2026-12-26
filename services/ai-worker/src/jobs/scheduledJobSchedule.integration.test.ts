@@ -172,6 +172,7 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
     const repeatMetaKey = `bull:${activeQueue.name}:repeat:${v5HashKey}`;
 
     await redis.zadd(repeatZsetKey, Date.now() + MINUTE_MS, v5HashKey);
+    // The v5 script writes tz, endDate and every only when set; these rows set none.
     await redis.hset(repeatMetaKey, {
       name: targetRow.name,
       pattern: targetRow.pattern,

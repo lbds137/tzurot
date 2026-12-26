@@ -71,7 +71,8 @@ export const TIMEOUTS = {
    * the stalled checker then re-queues the job for a real re-run
    * (maxStalledCount 1). 5 min bounds orphan invisibility at ~6 min (expiry +
    * stall sweep) while tolerating minutes of event-loop or Redis stall without
-   * false positives (BullMQ's own default is 30 s). */
+   * false positives (BullMQ's own default is 30 s). Renewal, one stall re-run and
+   * fail-on-second-stall were run against bullmq 6.9.2; no automated test pins them. */
   WORKER_LOCK_DURATION: 5 * 60 * 1000,
   /** Ceiling for in-process job timeouts (the calculateJobTimeout clamp) — the
    * true "max job runtime" safety net for a LIVE job. Formerly conflated with

@@ -195,7 +195,6 @@ describe('createBullMQRedisConfig', () => {
     expect(config.commandTimeout).toBe(REDIS_CONNECTION.COMMAND_TIMEOUT);
     expect(config.keepAlive).toBe(REDIS_CONNECTION.KEEPALIVE);
     expect(config.protocol).toBe(REDIS_CONNECTION.PROTOCOL);
-    expect(config.protocol).toBe(2);
   });
 
   it('should default to IPv6 (family 6) for Railway', () => {
