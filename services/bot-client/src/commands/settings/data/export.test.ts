@@ -78,6 +78,9 @@ describe('handleDataExport', () => {
     expect(embed.data.title).toContain('Export Started');
     expect(embed.data.description).toContain('https://gateway.example/exports/job-1');
     expect(embed.data.description).toContain('never included');
+    expect(embed.data.description).toContain(
+      'Your export can include messages from other people that you replied to or linked.'
+    );
   });
 
   it('shows the current job status on 409 (re-run doubles as status check)', async () => {
