@@ -3,6 +3,7 @@ import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/gen
 import {
   buildErrorResultMetadataPassthrough,
   buildResultMetadataPassthrough,
+  omitPresetNotices,
 } from './resultMetadataPassthrough.js';
 
 describe('buildResultMetadataPassthrough', () => {
@@ -209,5 +210,27 @@ describe('buildErrorResultMetadataPassthrough — failure', () => {
     const result = { requestId: 'r1', success: false } as unknown as LLMGenerationResult;
     expect(buildErrorResultMetadataPassthrough(result)).not.toHaveProperty('failure');
     expect(buildResultMetadataPassthrough(result)).not.toHaveProperty('failure');
+  });
+});
+
+describe('omitPresetNotices', () => {
+  it('drops presetNotices and presetNoticeIds while keeping all other fields', () => {
+    const input = {
+      modelUsed: 'free/model',
+      footerStyle: 'compact' as const,
+      presetNotices: [{ presetName: 'Shared', changeKind: 'updated' as const }],
+      presetNoticeIds: ['11111111-1111-4111-8111-111111111111'],
+    };
+
+    const stripped = omitPresetNotices(input);
+
+    expect(stripped).toEqual({
+      modelUsed: 'free/model',
+      footerStyle: 'compact',
+    });
+    expect(stripped).not.toHaveProperty('presetNotices');
+    expect(stripped).not.toHaveProperty('presetNoticeIds');
+    expect(input.presetNotices).toHaveLength(1);
+    expect(input.presetNoticeIds).toHaveLength(1);
   });
 });
