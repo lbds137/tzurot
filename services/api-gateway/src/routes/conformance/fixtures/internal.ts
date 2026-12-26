@@ -495,4 +495,10 @@ export const internalFixtures: Record<string, ConformanceEntry> = {
       return { query: { jobId: id } };
     },
   },
+
+  // An id with no row behind it still reaches the success path (deleted: 0),
+  // so no seed is needed.
+  ackPresetChangeNotices: {
+    body: { ids: ['14b00000-0000-4000-8000-000000000011'] },
+  },
 };

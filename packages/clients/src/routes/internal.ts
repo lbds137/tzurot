@@ -69,6 +69,8 @@ import {
   RoutingContextRequestSchema,
   RoutingContextResponseSchema,
   SecretRotationStatusResponseSchema,
+  PresetChangeNoticeAckRequestSchema,
+  PresetChangeNoticeAckResponseSchema,
 } from '@tzurot/common-types/schemas/api/internal';
 import { ModelsListResponseSchema } from '@tzurot/common-types/schemas/api/models';
 import { TranscribeRequestSchema } from '@tzurot/common-types/schemas/api/transcribe';
@@ -653,6 +655,22 @@ const baseInternalRoutes = {
     serviceOnly: true,
     meta: { safeRead: true },
     timeoutMs: TIMEOUTS.GATEWAY_RPC,
+  },
+
+  /**
+   * POST /api/internal/preset-change-notices/ack
+   * Deletes the preset-change notice rows named by id, once they have been
+   * shown.
+   */
+  ackPresetChangeNotices: {
+    audience: 'internal',
+    method: 'post',
+    path: '/preset-change-notices/ack',
+    id: 'ackPresetChangeNotices',
+    input: PresetChangeNoticeAckRequestSchema,
+    output: PresetChangeNoticeAckResponseSchema,
+    serviceOnly: true,
+    timeoutMs: GATEWAY_TIMEOUTS.WRITE,
   },
 } as const satisfies Record<string, RouteDef>;
 

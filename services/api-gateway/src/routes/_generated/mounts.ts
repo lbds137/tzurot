@@ -58,6 +58,7 @@ import { handleGetUserChannel } from '../user/channel/get.js';
 import { handleGetAdminSettings, handleUpdateAdminSettings, handleClearAdminSettings } from '../admin/settings.js';
 import { handleRecordCommandEvent } from '../internal/telemetryCommandEvent.js';
 import { handleStartExportSmoke, handleGetExportSmokeStatus } from '../internal/exportSmoke.js';
+import { handleAckPresetChangeNotices } from '../internal/presetChangeNoticeAck.js';
 import { handleRetentionPreview } from '../internal/retentionPreview.js';
 import { handleRetentionRunBegin, handleRetentionRunEnd } from '../internal/retentionRun.js';
 import { handleRetentionPurge } from '../internal/retentionPurge.js';
@@ -153,6 +154,7 @@ export function mountInternalRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/internal/telemetry/command-event', handleRecordCommandEvent(deps));
   app.post('/api/internal/export-smoke/start', handleStartExportSmoke(deps));
   app.get('/api/internal/export-smoke/status', handleGetExportSmokeStatus(deps));
+  app.post('/api/internal/preset-change-notices/ack', handleAckPresetChangeNotices(deps));
   app.get('/api/internal/retention/preview', handleRetentionPreview(deps));
   app.post('/api/internal/retention/run/begin', handleRetentionRunBegin(deps));
   app.post('/api/internal/retention/run/end', handleRetentionRunEnd(deps));
