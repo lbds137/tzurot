@@ -33,11 +33,8 @@ import {
   type QuotaFallbackInfo,
 } from '../../../../services/quotaFallback.js';
 import { authCacheKeyId } from '../../../../services/effectiveTier.js';
-import { RetryError } from '../../../../utils/retry.js';
 import {
-  attachFallbackFailure,
-  getFallbackFailureSummary,
-  summarizeError,
+  mergeFallbackFailure,
   type GenerateAttemptOpts,
   type GenerateAttemptResult,
 } from './autoPromotionFallback.js';
@@ -617,23 +614,4 @@ async function attemptFloorHop(params: {
     );
     return { kind: 'failed', floorError, floorModel: floorInfo.toModel };
   }
-}
-
-/**
- * Merge one rescue attempt's failure into the single-valued announce
- * attachment slot (the auto-promotion wrapper may already have used it —
- * merge rather than clobber, so no rescue attempt goes unannounced).
- */
-function mergeFallbackFailure(originalError: unknown, attemptError: unknown, model: string): void {
-  const summary = summarizeError(
-    attemptError instanceof RetryError ? attemptError.lastError : attemptError
-  );
-  const priorSummary = getFallbackFailureSummary(originalError);
-  attachFallbackFailure(originalError, {
-    summary:
-      priorSummary !== undefined
-        ? `${priorSummary}; quota-fallback retry (${model}) also failed: ${summary}`
-        : summary,
-    provider: 'OpenRouter',
-  });
 }

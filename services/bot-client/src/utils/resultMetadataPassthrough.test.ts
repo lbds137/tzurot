@@ -17,6 +17,7 @@ describe('buildResultMetadataPassthrough', () => {
         routedModel: 'anthropic/claude-x',
         providerUsed: 'openrouter',
         fallbackProviderAttempted: 'zai-coding',
+        fallbackFailureCategory: 'credit_exhaustion',
         fallbackFromProvider: 'zai-coding',
         fallthroughTriggered: true,
         quotaFallback: {
@@ -47,6 +48,7 @@ describe('buildResultMetadataPassthrough', () => {
     expect(passthrough.routedModel).toBe('anthropic/claude-x');
     expect(passthrough.providerUsed).toBe('openrouter');
     expect(passthrough.fallbackProviderAttempted).toBe('zai-coding');
+    expect(passthrough.fallbackFailureCategory).toBe('credit_exhaustion');
     expect(passthrough.fallbackFromProvider).toBe('zai-coding');
     expect(passthrough.fallthroughTriggered).toBe(true);
     expect(passthrough.quotaFallback?.fromModel).toBe('expensive/primary');
@@ -87,6 +89,7 @@ describe('buildErrorResultMetadataPassthrough', () => {
         routedModel: 'anthropic/claude-x',
         providerUsed: 'openrouter',
         fallbackProviderAttempted: 'zai-coding',
+        fallbackFailureCategory: 'credit_exhaustion',
         fallbackFromProvider: 'zai-coding',
         fallthroughTriggered: true,
         quotaFallback: {
@@ -115,6 +118,7 @@ describe('buildErrorResultMetadataPassthrough', () => {
     expect(passthrough.modelUsed).toBe('free/model');
     expect(passthrough.providerUsed).toBe('openrouter');
     expect(passthrough.fallbackProviderAttempted).toBe('zai-coding');
+    expect(passthrough.fallbackFailureCategory).toBe('credit_exhaustion');
     expect(passthrough.fallbackFromProvider).toBe('zai-coding');
     expect(passthrough.fallthroughTriggered).toBe(true);
     expect(passthrough.quotaFallback?.fromModel).toBe('expensive/primary');
@@ -146,6 +150,7 @@ describe('buildErrorResultMetadataPassthrough', () => {
         routedModel: 'anthropic/claude-x',
         providerUsed: 'openrouter',
         fallbackProviderAttempted: 'zai-coding',
+        fallbackFailureCategory: 'credit_exhaustion',
         fallbackFromProvider: 'zai-coding',
         fallthroughTriggered: true,
         quotaFallback: {

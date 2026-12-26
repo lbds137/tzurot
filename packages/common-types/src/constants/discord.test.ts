@@ -276,6 +276,44 @@ describe('BOT_FOOTER_PATTERNS.MODE_ENDED', () => {
   });
 });
 
+describe('BOT_FOOTER_PATTERNS.FAILED', () => {
+  const MATCHING_LINES: readonly string[] = [
+    '-# Failed: z.ai rate limited, OpenRouter out of credit',
+    '-# Failed: z.ai rate limited, OpenRouter out of credit · ref a1b2c3',
+    '-# Failed: OpenRouter out of credit, z.ai rate limited',
+    '-# Failed: rate limited on z.ai and OpenRouter',
+    '-# Failed: rate limited on z.ai and OpenRouter · ref a1b2c3',
+    '-# Failed: rate limited, both models',
+    '-# Failed: rate limited, both models · ref a1b2c3',
+    '-# Failed: provider error, both routes',
+    '-# Failed: provider error, both routes · ref a1b2c3',
+    '-# Failed: rate limited',
+    '-# Failed: rate limited · ref a1b2c3',
+  ];
+
+  it.each(MATCHING_LINES)('matches and strips %s', line => {
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.FAILED.source})$`);
+    expect(matcher.test(line)).toBe(true);
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe('Hello world!');
+  });
+
+  const REJECTED_LINES: ReadonlyArray<readonly [string, string]> = [
+    ['ordinary user prose with "and"', '-# Failed: my exam and my driving test'],
+    ['same route repeated in "on ... and ..."', '-# Failed: rate limited on z.ai and z.ai'],
+    [
+      'same route repeated in differing-reason arm',
+      '-# Failed: z.ai rate limited, z.ai out of credit',
+    ],
+    ['unescaped dot matching non-dot in z.ai', '-# Failed: rate limited on zxai and OpenRouter'],
+  ];
+
+  it.each(REJECTED_LINES)('does not match or strip %s', (_label, line) => {
+    const matcher = new RegExp(`^(?:${BOT_FOOTER_PATTERNS.FAILED.source})$`);
+    expect(matcher.test(line)).toBe(false);
+    expect(stripBotFooters(`Hello world!\n${line}`)).toBe(`Hello world!\n${line}`);
+  });
+});
+
 describe('BOT_FOOTER_PATTERNS.PRESET_NOTICE', () => {
   it.each([
     '-# Preset Fast Chat was updated — your replies now use the new settings.',

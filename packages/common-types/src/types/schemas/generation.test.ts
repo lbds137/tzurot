@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { QUOTA_FALLBACK_CATEGORIES } from '../../constants/error.js';
+import { ApiErrorCategory, QUOTA_FALLBACK_CATEGORIES } from '../../constants/error.js';
 import {
   MAX_PRESET_NOTICES_PER_REPLY,
   PRESET_NOTICE_KINDS,
@@ -167,6 +167,47 @@ describe('llmGenerationResultSchema.metadata', () => {
         metadata: { fallbackProviderAttempted: 42 },
       });
       expect(parsed.success).toBe(false);
+    });
+  });
+
+  describe('fallbackFailureCategory', () => {
+    it('accepts every ApiErrorCategory value, preserves it on parse, and stays optional', () => {
+      for (const category of Object.values(ApiErrorCategory)) {
+        const parsed = llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          success: false,
+          metadata: {
+            providerUsed: 'zai-coding',
+            fallbackProviderAttempted: 'openrouter',
+            fallbackFailureCategory: category,
+          },
+        });
+        expect(parsed.success, category).toBe(true);
+        if (parsed.success) {
+          expect(parsed.data.metadata?.fallbackFailureCategory).toBe(category);
+        }
+      }
+
+      const withoutField = llmGenerationResultSchema.safeParse({
+        ...baseValid,
+        metadata: { providerUsed: 'zai-coding' },
+      });
+      expect(withoutField.success).toBe(true);
+    });
+
+    it('rejects an unknown category or non-string value', () => {
+      expect(
+        llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: { fallbackFailureCategory: 'not_a_category' },
+        }).success
+      ).toBe(false);
+      expect(
+        llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: { fallbackFailureCategory: 42 },
+        }).success
+      ).toBe(false);
     });
   });
 

@@ -6,12 +6,15 @@
 
 import { CONFIG_NAME_MAX_LENGTH } from './ai.js';
 import {
+  FOOTER_BOTH_MODELS_SUFFIX,
   FOOTER_BOTH_ROUTES_SUFFIX,
+  FOOTER_FAILED_JOINERS,
   FOOTER_LABELS,
   FOOTER_MODE_ENDED_ENTRIES,
   FOOTER_MODEL_URL_ORIGINS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
+  FOOTER_ROUTE_NAMES,
   FOOTER_SEPARATOR,
   FOOTER_TRANSCRIPT_PREFIX,
   FOOTER_UNAVAILABLE,
@@ -458,6 +461,30 @@ const MODE_TAG_ALTERNATION = FOOTER_MODE_TAG_ORDER.map(tag => FOOTER_MODE_TAGS[t
 /** Every reason phrase as a regex alternation, longest first. */
 const REASON_ALTERNATION = footerReasonPhrases().map(escapeFooterRegex).join('|');
 
+/** Ordered pairs of distinct escaped route names (`a !== b`) for two-route `Failed:` lines. */
+const FOOTER_ROUTE_DISPLAY_LIST = Object.values(FOOTER_ROUTE_NAMES);
+const DISTINCT_ROUTE_PAIRS: readonly (readonly [string, string])[] =
+  FOOTER_ROUTE_DISPLAY_LIST.flatMap(a =>
+    FOOTER_ROUTE_DISPLAY_LIST.filter(b => b !== a).map(
+      b => [escapeFooterRegex(a), escapeFooterRegex(b)] as const
+    )
+  );
+
+/** Two-route differing-reason arm: `<routeA> <reason>, <routeB> <reason>` (distinct routes only). */
+const FAILED_TWO_ROUTE_REASONS = DISTINCT_ROUTE_PAIRS.map(
+  ([a, b]) =>
+    `${a} (?:${REASON_ALTERNATION})${escapeFooterRegex(FOOTER_FAILED_JOINERS.comma)}${b} (?:${REASON_ALTERNATION})`
+).join('|');
+
+/** Optional single-reason tails: `, both routes`, `, both models`, or ` on <routeA> and <routeB>`. */
+const FAILED_SINGLE_REASON_TAIL = [
+  escapeFooterRegex(FOOTER_BOTH_ROUTES_SUFFIX),
+  escapeFooterRegex(FOOTER_BOTH_MODELS_SUFFIX),
+  `${escapeFooterRegex(FOOTER_FAILED_JOINERS.on)}(?:${DISTINCT_ROUTE_PAIRS.map(
+    ([a, b]) => `${a}${escapeFooterRegex(FOOTER_FAILED_JOINERS.and)}${b}`
+  ).join('|')})`,
+].join('|');
+
 /** A footer line ends at a newline (CR tolerated) or the end of the text. */
 const LINE_END = '(?=\\r?\\n|$)';
 
@@ -572,9 +599,16 @@ export const BOT_FOOTER_PATTERNS = {
     `(?:^|\\n)-# ${FOOTER_LABELS.fallback}: (?:(?:${escapeFooterRegex(FOOTER_ZAI_ROUTE_PREFIX)})?(?:${REASON_ALTERNATION})|[A-Za-z0-9 /._:~@+-]+ ${FOOTER_UNAVAILABLE})${LINE_END}`,
     'g'
   ),
-  /** Failure notice: `Failed: <reason>[, both routes][ · ref <id>]`. */
+  /**
+   * Failure notice: `Failed: <routeA> <reason>, <routeB> <reason>`,
+   * `Failed: <reason> on <routeA> and <routeB>`, or
+   * `Failed: <reason>[, both models|, both routes]`, each with an optional
+   * ` · ref <id>` tail. Accepts only distinct route pairs from
+   * {@link FOOTER_ROUTE_NAMES} (in either order) and keeps `, both routes` for
+   * missing-category fallbacks and historical lines.
+   */
   FAILED: new RegExp(
-    `(?:^|\\n)-# ${FOOTER_LABELS.failed}: (?:${REASON_ALTERNATION})(?:${escapeFooterRegex(FOOTER_BOTH_ROUTES_SUFFIX)})?(?:${escapeFooterRegex(FOOTER_SEPARATOR)}ref [A-Za-z0-9_-]+)?${LINE_END}`,
+    `(?:^|\\n)-# ${FOOTER_LABELS.failed}: (?:(?:${FAILED_TWO_ROUTE_REASONS})|(?:${REASON_ALTERNATION})(?:${FAILED_SINGLE_REASON_TAIL})?)(?:${escapeFooterRegex(FOOTER_SEPARATOR)}ref [A-Za-z0-9_-]+)?${LINE_END}`,
     'g'
   ),
   /**
