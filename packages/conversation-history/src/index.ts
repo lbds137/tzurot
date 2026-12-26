@@ -47,6 +47,7 @@ export { writeTriggerReferences } from './triggerReferenceWriter.js';
 // for at the one signature that needs it, not offered to every consumer.
 export { ConversationRetentionService } from './ConversationRetentionService.js';
 export { ConversationSyncService } from './ConversationSyncService.js';
+export { type SettleDeferredRepostsResult } from './deferredReposts.js';
 export { propagateDeletionToFacts } from './memoryDeletionPropagation.js';
 export { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 export { eraseForgottenMemories } from './forgottenMemoryErase.js';

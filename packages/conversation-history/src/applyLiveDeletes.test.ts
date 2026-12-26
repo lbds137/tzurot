@@ -1121,7 +1121,8 @@ describe('applyLiveDeletes (unit)', () => {
         writeMemoryContent: vi.fn().mockResolvedValue(true),
         enqueueFactExtraction: vi.fn().mockResolvedValue(undefined),
       };
-      const depsWithHooks: ApplyLiveDeletesDeps = { ...deps, editHooks };
+      const rateLimit = { until: BASE_MS + 30_000 };
+      const depsWithHooks: ApplyLiveDeletesDeps = { ...deps, rateLimit, editHooks };
 
       mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
         {
@@ -1164,6 +1165,7 @@ describe('applyLiveDeletes (unit)', () => {
         prisma: unknown;
         lookup: unknown;
         settled: unknown;
+        rateLimit: unknown;
         channelId: string;
         rows: unknown;
         observedMessages: Record<string, unknown>[];
@@ -1173,6 +1175,7 @@ describe('applyLiveDeletes (unit)', () => {
       expect(judgeArg.prisma).toBe(depsWithHooks.prisma);
       expect(judgeArg.lookup).toBe(depsWithHooks.lookup);
       expect(judgeArg.settled).toBe(depsWithHooks.settled);
+      expect(judgeArg.rateLimit).toBe(rateLimit);
       expect(judgeArg.channelId).toBe(CHANNEL_ID);
       expect(judgeArg.rows).toEqual([{ id: 'row-user', discordMessageId: [userId] }]);
       expect(judgeArg.observedMessages).toStrictEqual([

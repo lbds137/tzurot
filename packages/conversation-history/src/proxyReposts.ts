@@ -16,12 +16,24 @@ import { type ObservedSyncMessage } from '@tzurot/common-types/services/conversa
 import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { type ProxyRepostDeferral } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { snowflakeToMs } from '@tzurot/common-types/utils/snowflakeTime';
 import { type TTLCache } from '@tzurot/common-types/utils/TTLCache';
 import { lockHistoryRows } from './lockHistoryRows.js';
+import { clearProxyRepostDeferrals } from './messageMetadataMerge.js';
+import {
+  recordProxyRepostDeferrals,
+  type DeferralRecordEntry,
+} from './proxyRepostDeferralStore.js';
 
 const logger = createLogger('proxy-reposts');
+
+/** Shared cooldown state after a PluralKit HTTP 429 rate-limit response. */
+export interface RateLimitState {
+  /** Unix millisecond timestamp until which PluralKit lookups are skipped. */
+  until: number;
+}
 
 /** What is settled about a webhook post: its original's id, or null when it is no PluralKit copy. */
 export interface SettledCopy {
@@ -42,6 +54,8 @@ interface JudgeInput {
   prisma: PrismaClient;
   lookup: ProxyMessageLookup;
   settled: SettledCopies;
+  /** Shared PluralKit rate-limit cooldown state across passes. */
+  rateLimit?: RateLimitState;
   channelId: string;
   /** User rows whose Discord ids are all absent from the snapshot. */
   rows: MissingUserRow[];
@@ -83,7 +97,16 @@ class PassLookups {
   private rateLimited = false;
   private readonly answers = new Map<string, CopyAnswer | null>();
 
-  constructor(private readonly input: Pick<JudgeInput, 'lookup' | 'settled' | 'now'>) {}
+  constructor(
+    private readonly input: Pick<JudgeInput, 'lookup' | 'settled' | 'now' | 'rateLimit'>
+  ) {}
+
+  private isRateLimited(): boolean {
+    return (
+      this.rateLimited ||
+      (this.input.rateLimit !== undefined && this.input.now < this.input.rateLimit.until)
+    );
+  }
 
   /** The answer for one webhook post, or null when it is not settled. */
   async ask(copyId: string): Promise<CopyAnswer | null> {
@@ -95,7 +118,7 @@ class PassLookups {
     if (asked !== undefined) {
       return asked;
     }
-    if (this.rateLimited || this.calls >= PROXY_REPOST.MAX_LOOKUPS_PER_PASS) {
+    if (this.isRateLimited() || this.calls >= PROXY_REPOST.MAX_LOOKUPS_PER_PASS) {
       return null;
     }
     this.calls++;
@@ -116,7 +139,12 @@ class PassLookups {
     }
     if (result.kind === 'unavailable') {
       this.unavailable++;
-      this.rateLimited ||= result.rateLimited;
+      if (result.rateLimited) {
+        this.rateLimited = true;
+        if (this.input.rateLimit !== undefined) {
+          this.input.rateLimit.until = this.input.now + PROXY_REPOST.RATE_LIMIT_COOLDOWN_MS;
+        }
+      }
       return null;
     }
     // A young copy may not be stored on PluralKit's side yet.
@@ -179,7 +207,13 @@ async function ownPostIds(
   return new Set(replies.flatMap(reply => reply.discordMessageId));
 }
 
-type Decision = RepostPair | 'deferred' | 'gone';
+interface DeferredDecision {
+  kind: 'deferred';
+  candidateCopyIds: string[];
+  copyMayFollow: boolean;
+}
+
+type Decision = ({ kind: 'moved' } & RepostPair) | DeferredDecision | { kind: 'gone' };
 
 /** Ask about each candidate until one is this row's copy. */
 async function decideRow(
@@ -188,11 +222,11 @@ async function decideRow(
   candidates: string[],
   { lookups, upperBound }: { lookups: PassLookups; upperBound: bigint | null }
 ): Promise<Decision> {
-  let undecided = false;
+  const undecidedCandidates: string[] = [];
   for (const copyId of candidates) {
     const answer = await lookups.ask(copyId);
     if (answer === null) {
-      undecided = true;
+      undecidedCandidates.push(copyId);
       continue;
     }
     const { originalId, exact } = answer;
@@ -200,16 +234,19 @@ async function decideRow(
       continue;
     }
     if (exact) {
-      return { copyId, originalId };
+      return { kind: 'moved', copyId, originalId };
     }
     // This row's original, under another copy: something is off, so ask again later.
-    undecided = true;
+    undecidedCandidates.push(copyId);
   }
   // The copy may still lie past the end of the snapshot.
   const copyMayFollow =
     upperBound === null ||
     snowflakeToMs(newest) + PROXY_REPOST.REPOST_WINDOW_MS > snowflakeToMs(upperBound);
-  return undecided || copyMayFollow ? 'deferred' : 'gone';
+  if (undecidedCandidates.length > 0 || copyMayFollow) {
+    return { kind: 'deferred', candidateCopyIds: undecidedCandidates, copyMayFollow };
+  }
+  return { kind: 'gone' };
 }
 
 /** A decision for each row, in order. All lookups happen here, outside any transaction. */
@@ -231,8 +268,12 @@ async function decideRows(input: JudgeInput, lookups: PassLookups): Promise<Deci
 
   const decisions: Decision[] = [];
   for (const { row, newest, candidates } of judged) {
-    if (newest === null || (own === null && candidates.length > 0)) {
-      decisions.push('deferred');
+    if (newest === null) {
+      decisions.push({ kind: 'deferred', candidateCopyIds: [], copyMayFollow: true });
+      continue;
+    }
+    if (own === null && candidates.length > 0) {
+      decisions.push({ kind: 'deferred', candidateCopyIds: candidates, copyMayFollow: true });
       continue;
     }
     try {
@@ -241,10 +282,28 @@ async function decideRows(input: JudgeInput, lookups: PassLookups): Promise<Deci
       decisions.push(await decideRow(row, newest, others, { lookups, upperBound }));
     } catch (err) {
       logger.error({ err, channelId, messageId: row.id }, 'Failed to judge a missing message');
-      decisions.push('deferred');
+      decisions.push({ kind: 'deferred', candidateCopyIds: candidates, copyMayFollow: true });
     }
   }
   return decisions;
+}
+
+function buildDeferralRecord(
+  row: MissingUserRow,
+  deferredAt: string,
+  candidateCopyIds: readonly string[],
+  copyMayFollow: boolean
+): DeferralRecordEntry {
+  const firstId = row.discordMessageId[0];
+  const deferredMessageId =
+    firstId !== undefined && isValidDiscordId(firstId) ? firstId : undefined;
+  const deferral: ProxyRepostDeferral = {
+    deferredAt,
+    ...(deferredMessageId !== undefined && { deferredMessageId }),
+    candidateCopyIds: candidateCopyIds.slice(0, PROXY_REPOST.DEFERRED_MAX_CANDIDATES),
+    copyMayFollow,
+  };
+  return { rowId: row.id, deferral };
 }
 
 /**
@@ -260,18 +319,44 @@ export async function judgeMissingUserRows(input: JudgeInput): Promise<RepostVer
   }
   const lookups = new PassLookups(input);
   const decisions = await decideRows(input, lookups);
+  const deferredAt = new Date(input.now).toISOString();
+  const deferredEntries: DeferralRecordEntry[] = [];
+
   for (const [index, decision] of decisions.entries()) {
-    const { id } = rows[index];
-    if (typeof decision === 'string') {
-      verdicts[decision].push(id);
+    const row = rows[index];
+    if (decision.kind === 'gone') {
+      verdicts.gone.push(row.id);
+      continue;
+    }
+    if (decision.kind === 'deferred') {
+      verdicts.deferred.push(row.id);
+      deferredEntries.push(
+        buildDeferralRecord(row, deferredAt, decision.candidateCopyIds, decision.copyMayFollow)
+      );
       continue;
     }
     try {
-      await moveRowsToCopy(prisma, { channelId, ...decision });
-      verdicts.kept.push(id);
+      await moveRowsToCopy(prisma, {
+        channelId,
+        originalId: decision.originalId,
+        copyId: decision.copyId,
+      });
+      verdicts.kept.push(row.id);
     } catch (err) {
-      logger.error({ err, channelId, messageId: id }, 'Failed to move a reposted message');
-      verdicts.deferred.push(id);
+      logger.error({ err, channelId, messageId: row.id }, 'Failed to move a reposted message');
+      verdicts.deferred.push(row.id);
+      deferredEntries.push(buildDeferralRecord(row, deferredAt, [decision.copyId], false));
+    }
+  }
+
+  if (deferredEntries.length > 0) {
+    try {
+      await recordProxyRepostDeferrals(prisma, deferredEntries);
+    } catch (err) {
+      logger.error(
+        { err, channelId, deferredCount: deferredEntries.length },
+        'Failed to persist proxy repost deferrals'
+      );
     }
   }
 
@@ -334,6 +419,10 @@ export async function moveRowsToCopy(
         data: { discordMessageId: { set: [copyId, ...row.discordMessageId] } },
       });
     }
+    await clearProxyRepostDeferrals(
+      tx,
+      rows.map(row => row.id)
+    );
     return rows.length;
   }, mainPoolTransactionOptions());
 }

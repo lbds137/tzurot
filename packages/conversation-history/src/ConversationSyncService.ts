@@ -33,13 +33,20 @@ import {
   type ApplyLiveDeletesResult,
 } from './applyLiveDeletes.js';
 import { clearDigestsUsingRows } from './digestPending.js';
+import { settleDeferredUserRows, type SettleDeferredRepostsResult } from './deferredReposts.js';
 import {
   propagateUserEditToMemories,
   type ConversationSyncEditHooks,
 } from './memoryEditPropagation.js';
 import { isMovedUserRow } from './movedUserRow.js';
-import { judgeMissingUserRows, type SettledCopies, type SettledCopy } from './proxyReposts.js';
+import {
+  judgeMissingUserRows,
+  type RateLimitState,
+  type SettledCopies,
+  type SettledCopy,
+} from './proxyReposts.js';
 import { stripWhitespace } from './replyMemoryMatch.js';
+import { groupObservedByDbRecord, type SyncDbMessage } from './syncGroupObserved.js';
 
 const logger = createLogger('ConversationSyncService');
 
@@ -51,50 +58,15 @@ export interface ConversationSyncResult {
   deleted: number;
 }
 
-/** DB record shape used by the edit-detection pass. */
-interface SyncDbMessage {
-  id: string;
-  role: string;
-  personaId: string;
-  content: string;
-  discordMessageId: string[];
-  deletedAt: Date | null;
-  createdAt: Date;
-}
-
-/**
- * Group observed Discord messages by their DB record — a chunked assistant
- * reply spans several Discord messages that all map to one row. Soft-deleted
- * rows are excluded (the delete pass owns those).
- */
-function groupObservedByDbRecord(
-  observedMessages: ObservedSyncMessage[],
-  dbMessages: Map<string, SyncDbMessage>
-): Map<string, { dbMsg: SyncDbMessage; chunks: ObservedSyncMessage[] }> {
-  const dbRecordToChunks = new Map<
-    string,
-    { dbMsg: SyncDbMessage; chunks: ObservedSyncMessage[] }
-  >();
-  for (const observed of observedMessages) {
-    const dbMsg = dbMessages.get(observed.id);
-    if (dbMsg?.deletedAt === null) {
-      const existing = dbRecordToChunks.get(dbMsg.id);
-      if (existing) {
-        existing.chunks.push(observed);
-      } else {
-        dbRecordToChunks.set(dbMsg.id, { dbMsg, chunks: [observed] });
-      }
-    }
-  }
-  return dbRecordToChunks;
-}
-
 export class ConversationSyncService {
   /** Settled answers about webhook posts, so a pass does not ask again what an earlier one learned. */
   private readonly settledCopies: SettledCopies = new TTLCache<SettledCopy>({
     ttl: PROXY_REPOST.SETTLED_TTL_MS,
     maxSize: PROXY_REPOST.SETTLED_MAX_ENTRIES,
   });
+
+  /** Shared PluralKit 429 cooldown across sync, live-delete, and settlement passes. */
+  private readonly rateLimitState: RateLimitState = { until: 0 };
 
   /**
    * @param lookup Asks the message proxy about a webhook post. Required, so a
@@ -109,8 +81,8 @@ export class ConversationSyncService {
 
   /**
    * Apply live Discord MESSAGE_DELETE / MESSAGE_DELETE_BULK events immediately
-   * across all characters and personas in the channel, sharing `settledCopies`
-   * and `editHooks` with opportunistic sync. Throws on pre-commit errors.
+   * across all characters and personas in the channel, sharing `settledCopies`,
+   * `rateLimitState`, and `editHooks` with opportunistic sync. Throws on pre-commit errors.
    */
   applyLiveDeletes(input: ApplyLiveDeletesInput): Promise<ApplyLiveDeletesResult> {
     return applyLiveDeletes(
@@ -118,10 +90,26 @@ export class ConversationSyncService {
         prisma: this.prisma,
         lookup: this.lookup,
         settled: this.settledCopies,
+        rateLimit: this.rateLimitState,
         editHooks: this.editHooks,
       },
       input
     );
+  }
+
+  /**
+   * Re-judge deferred PluralKit-missing user rows without needing a Discord
+   * snapshot, sharing `settledCopies`, `rateLimitState`, and `editHooks`.
+   */
+  settleDeferredRows(now?: number): Promise<SettleDeferredRepostsResult> {
+    return settleDeferredUserRows({
+      prisma: this.prisma,
+      lookup: this.lookup,
+      settled: this.settledCopies,
+      rateLimit: this.rateLimitState,
+      editHooks: this.editHooks,
+      now,
+    });
   }
 
   /**
@@ -354,6 +342,7 @@ export class ConversationSyncService {
       prisma: this.prisma,
       lookup: this.lookup,
       settled: this.settledCopies,
+      rateLimit: this.rateLimitState,
       channelId,
       rows: missing.filter(dbMsg => dbMsg.role === (MessageRole.User as string)),
       observedMessages,

@@ -6,11 +6,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { MessageRole } from '../../constants/index.js';
+import { PROXY_REPOST } from '../../constants/timing.js';
 import {
   attachmentEnrichmentSchema,
   crossChannelMessageSchema,
   crossChannelHistoryGroupSchema,
   messageMetadataSchema,
+  proxyRepostDeferralSchema,
   referencedMessageSchema,
   referenceAuthorRoleSchema,
   storedReferencedMessageSchema,
@@ -60,6 +62,61 @@ describe('messageMetadataSchema deletedMessageIds', () => {
       messageMetadataSchema.safeParse({ deletedMessageIds: ['not-a-snowflake'] }).success
     ).toBe(false);
     expect(messageMetadataSchema.safeParse({ deletedMessageIds: ['12345'] }).success).toBe(false);
+  });
+});
+
+describe('messageMetadataSchema proxyRepostDeferral', () => {
+  const validDeferral = {
+    deferredAt: '2026-06-01T12:00:00.000Z',
+    deferredMessageId: '123456789012345678',
+    candidateCopyIds: ['9876543210987654321'],
+    copyMayFollow: false,
+  };
+
+  it('accepts a valid deferral with or without deferredMessageId and leaves absent key absent', () => {
+    const parsed = messageMetadataSchema.parse({ proxyRepostDeferral: validDeferral });
+    expect(parsed.proxyRepostDeferral).toEqual(validDeferral);
+
+    const withoutMsgId = proxyRepostDeferralSchema.parse({
+      deferredAt: '2026-06-01T12:00:00.000Z',
+      candidateCopyIds: [],
+      copyMayFollow: true,
+    });
+    expect(withoutMsgId.deferredMessageId).toBeUndefined();
+
+    const absent = messageMetadataSchema.parse({ incognito: false });
+    expect('proxyRepostDeferral' in absent).toBe(false);
+  });
+
+  it('rejects an invalid deferredAt timestamp', () => {
+    expect(
+      proxyRepostDeferralSchema.safeParse({ ...validDeferral, deferredAt: 'not-a-timestamp' })
+        .success
+    ).toBe(false);
+  });
+
+  it('rejects non-snowflake candidateCopyIds and deferredMessageId', () => {
+    expect(
+      proxyRepostDeferralSchema.safeParse({
+        ...validDeferral,
+        candidateCopyIds: ['not-a-snowflake'],
+      }).success
+    ).toBe(false);
+    expect(
+      proxyRepostDeferralSchema.safeParse({
+        ...validDeferral,
+        deferredMessageId: '12345',
+      }).success
+    ).toBe(false);
+  });
+
+  it('rejects candidateCopyIds exceeding DEFERRED_MAX_CANDIDATES', () => {
+    const overCap = Array.from({ length: PROXY_REPOST.DEFERRED_MAX_CANDIDATES + 1 }, (_, i) =>
+      String(100000000000000000n + BigInt(i))
+    );
+    expect(
+      proxyRepostDeferralSchema.safeParse({ ...validDeferral, candidateCopyIds: overCap }).success
+    ).toBe(false);
   });
 });
 

@@ -1,10 +1,12 @@
 /**
  * POST /api/internal/conversation/sync
  * POST /api/internal/conversation/messages-deleted
+ * POST /api/internal/conversation/settle-deferred-reposts
  *
- * Opportunistic edit/delete sync and live Discord delete reporting. Both routes
- * share a single `ConversationSyncService` instance (passed on `RouteDeps`) so
- * they share `settledCopies` (PluralKit lookup cache) and `editHooks`.
+ * Opportunistic edit/delete sync, live Discord delete reporting, and hourly
+ * deferred-repost settlement. All routes share a single
+ * `ConversationSyncService` instance (passed on `RouteDeps`) so they share
+ * `settledCopies` (PluralKit lookup cache), rate-limit cooldown, and `editHooks`.
  *
  * **Authentication**: `X-Service-Auth` enforcement happens upstream via the
  * global `requireServiceAuth()` on `/internal/*` in api-gateway's index.
@@ -19,8 +21,10 @@ import {
   ConversationSyncResponseSchema,
   ReportDeletedMessagesRequestSchema,
   ReportDeletedMessagesResponseSchema,
+  SettleDeferredRepostsResponseSchema,
   type ConversationSyncResponse,
   type ReportDeletedMessagesResponse,
+  type SettleDeferredRepostsResponse,
 } from '@tzurot/common-types/schemas/api/internal';
 import {
   lookupPluralKitMessage,
@@ -150,6 +154,18 @@ export const handleReportDeletedMessages = (deps: RouteDeps): RequestHandler => 
       res,
       ReportDeletedMessagesResponseSchema,
       result satisfies ReportDeletedMessagesResponse
+    );
+  });
+};
+
+/** POST /api/internal/conversation/settle-deferred-reposts — settle deferred PluralKit-missing user rows. */
+export const handleSettleDeferredReposts = (deps: RouteDeps): RequestHandler => {
+  return asyncHandler(async (_req, res: Response) => {
+    const result = await deps.conversationSync.settleDeferredRows();
+    sendContractSuccess(
+      res,
+      SettleDeferredRepostsResponseSchema,
+      result satisfies SettleDeferredRepostsResponse
     );
   });
 };

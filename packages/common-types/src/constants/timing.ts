@@ -309,6 +309,18 @@ export const PROXY_REPOST = {
   SETTLED_TTL_MS: 3_600_000,
   /** Most settled answers remembered at once */
   SETTLED_MAX_ENTRIES: 1_000,
+  /** Age after which a still-unanswered deferred user row is forgotten (24 hours) */
+  DEFERRED_SETTLE_AFTER_MS: 24 * 60 * 60 * 1000,
+  /** Most candidate webhook copy ids kept per deferred row */
+  DEFERRED_MAX_CANDIDATES: 50,
+  /** Most deferred rows scanned per hourly settlement sweep */
+  DEFERRED_SWEEP_BATCH_SIZE: 100,
+  /** Most PluralKit lookups one hourly settlement sweep makes */
+  DEFERRED_SWEEP_MAX_LOOKUPS: 10,
+  /** Longest one settlement sweep spends on lookups: LOOKUP_TIMEOUT_MS times DEFERRED_SWEEP_MAX_LOOKUPS (pinned in timing.test.ts) */
+  DEFERRED_SWEEP_LOOKUP_BUDGET_MS: 20_000,
+  /** Shared cooldown after an HTTP 429 rate-limit response from PluralKit */
+  RATE_LIMIT_COOLDOWN_MS: 60_000,
 } as const;
 
 /**

@@ -19,6 +19,7 @@ import { cleanupStuckExportJobs } from './cleanupStuckExportJobs.js';
 import { cleanupExpiredExports } from './cleanupExpiredExports.js';
 import { cleanupNotificationsRetention } from './cleanupNotificationsRetention.js';
 import { triggerReleaseReconcile } from './releaseReconcile.js';
+import { triggerSettleDeferredReposts } from './settleDeferredReposts.js';
 import { sweepRosterBlurbs } from './rosterBlurbSweep.js';
 import { sweepRecentDaysDigests } from '../services/recentDaysDigest/recentDaysDigestSweep.js';
 import { sweepStaleRecentDaysDigests } from '../services/recentDaysDigest/recentDaysDigestRetention.js';
@@ -128,6 +129,10 @@ export function buildScheduledJobHandlers(
       // gated on generation. The returned count is the daily run's trail.
       logger.debug('Running recent-days digest retention sweep');
       return sweepStaleRecentDaysDigests(deps.prisma);
+    },
+    [SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS]: () => {
+      logger.debug('Triggering deferred repost settlement sweep');
+      return triggerSettleDeferredReposts();
     },
   };
 }

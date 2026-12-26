@@ -23,7 +23,7 @@ import { lockHistoryRows } from './lockHistoryRows.js';
 import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 import { mergeMessageMetadata } from './messageMetadataMerge.js';
 import { isMovedUserRow } from './movedUserRow.js';
-import { judgeMissingUserRows, type SettledCopies } from './proxyReposts.js';
+import { judgeMissingUserRows, type RateLimitState, type SettledCopies } from './proxyReposts.js';
 
 const logger = createLogger('apply-live-deletes');
 
@@ -48,6 +48,7 @@ export interface ApplyLiveDeletesDeps {
   prisma: PrismaClient;
   lookup: ProxyMessageLookup;
   settled: SettledCopies;
+  rateLimit?: RateLimitState;
   editHooks?: ConversationSyncEditHooks;
 }
 
@@ -295,6 +296,7 @@ async function handleReadyUserRows(
     prisma: deps.prisma,
     lookup: deps.lookup,
     settled: deps.settled,
+    ...(deps.rateLimit !== undefined && { rateLimit: deps.rateLimit }),
     channelId: input.channelId,
     rows: eligible.map(row => ({ id: row.id, discordMessageId: row.needed })),
     observedMessages: evidence.messages.map(message => ({

@@ -31,6 +31,7 @@ export const SCHEDULED_JOBS = {
   ROSTER_BLURB_SWEEP: 'roster-blurb-sweep',
   RECENT_DAYS_DIGEST_SWEEP: RECENT_DAYS_DIGEST_SWEEP_JOB,
   RECENT_DAYS_DIGEST_RETENTION: RECENT_DAYS_DIGEST_RETENTION_JOB,
+  SETTLE_DEFERRED_REPOSTS: 'settle-deferred-reposts',
 } as const;
 
 export type ScheduledJobName = (typeof SCHEDULED_JOBS)[keyof typeof SCHEDULED_JOBS];
@@ -113,6 +114,11 @@ export const REPEATABLE_JOB_SCHEDULE: readonly {
     name: SCHEDULED_JOBS.RECENT_DAYS_DIGEST_RETENTION,
     pattern: '48 9 * * *',
     intervalMs: DAY_MS,
+  },
+  {
+    name: SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS,
+    pattern: '53 * * * *',
+    intervalMs: HOUR_MS,
   },
 ];
 
