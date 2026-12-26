@@ -380,6 +380,9 @@ export class LlmConfigService {
 
     const config = touchesNotifiableFields
       ? await this.prisma.$transaction(async tx => {
+          // Takes no row lock: two simultaneous edits of one preset can both
+          // compare against the same old values; worst case is a mislabelled or
+          // extra notice, which is accepted.
           const before = await tx.llmConfig.findUnique({
             where: { id: configId },
             select: { name: true, model: true, provider: true, isGlobal: true },

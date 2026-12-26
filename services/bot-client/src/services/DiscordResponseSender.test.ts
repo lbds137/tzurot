@@ -1610,6 +1610,184 @@ describe('DiscordResponseSender', () => {
 
       expect(mockReportPresetNoticesShown).not.toHaveBeenCalled();
     });
+
+    it('(a) shows and acks a notice only on the first of two sequential sends with the same ids', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-a');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-a' });
+      const secondPersonality: LoadedPersonality = {
+        ...mockPersonality,
+        id: 'personality-456',
+        name: 'SecondBot',
+        displayName: 'Second Bot',
+        slug: 'secondbot',
+      };
+      const notice = { presetName: 'Shared', changeKind: 'updated' as const };
+
+      await sender.sendResponse({
+        content: 'First reply.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+        presetNoticeIds: [ID_1],
+      });
+      await sender.sendResponse({
+        content: 'Second reply.',
+        personality: secondPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+        presetNoticeIds: [ID_1],
+      });
+
+      const firstSent = mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string;
+      const secondSent = mockWebhookManager.sendAsPersonality.mock.calls[1][2] as string;
+      expect(firstSent).toContain('Preset Shared was updated');
+      expect(secondSent).not.toContain('Preset Shared was updated');
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledTimes(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledWith([ID_1]);
+    });
+
+    it('(b) shows the notice on exactly one reply when two sends start without awaiting the first', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-b');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-b' });
+      const secondPersonality: LoadedPersonality = {
+        ...mockPersonality,
+        id: 'personality-456',
+        name: 'SecondBot',
+        displayName: 'Second Bot',
+        slug: 'secondbot',
+      };
+      const resolvers: ((msg: { id: string }) => void)[] = [];
+      mockWebhookManager.sendAsPersonality.mockImplementation(
+        () =>
+          new Promise<{ id: string }>(resolve => {
+            resolvers.push(resolve);
+          })
+      );
+      const notice = { presetName: 'Shared', changeKind: 'updated' as const };
+
+      const firstPromise = sender.sendResponse({
+        content: 'First concurrent reply.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+        presetNoticeIds: [ID_1],
+      });
+      const secondPromise = sender.sendResponse({
+        content: 'Second concurrent reply.',
+        personality: secondPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+        presetNoticeIds: [ID_1],
+      });
+
+      // Let both reach sendAsPersonality before resolving either.
+      await vi.waitFor(() => {
+        expect(resolvers).toHaveLength(2);
+      });
+      resolvers[1]({ id: 'msg-b-2' });
+      resolvers[0]({ id: 'msg-b-1' });
+      await Promise.all([firstPromise, secondPromise]);
+
+      const sentContents = mockWebhookManager.sendAsPersonality.mock.calls.map(
+        call => call[2] as string
+      );
+      const withNotice = sentContents.filter(text => text.includes('Preset Shared was updated'));
+      expect(withNotice).toHaveLength(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledTimes(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledWith([ID_1]);
+    });
+
+    it('(c) releases the claim when the first send fails with no chunk delivered so the second shows and acks it', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-c');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-c' });
+      const notice = { presetName: 'Shared', changeKind: 'updated' as const };
+      mockWebhookManager.sendAsPersonality
+        .mockRejectedValueOnce(new Error('discord 503'))
+        .mockResolvedValueOnce({ id: 'msg-c-2' });
+
+      await expect(
+        sender.sendResponse({
+          content: 'Failed first reply.',
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          presetNotices: [notice],
+          presetNoticeIds: [ID_1],
+        })
+      ).rejects.toThrow('discord 503');
+
+      await sender.sendResponse({
+        content: 'Recovered second reply.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+        presetNoticeIds: [ID_1],
+      });
+
+      const secondSent = mockWebhookManager.sendAsPersonality.mock.calls[1][2] as string;
+      expect(secondSent).toContain('Preset Shared was updated');
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledTimes(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledWith([ID_1]);
+    });
+
+    it('(d) releases the claim on partial delivery (last chunk fails) so the second reply shows and acks it', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-d');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-d' });
+      const notice = { presetName: 'Shared', changeKind: 'updated' as const };
+      mockWebhookManager.sendAsPersonality
+        .mockResolvedValueOnce({ id: 'msg-d-1' })
+        .mockRejectedValueOnce(new Error('chunk 2 failed'))
+        .mockResolvedValueOnce({ id: 'msg-d-2' });
+
+      await expect(
+        sender.sendResponse({
+          content: 'a'.repeat(2500),
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          presetNotices: [notice],
+          presetNoticeIds: [ID_1],
+        })
+      ).rejects.toBeInstanceOf(PartialDeliveryError);
+
+      await sender.sendResponse({
+        content: 'Second reply after partial.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+        presetNoticeIds: [ID_1],
+      });
+
+      const secondSent = mockWebhookManager.sendAsPersonality.mock.calls[2][2] as string;
+      expect(secondSent).toContain('Preset Shared was updated');
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledTimes(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledWith([ID_1]);
+    });
+
+    it('renders presetNotices without claiming or acking when presetNoticeIds is absent', async () => {
+      const mockChannel = createMockTextChannel('channel-pn-noids');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-pn-noids' });
+      const notice = { presetName: 'Shared', changeKind: 'updated' as const };
+
+      await sender.sendResponse({
+        content: 'First without ids.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+      });
+      await sender.sendResponse({
+        content: 'Second without ids.',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        presetNotices: [notice],
+      });
+
+      expect(mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string).toContain(
+        'Preset Shared was updated'
+      );
+      expect(mockWebhookManager.sendAsPersonality.mock.calls[1][2] as string).toContain(
+        'Preset Shared was updated'
+      );
+      expect(mockReportPresetNoticesShown).not.toHaveBeenCalled();
+    });
   });
 });
 

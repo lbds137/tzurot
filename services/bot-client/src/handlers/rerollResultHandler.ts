@@ -56,7 +56,10 @@ import { beginEditedChunks, type BegunEdit } from '../utils/editResponse/discord
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { rerollPreflightMessage } from '../utils/editResponse/rerollPreflight.js';
 import { clientsForUser } from '../utils/gatewayClients.js';
-import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
+import {
+  buildResultMetadataPassthrough,
+  omitPresetNotices,
+} from '../utils/resultMetadataPassthrough.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
 import { replySpecSafe } from '../ux/render/reply.js';
 import { buildCommitBody, reportedMemory } from './rerollCommitBody.js';
@@ -184,12 +187,7 @@ async function prepareEditedChunks(
   // Deliberate: a reroll re-render never carries ⏰ late — isLateReply is set
   // only by lateResultRecovery.ts, and the rerolled generation is a fresh turn,
   // not the late-delivered original.
-  const {
-    presetNotices: _pn,
-    presetNoticeIds: _pnIds,
-    ...rerollFooter
-  } = buildResultMetadataPassthrough(result);
-  const footer = buildResponseFooter(rerollFooter);
+  const footer = buildResponseFooter(omitPresetNotices(buildResultMetadataPassthrough(result)));
   const newChunks = buildEditedChunks(content, resolved.dmPrefix, footer);
   if (newChunks.length > MAX_REPLY_CHUNKS) {
     return { ok: false, message: TOO_LONG_MESSAGE };
