@@ -60,6 +60,12 @@ vi.mock('../utils/retentionGatewayCalls.js', () => ({
   reportPersonaDmUndeliverable: vi.fn(),
 }));
 
+const mockReportPresetNoticesShown = vi.fn().mockResolvedValue(true);
+vi.mock('../utils/presetNoticeGatewayCalls.js', () => ({
+  reportPresetNoticesShown: (...args: unknown[]) =>
+    (mockReportPresetNoticesShown as (...args: unknown[]) => unknown)(...args),
+}));
+
 vi.mock('../observability/ErrorChannelReporter.js', () => {
   const reportJobError = vi.fn();
   return {
@@ -764,6 +770,77 @@ describe('deliverGroup', () => {
       expect(realPersistence.saveAssistantMessage).toHaveBeenCalledWith(
         expect.objectContaining({ chunkMessageIds: ['id-1'] })
       );
+    });
+
+    it('wiring: deliverGroup over two slots with the same preset notice shows the notice on exactly one message', async () => {
+      const NOTICE_ID = '11111111-1111-4111-8111-111111111111';
+      let msgSeq = 0;
+      const mockWebhookManager = {
+        sendAsPersonality: vi.fn().mockImplementation(async () => {
+          msgSeq += 1;
+          return { id: `wire-msg-${msgSeq}` };
+        }),
+      };
+      const realSender = new DiscordResponseSender(mockWebhookManager as unknown as WebhookManager);
+      const realPersistence = { saveAssistantMessage: vi.fn().mockResolvedValue(undefined) };
+      const realSlotDelivery = new SlotDeliveryService({
+        responseSender: realSender,
+        persistence: realPersistence as unknown as ConversationPersistence,
+      });
+
+      const channel = Object.create(TextChannel.prototype);
+      channel.id = 'channel-wire-pn';
+
+      const sharedNoticeMetadata = {
+        modelUsed: 'test-model',
+        presetNotices: [{ presetName: 'Shared Preset', changeKind: 'updated' as const }],
+        presetNoticeIds: [NOTICE_ID],
+      };
+
+      const entry = buildEntry({
+        channel: channel as unknown as TypingChannel,
+        guildId: 'guild-wire-pn',
+        slots: [
+          buildSlot('Alice', {
+            slotIndex: 0,
+            jobId: 'job-Alice',
+            result: {
+              requestId: 'req-Alice',
+              success: true,
+              content: 'Hello from Alice',
+              metadata: sharedNoticeMetadata,
+            } as LLMGenerationResult,
+          }),
+          buildSlot('Bob', {
+            slotIndex: 1,
+            jobId: 'job-Bob',
+            result: {
+              requestId: 'req-Bob',
+              success: true,
+              content: 'Hello from Bob',
+              metadata: sharedNoticeMetadata,
+            } as LLMGenerationResult,
+          }),
+        ],
+      });
+
+      const wiringDeps: DeliveryFlowDeps = {
+        slotDelivery: realSlotDelivery,
+        persistence: persistence as unknown as DeliveryFlowDeps['persistence'],
+      };
+
+      await deliverGroup(entry, wiringDeps);
+
+      expect(mockWebhookManager.sendAsPersonality).toHaveBeenCalledTimes(2);
+      const sentContents = mockWebhookManager.sendAsPersonality.mock.calls.map(
+        call => call[2] as string
+      );
+      const withNotice = sentContents.filter(text =>
+        text.includes('Preset Shared Preset was updated')
+      );
+      expect(withNotice).toHaveLength(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledTimes(1);
+      expect(mockReportPresetNoticesShown).toHaveBeenCalledWith([NOTICE_ID]);
     });
   });
 });

@@ -66,6 +66,7 @@ describe('LlmConfigService Integration', () => {
     // Users must be deleted BEFORE personas because
     // users.default_persona_id is a Restrict FK (user cascade-deletes its own
     // personas via the reverse owner FK).
+    await prisma.presetChangeNotice.deleteMany({});
     await prisma.userPersonalityConfig.deleteMany({});
     await prisma.personalityDefaultConfig.deleteMany({});
     await prisma.llmConfig.deleteMany({});
@@ -922,6 +923,80 @@ describe('LlmConfigService Integration', () => {
           }),
         })
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('preset change notices (DB-level, via PGLite)', () => {
+    it('replaces repeated updated notices for non-editor pickers, excludes the editor, snapshots the pre-edit name, and adds unshared alongside it', async () => {
+      const configId = newLlmConfigId();
+      await prisma.llmConfig.create({
+        data: {
+          id: configId,
+          name: 'Original Preset',
+          model: 'vendor/model-v1',
+          provider: 'openrouter',
+          isGlobal: true,
+          ownerId: adminUserId,
+          contextWindowTokens: 100000,
+        },
+      });
+
+      // Both the second user and the editor pick this preset.
+      await prisma.user.update({
+        where: { id: testUserId },
+        data: { defaultLlmConfigId: configId },
+      });
+      await prisma.user.update({
+        where: { id: adminUserId },
+        data: { defaultLlmConfigId: configId },
+      });
+
+      // First model edit (name is still 'Original Preset').
+      await service.update(
+        configId,
+        { model: 'vendor/model-v2' },
+        { editorDiscordId: ADMIN_DISCORD_ID }
+      );
+
+      // Second model edit, renaming the preset in the same update.
+      await service.update(
+        configId,
+        { model: 'vendor/model-v3', name: 'Renamed Preset' },
+        { editorDiscordId: ADMIN_DISCORD_ID }
+      );
+
+      const afterUpdates = await prisma.presetChangeNotice.findMany({
+        where: { llmConfigId: configId },
+        orderBy: [{ changeKind: 'asc' }, { createdAt: 'asc' }],
+      });
+      expect(afterUpdates).toHaveLength(1);
+      expect(afterUpdates[0]).toMatchObject({
+        userId: testUserId,
+        llmConfigId: configId,
+        changeKind: 'updated',
+        presetName: 'Original Preset',
+      });
+
+      // Un-share the preset: one `unshared` row is written beside the existing `updated` row.
+      await service.update(configId, { isGlobal: false }, { editorDiscordId: ADMIN_DISCORD_ID });
+
+      const afterUnshare = await prisma.presetChangeNotice.findMany({
+        where: { llmConfigId: configId },
+        orderBy: [{ changeKind: 'asc' }, { createdAt: 'asc' }],
+      });
+      expect(afterUnshare).toHaveLength(2);
+      expect(afterUnshare[0]).toMatchObject({
+        userId: testUserId,
+        llmConfigId: configId,
+        changeKind: 'unshared',
+        presetName: 'Renamed Preset',
+      });
+      expect(afterUnshare[1]).toMatchObject({
+        userId: testUserId,
+        llmConfigId: configId,
+        changeKind: 'updated',
+        presetName: 'Original Preset',
+      });
     });
   });
 });

@@ -16,7 +16,9 @@ import { appendFooterToChunks } from '../utils/appendFooterToChunks.js';
 import { classifyDmError, dmErrorCode } from '../utils/dmErrorClassifier.js';
 import { reportPresetNoticesShown } from '../utils/presetNoticeGatewayCalls.js';
 import { reportPersonaDmUndeliverable } from '../utils/retentionGatewayCalls.js';
+import { omitPresetNotices } from '../utils/resultMetadataPassthrough.js';
 import { stripDmPrefix, toSendFailure } from './partialDelivery.js';
+import { PresetNoticeClaims } from './presetNoticeClaims.js';
 import { buildResponseFooter, type ResponseFooterOptions } from './responseFooter.js';
 import { buildTtsAttachmentFile } from './ttsAttachment.js';
 
@@ -76,6 +78,7 @@ interface ChunkedSendOptions {
  */
 export class DiscordResponseSender {
   private webhookManager: WebhookManager;
+  private readonly presetNoticeClaims = new PresetNoticeClaims();
 
   constructor(webhookManager: WebhookManager) {
     this.webhookManager = webhookManager;
@@ -100,7 +103,6 @@ export class DiscordResponseSender {
   async sendResponse(options: SendResponseOptions): Promise<DiscordSendResult> {
     const { content, personality, channel, guildId, clientId } = options;
 
-    const footer = buildResponseFooter(options);
     const ttsFiles = await this.fetchTTSFiles(
       options.ttsAudioKey,
       options.ttsAudioContentType,
@@ -133,12 +135,17 @@ export class DiscordResponseSender {
     const plainChunks = chunks.map((chunk, i) =>
       i === 0 && !isWebhookChannel ? stripDmPrefix(chunk, dmPrefix) : chunk
     );
-    appendFooterToChunks(chunks, footer);
 
     const chunkMessageIds: string[] = [];
-    const sendOpts: ChunkedSendOptions = { chunks, personality, chunkMessageIds, ttsFiles };
+    let claimedNoticeIds: string[] | undefined;
 
     try {
+      const claimResult = this.resolvePresetNoticeClaim(options);
+      claimedNoticeIds = claimResult.claimedNoticeIds;
+      const footer = buildResponseFooter(claimResult.footerOptions);
+      appendFooterToChunks(chunks, footer);
+
+      const sendOpts: ChunkedSendOptions = { chunks, personality, chunkMessageIds, ttsFiles };
       if (isWebhookChannel) {
         await this.sendViaWebhook(channel, sendOpts);
       } else {
@@ -150,11 +157,14 @@ export class DiscordResponseSender {
         await this.sendViaDM(channel as DMChannel, sendOpts);
       }
     } catch (error) {
+      if (claimedNoticeIds !== undefined) {
+        this.presetNoticeClaims.release(claimedNoticeIds);
+      }
       throw toSendFailure(error, { chunkMessageIds, plainChunks, totalChunks: chunks.length });
     }
 
-    if (options.presetNoticeIds !== undefined && options.presetNoticeIds.length > 0) {
-      void reportPresetNoticesShown(options.presetNoticeIds);
+    if (claimedNoticeIds !== undefined) {
+      void reportPresetNoticesShown(claimedNoticeIds);
     }
 
     logger.debug(
@@ -170,6 +180,26 @@ export class DiscordResponseSender {
       chunkMessageIds,
       chunkCount: chunkMessageIds.length,
     };
+  }
+
+  /**
+   * Claim `options.presetNoticeIds` when present, returning the claimed ids
+   * and the footer options to render. A lost claim drops `presetNotices` so
+   * the reply renders without them and skips the post-send ack; a reply with
+   * no ids claims nothing and keeps its footer options unchanged.
+   */
+  private resolvePresetNoticeClaim(options: SendResponseOptions): {
+    claimedNoticeIds: string[] | undefined;
+    footerOptions: ResponseFooterOptions;
+  } {
+    const ids = options.presetNoticeIds;
+    if (ids === undefined || ids.length === 0) {
+      return { claimedNoticeIds: undefined, footerOptions: options };
+    }
+    if (this.presetNoticeClaims.claim(ids)) {
+      return { claimedNoticeIds: [...ids], footerOptions: options };
+    }
+    return { claimedNoticeIds: undefined, footerOptions: omitPresetNotices(options) };
   }
 
   /** Send via webhook (guild channels) */

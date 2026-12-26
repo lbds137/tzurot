@@ -428,6 +428,8 @@ export class GenerationStep implements IPipelineStep {
         );
       }
       const rerollMemory = buildRerollMemory(jobContext.reroll, storedMemories);
+      // Awaited after generation on purpose so an edit made while the model
+      // ran is included; normally one indexed query.
       const presetNoticeFields = await loadPresetNotices(this.prisma, jobContext.userInternalId);
 
       return {

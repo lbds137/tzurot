@@ -5,12 +5,14 @@
  * paths forward a narrower subset via their own builder
  * (`buildErrorResultMetadataPassthrough`, below), which DERIVES that subset
  * from this builder's own output by omitting `routedModel`, the three TTS
- * fields (`ttsAudioKey`, `ttsAudioContentType`, `ttsNotices`), and the two
- * preset-change notice fields (`presetNotices`, `presetNoticeIds`). Deriving by
- * omission means a new field added to the success builder reaches the error
- * delivery paths by default, and the omission list is the only thing to keep
- * up to date. Preset notices stay pending on error turns and are omitted here
- * alongside `routedModel` and the TTS fields.
+ * fields (`ttsAudioKey`, `ttsAudioContentType`, `ttsNotices`), and — via
+ * {@link omitPresetNotices} — the two preset-change notice fields
+ * (`presetNotices`, `presetNoticeIds`). Deriving by omission means a new field
+ * added to the success builder reaches the error delivery paths by default, and
+ * the omission list is the only thing to keep up to date. {@link
+ * omitPresetNotices} is shared by every path that must leave preset notices
+ * pending (error turns, reroll rewrites, and replies that lose an in-process
+ * notice claim).
  * `thinkingContent` is deliberately NOT forwarded by either
  * builder: delivery has no renderer for it, and the persistence paths read it
  * from result.metadata directly.
@@ -79,6 +81,17 @@ export function buildResultMetadataPassthrough(
   };
 }
 
+/**
+ * Drop the two preset-change notice fields (`presetNotices`, `presetNoticeIds`)
+ * so paths that should not render or acknowledge notices share one omission point.
+ */
+export function omitPresetNotices<T extends { presetNotices?: unknown; presetNoticeIds?: unknown }>(
+  fields: T
+): Omit<T, 'presetNotices' | 'presetNoticeIds'> {
+  const { presetNotices: _presetNotices, presetNoticeIds: _presetNoticeIds, ...rest } = fields;
+  return rest;
+}
+
 export type ErrorResultMetadataPassthrough = Omit<
   ResultMetadataPassthrough,
   | 'routedModel'
@@ -102,10 +115,8 @@ export function buildErrorResultMetadataPassthrough(
     ttsAudioKey: _ttsAudioKey,
     ttsAudioContentType: _ttsAudioContentType,
     ttsNotices: _ttsNotices,
-    presetNotices: _presetNotices,
-    presetNoticeIds: _presetNoticeIds,
     ...rest
-  } = buildResultMetadataPassthrough(result);
+  } = omitPresetNotices(buildResultMetadataPassthrough(result));
   const errorInfo = result.errorInfo;
   return errorInfo === undefined
     ? rest
