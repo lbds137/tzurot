@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   appendInflightExtra: vi.fn(),
   deleteInflight: vi.fn(),
   startVoiceRegen: vi.fn(),
+  reportPresetNoticesShown: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock('../redis.js', () => ({ redis: {} }));
@@ -99,6 +100,9 @@ vi.mock('../utils/editResponse/discordEdit.js', () => ({
 }));
 vi.mock('../utils/gatewayServiceCalls.js', () => ({
   updateDiagnosticResponseIds: mocks.updateDiagnosticResponseIds,
+}));
+vi.mock('../utils/presetNoticeGatewayCalls.js', () => ({
+  reportPresetNoticesShown: mocks.reportPresetNoticesShown,
 }));
 vi.mock('../ux/render/reply.js', () => ({ replySpecSafe: mocks.replySpecSafe }));
 
@@ -1683,5 +1687,30 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
     expect(mocks.abort).toHaveBeenCalledTimes(1);
     expect(mocks.writeInflightIfAbsent).not.toHaveBeenCalled();
     expect(mocks.handOff).not.toHaveBeenCalled();
+  });
+
+  it('neither renders nor acknowledges preset-change notices on a reroll', async () => {
+    const withPresetNotices = makeResult({
+      metadata: {
+        modelUsed: 'model-B',
+        rerollMemory: {
+          rowId: 'row-1',
+          attemptId: 'attempt-1',
+          memoryIds: ['new-mem'],
+          pendingIds: ['new-pending'],
+        },
+        presetNotices: [{ presetName: 'Shared Preset', changeKind: 'updated' }],
+        presetNoticeIds: ['11111111-1111-4111-8111-111111111111'],
+      },
+    });
+
+    await handleRerollJobResult('job-1', withPresetNotices, makeCtx(), { redis });
+
+    const newChunks = mocks.beginEdit.mock.calls[0][2] as string[];
+    const joined = newChunks.join('\n');
+    expect(joined).toContain('model-B');
+    expect(joined).not.toContain('Shared Preset');
+    expect(joined).not.toContain('Preset ');
+    expect(mocks.reportPresetNoticesShown).not.toHaveBeenCalled();
   });
 });

@@ -34,7 +34,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 // Helper to create mock Prisma client
 function createMockPrisma() {
   const mockLlmConfig = {
-    findUnique: vi.fn(),
+    findUnique: vi.fn().mockResolvedValue(null),
     findFirst: vi.fn(),
     findMany: vi.fn(),
     create: vi.fn(),
@@ -45,14 +45,27 @@ function createMockPrisma() {
 
   const mockPersonalityDefaultConfig = {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
+  };
+
+  const mockPersonalityVisionDefaultConfig = {
+    findMany: vi.fn().mockResolvedValue([]),
   };
 
   const mockUserPersonalityConfig = {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
   };
 
   const mockUser = {
     count: vi.fn().mockResolvedValue(0),
+    findUnique: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([]),
+  };
+
+  const mockPresetChangeNotice = {
+    deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    createMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
 
   const mockAdminSettings = {
@@ -64,13 +77,20 @@ function createMockPrisma() {
   return {
     llmConfig: mockLlmConfig,
     personalityDefaultConfig: mockPersonalityDefaultConfig,
+    personalityVisionDefaultConfig: mockPersonalityVisionDefaultConfig,
     userPersonalityConfig: mockUserPersonalityConfig,
     user: mockUser,
+    presetChangeNotice: mockPresetChangeNotice,
     adminSettings: mockAdminSettings,
     $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
       const txMock = {
         llmConfig: mockLlmConfig,
+        user: mockUser,
+        userPersonalityConfig: mockUserPersonalityConfig,
+        personalityDefaultConfig: mockPersonalityDefaultConfig,
+        personalityVisionDefaultConfig: mockPersonalityVisionDefaultConfig,
+        presetChangeNotice: mockPresetChangeNotice,
       };
       return callback(txMock);
     }),
@@ -559,22 +579,27 @@ describe('LlmConfigService', () => {
     it('should update only provided fields', async () => {
       prisma.llmConfig.update.mockResolvedValue(sampleConfigDetail);
 
-      await service.update('config-123', { name: 'New Name' });
+      await service.update('config-123', { name: 'New Name' }, { editorDiscordId: 'discord-1' });
 
       expect(prisma.llmConfig.update).toHaveBeenCalledWith({
         where: { id: 'config-123' },
         data: { name: 'New Name' },
         select: expect.any(Object),
       });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(cacheService.invalidateAll).toHaveBeenCalled();
     });
 
     it('should update contextWindowTokens', async () => {
       prisma.llmConfig.update.mockResolvedValue(sampleConfigDetail);
 
-      await service.update('config-123', {
-        contextWindowTokens: 100000,
-      });
+      await service.update(
+        'config-123',
+        {
+          contextWindowTokens: 100000,
+        },
+        { editorDiscordId: 'discord-1' }
+      );
 
       expect(prisma.llmConfig.update).toHaveBeenCalledWith({
         where: { id: 'config-123' },
@@ -588,13 +613,110 @@ describe('LlmConfigService', () => {
     it('should allow toggling isGlobal', async () => {
       prisma.llmConfig.update.mockResolvedValue(sampleConfigDetail);
 
-      await service.update('config-123', { isGlobal: true });
+      await service.update('config-123', { isGlobal: true }, { editorDiscordId: 'discord-1' });
 
       expect(prisma.llmConfig.update).toHaveBeenCalledWith(
         expect.objectContaining({
           data: { isGlobal: true },
         })
       );
+    });
+
+    it('notifies every non-editor picker once with the pre-update name on a model change', async () => {
+      prisma.llmConfig.findUnique.mockResolvedValue({
+        name: 'Old Shared Preset',
+        model: 'anthropic/claude-sonnet-4',
+        provider: 'openrouter',
+        isGlobal: true,
+      });
+      prisma.llmConfig.update.mockResolvedValue({
+        ...sampleConfigDetail,
+        name: 'Renamed Shared Preset',
+        model: 'openai/gpt-4o',
+      });
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-editor' });
+      prisma.user.findMany
+        .mockResolvedValueOnce([{ id: 'user-editor' }, { id: 'user-other' }])
+        .mockResolvedValueOnce([]);
+
+      await service.update(
+        'config-123',
+        { name: 'Renamed Shared Preset', model: 'openai/gpt-4o' },
+        { editorDiscordId: 'discord-editor' }
+      );
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.presetChangeNotice.deleteMany).toHaveBeenCalledWith({
+        where: {
+          userId: { in: ['user-other'] },
+          llmConfigId: 'config-123',
+          changeKind: 'updated',
+        },
+      });
+      expect(prisma.presetChangeNotice.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            userId: 'user-other',
+            llmConfigId: 'config-123',
+            presetName: 'Old Shared Preset',
+            changeKind: 'updated',
+          },
+        ],
+      });
+      expect(cacheService.invalidateAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('propagates missing-row update error when pre-read finds nothing', async () => {
+      prisma.llmConfig.findUnique.mockResolvedValue(null);
+      const notFoundErr = Object.assign(new Error('Record to update not found'), { code: 'P2025' });
+      prisma.llmConfig.update.mockRejectedValue(notFoundErr);
+
+      await expect(
+        service.update('missing-id', { model: 'openai/gpt-4o' }, { editorDiscordId: 'discord-1' })
+      ).rejects.toBe(notFoundErr);
+      expect(prisma.presetChangeNotice.createMany).not.toHaveBeenCalled();
+      expect(cacheService.invalidateAll).not.toHaveBeenCalled();
+    });
+
+    it('propagates notice-write failure and skips cache invalidation', async () => {
+      prisma.llmConfig.findUnique.mockResolvedValue({
+        name: 'Shared Preset',
+        model: 'anthropic/claude-sonnet-4',
+        provider: 'openrouter',
+        isGlobal: true,
+      });
+      prisma.llmConfig.update.mockResolvedValue(sampleConfigDetail);
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-editor' });
+      prisma.user.findMany.mockResolvedValueOnce([{ id: 'user-other' }]).mockResolvedValueOnce([]);
+      const noticeErr = new Error('notice write failed');
+      prisma.presetChangeNotice.createMany.mockRejectedValue(noticeErr);
+
+      await expect(
+        service.update('config-123', { model: 'openai/gpt-4o' }, { editorDiscordId: 'discord-1' })
+      ).rejects.toBe(noticeErr);
+      expect(cacheService.invalidateAll).not.toHaveBeenCalled();
+    });
+
+    it('propagates P2002 unique-constraint errors out of the transaction unchanged', async () => {
+      prisma.llmConfig.findUnique.mockResolvedValue({
+        name: 'Shared Preset',
+        model: 'anthropic/claude-sonnet-4',
+        provider: 'openrouter',
+        isGlobal: false,
+      });
+      const p2002 = Object.assign(new Error('Unique constraint failed'), {
+        code: 'P2002',
+        meta: { target: ['name'] },
+      });
+      prisma.llmConfig.update.mockRejectedValue(p2002);
+
+      await expect(
+        service.update(
+          'config-123',
+          { name: 'Taken', isGlobal: true },
+          { editorDiscordId: 'discord-1' }
+        )
+      ).rejects.toBe(p2002);
     });
   });
 

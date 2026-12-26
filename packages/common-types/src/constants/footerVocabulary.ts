@@ -103,6 +103,40 @@ export const FOOTER_MODE_ENDED_ENTRIES = {
   },
 } as const;
 
+/** Kinds of one-time preset-change notice. */
+export const PRESET_NOTICE_KINDS = ['updated', 'unshared'] as const;
+
+/** One preset-change notice kind. */
+export type PresetNoticeKind = (typeof PRESET_NOTICE_KINDS)[number];
+
+/** One preset-change notice carried on a reply's metadata and footer input. */
+export interface PresetNotice {
+  presetName: string;
+  changeKind: PresetNoticeKind;
+}
+
+/**
+ * Approved one-time preset-change notice templates (`<prefix><name><suffix>`).
+ * Single source of truth shared by the footer builder (`footerLines.ts`) and
+ * the strip pattern (`discord.ts`).
+ */
+export const PRESET_NOTICE_TEMPLATES: Record<
+  PresetNoticeKind,
+  { readonly prefix: string; readonly suffix: string }
+> = {
+  updated: {
+    prefix: 'Preset ',
+    suffix: ' was updated — your replies now use the new settings.',
+  },
+  unshared: {
+    prefix: 'Preset ',
+    suffix: " is no longer shared; you'll keep using it.",
+  },
+} as const;
+
+/** Most preset-change notice lines shown on a single reply. */
+export const MAX_PRESET_NOTICES_PER_REPLY = 3;
+
 /** Route tags — always words, in every style. */
 export const FOOTER_ROUTE_TAGS = {
   /** The z.ai coding-plan route served the turn. */

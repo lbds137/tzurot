@@ -116,6 +116,7 @@ const mockPrisma = {
   user: {
     findFirst: vi.fn(),
     findUnique: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
     create: vi.fn(),
     update: vi.fn(),
     count: vi.fn().mockResolvedValue(0),
@@ -141,27 +142,42 @@ const mockPrisma = {
   },
   userPersonalityConfig: {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   personalityDefaultConfig: {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
+  },
+  personalityVisionDefaultConfig: {
+    findMany: vi.fn().mockResolvedValue([]),
+  },
+  presetChangeNotice: {
+    deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    createMany: vi.fn().mockResolvedValue({ count: 0 }),
   },
   userApiKey: {
     findFirst: vi.fn(),
   },
   $executeRaw: vi.fn().mockResolvedValue(1),
-  $transaction: vi.fn().mockImplementation(async (callback: (tx: unknown) => Promise<void>) => {
+  $transaction: vi.fn().mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
     const mockTx = {
       user: {
         create: vi.fn().mockResolvedValue({ id: 'test-user-uuid' }),
         update: vi.fn().mockResolvedValue({ id: 'test-user-uuid' }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUnique: vi.fn().mockResolvedValue({ defaultPersonaId: null }),
+        findUnique: vi.fn().mockResolvedValue({ id: 'user-uuid-123', defaultPersonaId: null }),
+        findMany: mockPrisma.user.findMany,
       },
       persona: {
         create: vi.fn().mockResolvedValue({ id: 'test-persona-uuid' }),
       },
+      llmConfig: mockPrisma.llmConfig,
+      userPersonalityConfig: mockPrisma.userPersonalityConfig,
+      personalityDefaultConfig: mockPrisma.personalityDefaultConfig,
+      personalityVisionDefaultConfig: mockPrisma.personalityVisionDefaultConfig,
+      presetChangeNotice: mockPrisma.presetChangeNotice,
     };
-    await callback(mockTx);
+    return callback(mockTx);
   }),
 };
 

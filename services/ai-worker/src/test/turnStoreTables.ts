@@ -96,6 +96,7 @@ export const STORED: Record<Prisma.ModelName, StoreRule> = {
   Persona: { keeps: 'nothing' },
   SystemPrompt: { keeps: 'nothing' },
   LlmConfig: { keeps: 'nothing' },
+  PresetChangeNotice: { keeps: 'nothing' },
   PersonalityDefaultConfig: { keeps: 'nothing' },
   PersonalityVisionDefaultConfig: { keeps: 'nothing' },
   TtsConfig: { keeps: 'nothing' },

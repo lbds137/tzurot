@@ -65,15 +65,27 @@ const createMockPrismaClient = () => {
 
   const mockPersonalityDefaultConfig = {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
+  };
+
+  const mockPersonalityVisionDefaultConfig = {
+    findMany: vi.fn().mockResolvedValue([]),
   };
 
   const mockUserPersonalityConfig = {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
   };
 
   const mockUser = {
     findUnique: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
     count: vi.fn().mockResolvedValue(0),
+  };
+
+  const mockPresetChangeNotice = {
+    deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    createMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
 
   const mockAdminSettings = {
@@ -90,8 +102,10 @@ const createMockPrismaClient = () => {
   return {
     llmConfig: mockLlmConfig,
     personalityDefaultConfig: mockPersonalityDefaultConfig,
+    personalityVisionDefaultConfig: mockPersonalityVisionDefaultConfig,
     userPersonalityConfig: mockUserPersonalityConfig,
     user: mockUser,
+    presetChangeNotice: mockPresetChangeNotice,
     adminSettings: mockAdminSettings,
     // Transaction mock - executes callback with all mock objects and returns result
     $executeRaw: vi.fn().mockResolvedValue(1),
@@ -99,8 +113,11 @@ const createMockPrismaClient = () => {
       // Provide all models that might be used in transactions
       const txMock = {
         llmConfig: mockLlmConfig,
+        user: mockUser,
         personalityDefaultConfig: mockPersonalityDefaultConfig,
+        personalityVisionDefaultConfig: mockPersonalityVisionDefaultConfig,
         userPersonalityConfig: mockUserPersonalityConfig,
+        presetChangeNotice: mockPresetChangeNotice,
       };
       return callback(txMock);
     }),

@@ -85,6 +85,22 @@ describe('buildResponseFooter', () => {
     mockIsBotOwner.mockReturnValue(true);
     expect(buildResponseFooter({ ttsNotices: ['skipped'] })).toBe('');
   });
+
+  it('threads presetNotices through in every footer style including off', () => {
+    expect(
+      buildResponseFooter({
+        modelUsed: 'vendor/model-b',
+        footerStyle: 'off',
+        presetNotices: [
+          { presetName: 'Fast', changeKind: 'updated' },
+          { presetName: 'Legacy', changeKind: 'unshared' },
+        ],
+      })
+    ).toBe(
+      '\n-# Preset Fast was updated — your replies now use the new settings.' +
+        "\n-# Preset Legacy is no longer shared; you'll keep using it."
+    );
+  });
 });
 
 describe('incognitoKind through the real passthrough and footer', () => {

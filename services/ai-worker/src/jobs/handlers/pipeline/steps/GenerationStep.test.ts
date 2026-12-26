@@ -155,6 +155,7 @@ function createMockPrisma(): PrismaClient {
   return {
     user: { findUnique: vi.fn().mockResolvedValue(null) },
     llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
+    presetChangeNotice: { findMany: vi.fn().mockResolvedValue([]) },
   } as unknown as PrismaClient;
 }
 
@@ -3264,6 +3265,128 @@ describe('GenerationStep', () => {
           }),
           skippedPublic.deferredData
         );
+      });
+    });
+
+    describe('preset change notices', () => {
+      it('spreads loaded preset notices onto success metadata only', async () => {
+        const prisma = {
+          user: {
+            findUnique: vi
+              .fn()
+              .mockResolvedValue({ defaultLlmConfigId: 'cfg-1', defaultVisionConfigId: null }),
+          },
+          llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
+          presetChangeNotice: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: '11111111-1111-4111-8111-111111111111',
+                llmConfigId: 'cfg-1',
+                presetName: 'Storyteller',
+                changeKind: 'updated',
+                createdAt: new Date('2026-12-25T12:00:00Z'),
+                llmConfig: { isGlobal: true },
+              },
+            ]),
+            deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+          },
+          userPersonalityConfig: { findMany: vi.fn().mockResolvedValue([]) },
+          personalityDefaultConfig: { findMany: vi.fn().mockResolvedValue([]) },
+          personalityVisionDefaultConfig: { findMany: vi.fn().mockResolvedValue([]) },
+        } as unknown as PrismaClient;
+
+        const localStep = new GenerationStep(mockRAGService, prisma);
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValueOnce({
+          content: 'Hello!',
+          retrievedMemories: 0,
+          tokensIn: 10,
+          tokensOut: 5,
+          modelUsed: 'anthropic/claude-sonnet-4',
+        });
+
+        const jobData = createValidJobData();
+        jobData.context.userInternalId = 'user-internal-1';
+
+        const out = await localStep.process({
+          job: createMockJob(jobData),
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: baseAuth,
+          preparedContext: basePreparedContext,
+        });
+
+        expect(out.result?.success).toBe(true);
+        expect(out.result?.metadata?.presetNotices).toEqual([
+          { presetName: 'Storyteller', changeKind: 'updated' },
+        ]);
+        expect(out.result?.metadata?.presetNoticeIds).toEqual([
+          '11111111-1111-4111-8111-111111111111',
+        ]);
+      });
+
+      it('still yields a successful reply when the notice lookup rejects', async () => {
+        const prisma = {
+          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
+          presetChangeNotice: {
+            findMany: vi.fn().mockRejectedValue(new Error('db timeout')),
+          },
+        } as unknown as PrismaClient;
+
+        const localStep = new GenerationStep(mockRAGService, prisma);
+        vi.mocked(mockRAGService.generateResponse).mockResolvedValueOnce({
+          content: 'Reply still delivered.',
+          retrievedMemories: 0,
+          tokensIn: 10,
+          tokensOut: 5,
+          modelUsed: 'anthropic/claude-sonnet-4',
+        });
+
+        const jobData = createValidJobData();
+        jobData.context.userInternalId = 'user-internal-1';
+
+        const out = await localStep.process({
+          job: createMockJob(jobData),
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: baseAuth,
+          preparedContext: basePreparedContext,
+        });
+
+        expect(out.result?.success).toBe(true);
+        expect(out.result?.content).toBe('Reply still delivered.');
+        expect(out.result?.metadata?.presetNotices).toBeUndefined();
+        expect(out.result?.metadata?.presetNoticeIds).toBeUndefined();
+      });
+
+      it('does not load or attach preset notices on failure results', async () => {
+        const findMany = vi.fn().mockResolvedValue([]);
+        const prisma = {
+          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
+          presetChangeNotice: { findMany },
+        } as unknown as PrismaClient;
+
+        const localStep = new GenerationStep(mockRAGService, prisma);
+        vi.mocked(mockRAGService.generateResponse).mockRejectedValueOnce(
+          new Error('upstream down')
+        );
+
+        const jobData = createValidJobData();
+        jobData.context.userInternalId = 'user-internal-1';
+
+        const out = await localStep.process({
+          job: createMockJob(jobData),
+          startTime: Date.now(),
+          config: baseConfig,
+          auth: baseAuth,
+          preparedContext: basePreparedContext,
+        });
+
+        expect(out.result?.success).toBe(false);
+        expect(findMany).not.toHaveBeenCalled();
+        expect(out.result?.metadata?.presetNotices).toBeUndefined();
+        expect(out.result?.metadata?.presetNoticeIds).toBeUndefined();
       });
     });
   });

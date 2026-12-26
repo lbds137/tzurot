@@ -9,6 +9,11 @@
 
 import { describe, it, expect } from 'vitest';
 import { QUOTA_FALLBACK_CATEGORIES } from '../../constants/error.js';
+import {
+  MAX_PRESET_NOTICES_PER_REPLY,
+  PRESET_NOTICE_KINDS,
+} from '../../constants/footerVocabulary.js';
+import { PRESET_CHANGE_NOTICE_ACK_MAX_IDS } from '../../schemas/api/internal.js';
 import { TTS_PROVIDER_IDS } from '../../services/tts/TtsProvider.js';
 import { CONFIG_SOURCE_IDS, llmGenerationResultSchema } from './generation.js';
 
@@ -327,6 +332,70 @@ describe('llmGenerationResultSchema.metadata', () => {
         metadata: { configSource: 'admin' },
       });
       expect(parsed.success).toBe(false);
+    });
+  });
+
+  describe('presetNotices / presetNoticeIds', () => {
+    const SAMPLE_UUID = '11111111-1111-4111-8111-111111111111';
+
+    it('accepts each PRESET_NOTICE_KINDS value and preserves both fields on parse', () => {
+      for (const changeKind of PRESET_NOTICE_KINDS) {
+        const parsed = llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: {
+            presetNotices: [{ presetName: 'Fast', changeKind }],
+            presetNoticeIds: [SAMPLE_UUID],
+          },
+        });
+        expect(parsed.success, changeKind).toBe(true);
+        if (parsed.success) {
+          expect(parsed.data.metadata?.presetNotices).toEqual([{ presetName: 'Fast', changeKind }]);
+          expect(parsed.data.metadata?.presetNoticeIds).toEqual([SAMPLE_UUID]);
+        }
+      }
+    });
+
+    it('enforces MAX_PRESET_NOTICES_PER_REPLY and rejects unknown changeKind', () => {
+      const atCap = Array.from({ length: MAX_PRESET_NOTICES_PER_REPLY }, (_, i) => ({
+        presetName: `P${i}`,
+        changeKind: 'updated' as const,
+      }));
+      expect(
+        llmGenerationResultSchema.safeParse({ ...baseValid, metadata: { presetNotices: atCap } })
+          .success
+      ).toBe(true);
+      expect(
+        llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: { presetNotices: [...atCap, { presetName: 'Extra', changeKind: 'updated' }] },
+        }).success
+      ).toBe(false);
+      expect(
+        llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: { presetNotices: [{ presetName: 'P', changeKind: 'deleted' }] },
+        }).success
+      ).toBe(false);
+    });
+
+    it('enforces PRESET_CHANGE_NOTICE_ACK_MAX_IDS and uuid format on presetNoticeIds', () => {
+      const atCap = Array.from({ length: PRESET_CHANGE_NOTICE_ACK_MAX_IDS }, () => SAMPLE_UUID);
+      expect(
+        llmGenerationResultSchema.safeParse({ ...baseValid, metadata: { presetNoticeIds: atCap } })
+          .success
+      ).toBe(true);
+      expect(
+        llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: { presetNoticeIds: [...atCap, SAMPLE_UUID] },
+        }).success
+      ).toBe(false);
+      expect(
+        llmGenerationResultSchema.safeParse({
+          ...baseValid,
+          metadata: { presetNoticeIds: ['not-a-uuid'] },
+        }).success
+      ).toBe(false);
     });
   });
 

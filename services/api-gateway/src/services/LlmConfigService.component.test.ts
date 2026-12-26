@@ -270,12 +270,16 @@ describe('LlmConfigService Integration', () => {
     });
 
     it('should update config fields', async () => {
-      const updated = await service.update(configId, {
-        name: 'Updated Name',
-        model: 'new-model',
-        provider: 'openrouter',
-        contextWindowTokens: 90000,
-      });
+      const updated = await service.update(
+        configId,
+        {
+          name: 'Updated Name',
+          model: 'new-model',
+          provider: 'openrouter',
+          contextWindowTokens: 90000,
+        },
+        { editorDiscordId: 'test-discord-id' }
+      );
 
       expect(updated.name).toBe('Updated Name');
       expect(updated.model).toBe('new-model');
@@ -285,7 +289,11 @@ describe('LlmConfigService Integration', () => {
     it('should only update provided fields', async () => {
       const original = await service.getById(configId);
 
-      await service.update(configId, { name: 'Only Name Changed' });
+      await service.update(
+        configId,
+        { name: 'Only Name Changed' },
+        { editorDiscordId: 'test-discord-id' }
+      );
 
       const updated = await service.getById(configId);
       expect(updated?.name).toBe('Only Name Changed');
@@ -678,7 +686,11 @@ describe('LlmConfigService Integration', () => {
 
       // Step 3: rename the clone — row still exists, but "X (Copy)" is
       // now a free name slot at the application level.
-      await service.update(firstClone.id, { name: 'Repurposed' });
+      await service.update(
+        firstClone.id,
+        { name: 'Repurposed' },
+        { editorDiscordId: 'test-discord-id' }
+      );
 
       // Step 4: the bug scenario. Under the old deterministic-UUID scheme
       // this would fail with "Unique constraint failed on the fields: (id)"
