@@ -347,6 +347,10 @@ export const internalFixtures: Record<string, ConformanceEntry> = {
     },
   },
 
+  settleDeferredReposts: {
+    body: {},
+  },
+
   loadPersonalityInternal: {
     seed: async ctx => {
       await createPersonality(ctx, 'conf-load-personality');
