@@ -1,14 +1,15 @@
 ---
 id: TASK-1937
 title: Settle a missing message that no sync could ever judge deleted or reposted
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@tzurot-b'
 created_date: '2026-12-24T04:24:53Z'
-updated_date: '2026-12-24T14:01:14Z'
+updated_date: '2026-12-26T21:19:24Z'
 labels:
   - area:db
   - size:M
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1895000

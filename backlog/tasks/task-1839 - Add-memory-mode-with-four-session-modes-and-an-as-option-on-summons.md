@@ -1,11 +1,10 @@
 ---
 id: TASK-1839
 title: Add /memory mode with four session modes and an as option on summons
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-21T23:28:23Z'
-updated_date: '2026-12-25T03:03:08Z'
+updated_date: '2026-12-26T21:19:19Z'
 labels:
   - area:bot-client
   - size:L
@@ -29,4 +28,5 @@ Acceptance: one mode at a time; stricter setting wins when all-characters and on
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-24: Slice 4 merged (PR #3089, 1a9c3ba01): /memory mode set|status, old /memory fresh and /memory incognito commands repointed for one release, ended-line footer reader. Remaining: privacy-policy lines naming the new modes (Needs Lila) and one-release-later removal of old commands.
+2026-12-26: Privacy policy updated and merged (PR #3112, 3b4194635). Remaining one-release-later removal of deprecated commands moved to TASK-1962 (Deferred, trigger after:2027-01-15). Closed TASK-1839.
 <!-- SECTION:NOTES:END -->
