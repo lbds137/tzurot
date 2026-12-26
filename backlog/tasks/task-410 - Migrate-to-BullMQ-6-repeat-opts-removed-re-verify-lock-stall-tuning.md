@@ -1,10 +1,10 @@
 ---
 id: TASK-410
 title: Migrate to BullMQ 6 (repeat opts removed; re-verify lock/stall tuning)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-08-03T17:36:00Z'
-updated_date: '2026-12-22T13:31:24Z'
+updated_date: '2026-12-26T23:57:46Z'
 labels:
   - area:jobs
   - size:M
@@ -41,4 +41,6 @@ Acceptance: bullmq 6 + ioredis 6 in the lockfile, all repeatable jobs registered
 - LOST-JOB TRAP: a queue paused by v5, given a job by v6 and resumed by v5 loses that job (reproduced twice; resumed by v6, nothing is lost). So a maintenance window that spans this upgrade ends with `ops maintenance off` from a checkout that has v6.
 - ROLLBACK TRAP: a v5 boot after v6 adds a second entry per job, and each job then runs twice. A rollback must clear the schedulers of the scheduled-jobs queue first. Goes in the deploy notes.
 - ioredis 6 defaults to RESP3: pin protocol 2 in the shared config in this PR and check the live connections with CLIENT INFO; moving to RESP3 is a separate decision.
+
+2026-12-26, shipped in PR 3116 and seen on dev: boot removed the 13 old hashed entries and left 13 schedulers, one per job, tz UTC, with the daily jobs still due at 09:10, 09:25, 09:35 and 09:48 UTC. process-pending-memories (23:50), cleanup-stuck-exports (23:52), roster-blurb-sweep (23:54) and recent-days-digest-sweep (23:56 UTC) each ran once and completed. Both dependabot.yml ignores are gone and dependabot confirmed both chat ignores lifted. Alert 216 closes when this reaches main. Both traps above are in the release plan deploy notes. Review leftovers: TASK-1964.
 <!-- SECTION:NOTES:END -->
