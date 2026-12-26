@@ -73,7 +73,8 @@ export const MEMORY_SETTINGS: SettingDefinition[] = [
     type: SettingType.TRI_STATE,
     helpText:
       'Privacy note: the character may mention those conversations anywhere it talks to the same person, ' +
-      'including channels more public than the one they happened in. Leave this off to keep conversations separate.',
+      'including channels more public than the one they happened in. ' +
+      'This controls recent messages only. Memories and facts can still come up anywhere you talk to this character.',
   },
   {
     id: 'crossChannelMaxMessages',

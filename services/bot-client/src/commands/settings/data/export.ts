@@ -86,6 +86,7 @@ export async function handleDataExport(context: DeferredCommandContext): Promise
           'JSON and Markdown files per section — profile, personas, ' +
           'characters, conversation history, memories, facts, and settings ' +
           '(secret material like API keys is never included).\n\n' +
+          'Your export can include messages from other people that you replied to or linked.\n\n' +
           `When it finishes, download it here:\n[Download your data](${result.data.downloadUrl})\n\n` +
           `${expiryLine(result.data.expiresAt)} ` +
           'If the link says the export is not ready yet, wait a moment and try it again.'
