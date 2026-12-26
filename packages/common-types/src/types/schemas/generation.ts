@@ -6,7 +6,12 @@
 
 import { z } from 'zod';
 import { incognitoKindSchema } from './message.js';
-import { FOOTER_STYLES } from '../../constants/footerVocabulary.js';
+import {
+  FOOTER_STYLES,
+  MAX_PRESET_NOTICES_PER_REPLY,
+  PRESET_NOTICE_KINDS,
+} from '../../constants/footerVocabulary.js';
+import { PRESET_CHANGE_NOTICE_ACK_MAX_IDS } from '../../schemas/api/internal.js';
 import {
   ApiErrorType,
   ApiErrorCategory,
@@ -245,6 +250,18 @@ const generationPayloadSchema = z.object({
        *  Meaningful only alongside `piggybackSkipped === true`; rendered in the
        *  footer's temporary-unavailability note. */
       piggybackModel: z.string().optional(),
+      /** One-time preset-change notices to show in the footer of this reply. */
+      presetNotices: z
+        .array(
+          z.object({
+            presetName: z.string(),
+            changeKind: z.enum(PRESET_NOTICE_KINDS),
+          })
+        )
+        .max(MAX_PRESET_NOTICES_PER_REPLY)
+        .optional(),
+      /** Row ids for the shown preset notices, acknowledged after full delivery. */
+      presetNoticeIds: z.array(z.string().uuid()).max(PRESET_CHANGE_NOTICE_ACK_MAX_IDS).optional(),
     })
     .optional(),
 });

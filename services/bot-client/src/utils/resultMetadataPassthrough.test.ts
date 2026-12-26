@@ -35,6 +35,8 @@ describe('buildResultMetadataPassthrough', () => {
         ttsAudioKey: 'tts-audio:job-1',
         ttsAudioContentType: 'audio/wav',
         ttsNotices: ['notice'],
+        presetNotices: [{ presetName: 'Shared', changeKind: 'updated' }],
+        presetNoticeIds: ['11111111-1111-4111-8111-111111111111'],
       },
     } as unknown as LLMGenerationResult;
 
@@ -52,6 +54,8 @@ describe('buildResultMetadataPassthrough', () => {
     expect(passthrough.piggybackModel).toBe('z-ai/glm-5.3-flash');
     expect(passthrough.incognitoKind).toBe('summon');
     expect(passthrough.ttsNotices).toEqual(['notice']);
+    expect(passthrough.presetNotices).toEqual([{ presetName: 'Shared', changeKind: 'updated' }]);
+    expect(passthrough.presetNoticeIds).toEqual(['11111111-1111-4111-8111-111111111111']);
     // thinkingContent is deliberately not delivery metadata — persistence
     // reads it from result.metadata directly, so the builder must not forward it.
     expect(passthrough).not.toHaveProperty('thinkingContent');
@@ -100,6 +104,8 @@ describe('buildErrorResultMetadataPassthrough', () => {
         ttsAudioKey: 'tts-audio:job-1',
         ttsAudioContentType: 'audio/wav',
         ttsNotices: ['notice'],
+        presetNotices: [{ presetName: 'Shared', changeKind: 'updated' }],
+        presetNoticeIds: ['11111111-1111-4111-8111-111111111111'],
       },
     } as unknown as LLMGenerationResult;
 
@@ -119,17 +125,17 @@ describe('buildErrorResultMetadataPassthrough', () => {
     expect(passthrough.incognitoModeActive).toBe(false);
     expect(passthrough.footerStyle).toBe('compact');
 
-    // Pinned narrowing: the error subset inherits exactly what the error
-    // delivery sites already forwarded before this builder existed. Widening
-    // it to include routedModel or the TTS fields is a deliberate edit, not
-    // an incidental one.
+    // Pinned narrowing: the error subset omits routedModel, the TTS fields,
+    // and the preset-change notice fields (which stay pending on failure).
     expect(passthrough).not.toHaveProperty('routedModel');
     expect(passthrough).not.toHaveProperty('ttsAudioKey');
     expect(passthrough).not.toHaveProperty('ttsAudioContentType');
     expect(passthrough).not.toHaveProperty('ttsNotices');
+    expect(passthrough).not.toHaveProperty('presetNotices');
+    expect(passthrough).not.toHaveProperty('presetNoticeIds');
   });
 
-  it('is the success passthrough minus exactly the four omitted keys', () => {
+  it('is the success passthrough minus exactly the six omitted keys', () => {
     const result = {
       requestId: 'r1',
       success: false,
@@ -157,6 +163,8 @@ describe('buildErrorResultMetadataPassthrough', () => {
         ttsAudioKey: 'tts-audio:job-1',
         ttsAudioContentType: 'audio/wav',
         ttsNotices: ['notice'],
+        presetNotices: [{ presetName: 'Shared', changeKind: 'updated' }],
+        presetNoticeIds: ['11111111-1111-4111-8111-111111111111'],
       },
     } as unknown as LLMGenerationResult;
 
@@ -168,6 +176,8 @@ describe('buildErrorResultMetadataPassthrough', () => {
     delete expected.ttsAudioKey;
     delete expected.ttsAudioContentType;
     delete expected.ttsNotices;
+    delete expected.presetNotices;
+    delete expected.presetNoticeIds;
 
     expect(buildErrorResultMetadataPassthrough(result)).toEqual(expected);
   });

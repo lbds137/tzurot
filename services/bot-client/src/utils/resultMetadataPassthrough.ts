@@ -4,19 +4,23 @@
  * field can't silently reach one delivery path but not the others. Error
  * paths forward a narrower subset via their own builder
  * (`buildErrorResultMetadataPassthrough`, below), which DERIVES that subset
- * from this builder's own output by omitting `routedModel` and the three TTS
- * fields (`ttsAudioKey`, `ttsAudioContentType`, `ttsNotices`). Deriving by
+ * from this builder's own output by omitting `routedModel`, the three TTS
+ * fields (`ttsAudioKey`, `ttsAudioContentType`, `ttsNotices`), and the two
+ * preset-change notice fields (`presetNotices`, `presetNoticeIds`). Deriving by
  * omission means a new field added to the success builder reaches the error
  * delivery paths by default, and the omission list is the only thing to keep
- * up to date. Those four omissions are inherited from what the error delivery
- * sites already forwarded before this builder existed, not re-decided here.
+ * up to date. Preset notices stay pending on error turns and are omitted here
+ * alongside `routedModel` and the TTS fields.
  * `thinkingContent` is deliberately NOT forwarded by either
  * builder: delivery has no renderer for it, and the persistence paths read it
  * from result.metadata directly.
  */
 
 import { type QuotaFallbackCategoryValue } from '@tzurot/common-types/constants/error';
-import { type FooterStyle } from '@tzurot/common-types/constants/footerVocabulary';
+import {
+  type FooterStyle,
+  type PresetNotice,
+} from '@tzurot/common-types/constants/footerVocabulary';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { type IncognitoKind } from '@tzurot/common-types/types/schemas/message';
 
@@ -45,6 +49,8 @@ export interface ResultMetadataPassthrough {
   ttsAudioKey?: string;
   ttsAudioContentType?: string;
   ttsNotices?: string[];
+  presetNotices?: PresetNotice[];
+  presetNoticeIds?: string[];
 }
 
 export function buildResultMetadataPassthrough(
@@ -68,12 +74,19 @@ export function buildResultMetadataPassthrough(
     ttsAudioKey: result.metadata?.ttsAudioKey,
     ttsAudioContentType: result.metadata?.ttsAudioContentType,
     ttsNotices: result.metadata?.ttsNotices,
+    presetNotices: result.metadata?.presetNotices,
+    presetNoticeIds: result.metadata?.presetNoticeIds,
   };
 }
 
 export type ErrorResultMetadataPassthrough = Omit<
   ResultMetadataPassthrough,
-  'routedModel' | 'ttsAudioKey' | 'ttsAudioContentType' | 'ttsNotices'
+  | 'routedModel'
+  | 'ttsAudioKey'
+  | 'ttsAudioContentType'
+  | 'ttsNotices'
+  | 'presetNotices'
+  | 'presetNoticeIds'
 >;
 
 /**
@@ -89,6 +102,8 @@ export function buildErrorResultMetadataPassthrough(
     ttsAudioKey: _ttsAudioKey,
     ttsAudioContentType: _ttsAudioContentType,
     ttsNotices: _ttsNotices,
+    presetNotices: _presetNotices,
+    presetNoticeIds: _presetNoticeIds,
     ...rest
   } = buildResultMetadataPassthrough(result);
   const errorInfo = result.errorInfo;

@@ -30,8 +30,9 @@ const FOOTER_KINDS: readonly { key: FooterKey; matcher: RegExp }[] = (
  * Position of each footer kind in the footer the sender emits
  * (`buildResponseFooter` in `services/responseFooter.ts`): the model line or,
  * when it is hidden, the mode line; then the one notice line (fallback or
- * failure); then the owner-only collapsed voice notice. The record type makes
- * a new `BOT_FOOTER_PATTERNS` key fail to compile until it is ranked here.
+ * failure); then mode-ended and preset-change notices; then the owner-only
+ * collapsed voice notice. The record type makes a new `BOT_FOOTER_PATTERNS`
+ * key fail to compile until it is ranked here.
  *
  * The collapsed voice notice is normally intercepted by the TTS-notice prefix
  * check before any kind lookup, so its rank is compile-completeness only.
@@ -46,17 +47,18 @@ const SENDER_RANK: Record<FooterKey, number> = {
   FALLBACK: 2,
   FAILED: 3,
   MODE_ENDED: 4,
-  VOICE_NOTICES: 5,
-  AUTO_RESPONSE: 6,
-  PIGGYBACK_NOTE: 7,
-  GUEST_MODE: 8,
-  FRESH_MODE: 9,
-  INCOGNITO_MODE: 10,
-  LEGACY_FOCUS_MODE: 11,
-  LEGACY_LATE_NOTICE: 12,
-  TRANSCRIPT: 13,
-  LEGACY_TRANSCRIPT: 14,
-  TRANSCRIBED: 15,
+  PRESET_NOTICE: 5,
+  VOICE_NOTICES: 6,
+  AUTO_RESPONSE: 7,
+  PIGGYBACK_NOTE: 8,
+  GUEST_MODE: 9,
+  FRESH_MODE: 10,
+  INCOGNITO_MODE: 11,
+  LEGACY_FOCUS_MODE: 12,
+  LEGACY_LATE_NOTICE: 13,
+  TRANSCRIPT: 14,
+  LEGACY_TRANSCRIPT: 15,
+  TRANSCRIBED: 16,
 };
 
 function matchesFooter(matcher: RegExp, line: string): boolean {
@@ -142,24 +144,26 @@ function footerKind(line: string): FooterKey | null {
 }
 
 /**
- * Keeps one line per footer kind, with the content of the kind's last copy,
- * ordered by the sender's own order (`SENDER_RANK`). The sender's block is
- * always the suffix of the live run, in that order, so ranking restores it
- * when an earlier partial paste precedes it: a pasted `F` followed by the
- * sender's `M F` yields `M F`. A whole block pasted twice collapses to the
- * block, and a partial re-paste (`A B` then a new `A`) yields `A B` with the
- * re-pasted line's content.
+ * Deduplicates footer lines and orders them by the sender's own order
+ * (`SENDER_RANK`). For single-line kinds, keeps the last copy of each kind;
+ * for `PRESET_NOTICE` (where a reply may carry up to three distinct notices),
+ * deduplicates by exact line text so distinct notes survive while pasted
+ * duplicates collapse.
  *
- * Assumes a legitimate footer carries at most one line per footer kind (one
- * line per `BOT_FOOTER_PATTERNS` entry); a sender layout with two lines of one
- * kind would lose the earlier one.
+ * The sender's block is always the suffix of the live run, in rank order, so
+ * ranking restores it when an earlier partial paste precedes it: a pasted `F`
+ * followed by the sender's `M F` yields `M F`. A whole block pasted twice
+ * collapses to the block, and a partial re-paste (`A B` then a new `A`) yields
+ * `A B` with the re-pasted line's content.
  */
 function dedupeFooterKinds(entries: readonly (readonly [FooterKey, string])[]): string[] {
-  const lastCopyOfKind = new Map<FooterKey, string>();
-  for (const [kind, line] of entries) {
-    lastCopyOfKind.set(kind, line);
+  const deduped = new Map<string, readonly [FooterKey, string]>();
+  for (const entry of entries) {
+    const [kind, line] = entry;
+    const key = kind === 'PRESET_NOTICE' ? `${kind}\0${line}` : kind;
+    deduped.set(key, entry);
   }
-  return [...lastCopyOfKind.entries()]
+  return [...deduped.values()]
     .sort(([kindA], [kindB]) => SENDER_RANK[kindA] - SENDER_RANK[kindB])
     .map(([, line]) => line);
 }
@@ -178,8 +182,8 @@ function dedupeFooterKinds(entries: readonly (readonly [FooterKey, string])[]): 
  *
  * TTS notice lines are dropped from the result: they describe the audio of the
  * original send, and an edit removes that audio. A repeated footer block (a
- * pasted copy that was stored as reply text) collapses to one line per kind,
- * so each kind of footer line appears once.
+ * pasted copy that was stored as reply text) collapses duplicates — one line
+ * per single-line kind, and one copy per distinct preset-change notice.
  */
 export function extractTrailingFooter(content: string): string {
   const lines = content.split('\n');

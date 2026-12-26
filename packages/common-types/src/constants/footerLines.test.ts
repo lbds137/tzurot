@@ -17,8 +17,11 @@ import {
   FOOTER_FALLBACK_REASON,
   FOOTER_FAILURE_ONLY_REASON,
   FOOTER_STYLES,
+  MAX_PRESET_NOTICES_PER_REPLY,
+  PRESET_NOTICE_KINDS,
   type FooterModeTag,
   type FooterStyle,
+  type PresetNotice,
 } from './footerVocabulary.js';
 import { ApiErrorCategory, GUEST_MODE_CATEGORY, QUOTA_FALLBACK_CATEGORIES } from './error.js';
 import { AIProvider, AUTO_ROUTER_MODEL, FREE_ROUTER_MODEL } from './ai.js';
@@ -487,6 +490,86 @@ describe('round trip: stripBotFooters(content + footer) === content', () => {
   it('a user line borrowing a footer label but not its vocabulary survives', () => {
     const userText = 'Notes\n-# Mode: chaotic\n-# Fallback: plan B\n-# Failed: my exam';
     expect(stripBotFooters(userText)).toBe(userText);
+  });
+
+  describe('presetNotices rendering and round trip', () => {
+    const HOSTILE_NAMES: readonly string[] = [
+      'Line1\nLine2',
+      '[x](http://y)',
+      'with `backtick` inside',
+      '<@1>',
+      'chars *_~| here',
+      '日本語プリセット 🎨',
+      'a'.repeat(100),
+    ];
+
+    it('renders approved updated and unshared sentences in style off and beside a fallback line', () => {
+      expect(
+        buildFooterLines({
+          style: 'off',
+          modelUsed: HAIKU,
+          presetNotices: [{ presetName: 'Storyteller', changeKind: 'updated' }],
+        })
+      ).toEqual(['Preset Storyteller was updated — your replies now use the new settings.']);
+
+      expect(
+        buildFooterLines({
+          style: 'off',
+          modelUsed: HAIKU,
+          quotaFallback: { fromModel: HAIKU, category: 'rate_limit' },
+          presetNotices: [{ presetName: 'Storyteller', changeKind: 'unshared' }],
+        })
+      ).toEqual([
+        'Fallback: rate limited',
+        "Preset Storyteller is no longer shared; you'll keep using it.",
+      ]);
+    });
+
+    it('caps rendered preset notices at MAX_PRESET_NOTICES_PER_REPLY', () => {
+      const four: PresetNotice[] = [
+        { presetName: 'One', changeKind: 'updated' },
+        { presetName: 'Two', changeKind: 'unshared' },
+        { presetName: 'Three', changeKind: 'updated' },
+        { presetName: 'Four', changeKind: 'updated' },
+      ];
+      const lines = buildFooterLines({ style: 'off', presetNotices: four });
+      expect(lines).toHaveLength(MAX_PRESET_NOTICES_PER_REPLY);
+      expect(lines.join('\n')).not.toContain('Four');
+    });
+
+    it.each(
+      PRESET_NOTICE_KINDS.flatMap(changeKind =>
+        HOSTILE_NAMES.map(presetName => ({ changeKind, presetName }))
+      )
+    )(
+      'round-trips $changeKind with hostile name $presetName through stripBotFooters',
+      ({ changeKind, presetName }) => {
+        for (const style of FOOTER_STYLES) {
+          const footer = buildFooterLines({
+            style,
+            modelUsed: HAIKU,
+            presetNotices: [{ presetName, changeKind }],
+          })
+            .map(line => `\n-# ${line}`)
+            .join('');
+          expect(stripBotFooters(BODY + footer)).toBe(BODY);
+        }
+      }
+    );
+
+    it('strips multiple preset notices in one footer back to the body', () => {
+      const footer = buildFooterLines({
+        style: 'compact',
+        modelUsed: HAIKU,
+        presetNotices: [
+          { presetName: 'Alpha', changeKind: 'updated' },
+          { presetName: 'Beta', changeKind: 'unshared' },
+        ],
+      })
+        .map(line => `\n-# ${line}`)
+        .join('');
+      expect(stripBotFooters(BODY + footer)).toBe(BODY);
+    });
   });
 });
 

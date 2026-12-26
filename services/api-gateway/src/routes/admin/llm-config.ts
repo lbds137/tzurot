@@ -158,7 +158,7 @@ function createEditConfigHandler(
   prisma: PrismaClient,
   modelCache?: OpenRouterModelCache
 ) {
-  return async (req: Request, res: Response) => {
+  return async (req: AuthenticatedRequest, res: Response) => {
     const configId = getRequiredParam(req.params.id, 'id');
 
     const body = parseBodyOrSendError(res, LlmConfigUpdateSchema, req.body);
@@ -212,7 +212,7 @@ function createEditConfigHandler(
       return sendError(res, ErrorResponses.validationError('No fields to update'));
     }
 
-    const config = await service.update(configId, body);
+    const config = await service.update(configId, body, { editorDiscordId: req.userId });
     const formatted = service.formatConfigDetail(config);
     await enrichWithModelContext(formatted, config.model, modelCache);
 
