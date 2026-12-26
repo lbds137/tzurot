@@ -68,7 +68,11 @@ const REDACTED_MEMORY_PREVIEW = '[REDACTED]';
 // Full JSON
 // ---------------------------------------------------------------------------
 
-/** Apply non-owner redactions to a full DiagnosticPayload (system prompt + memory previews) */
+/**
+ * Apply the Full JSON view's own non-owner redactions (whole system message,
+ * section map, memory previews). Owner-only sections in the other messages are
+ * already redacted upstream by `payloadForViewer`.
+ */
 function redactPayloadForNonOwner(payload: DiagnosticPayload): DiagnosticPayload {
   return {
     ...payload,

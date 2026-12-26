@@ -24,6 +24,7 @@ import { isBotOwner } from '@tzurot/common-types/utils/ownerMiddleware';
 import type { DiagnosticPayload } from '@tzurot/common-types/types/diagnostic';
 import type { ViewContext } from './viewContext.js';
 import { redactPayloadParticipantBios } from './redactParticipantBios.js';
+import { redactPayloadOwnerOnlySections } from './redactOwnerOnlySections.js';
 
 // Module-scope cache is safe only because the sole consumer is `String.replace`,
 // which resets `lastIndex` before scanning; a `.test()`/`.exec()` loop on this
@@ -60,6 +61,12 @@ export function maskPayloadHeaderIdTags(payload: DiagnosticPayload): DiagnosticP
  * is not the bot owner, since `canViewCharacter` gates character-internal
  * redaction rather than id-tag masking or participant bio redaction.
  *
+ * A viewer who cannot see the card (`!ctx.canViewCharacter`) additionally has
+ * the owner-only prompt sections redacted from every message.
+ *
+ * `assembledPrompt.systemPromptSections` keeps the offsets of the ORIGINAL system
+ * message, so they do not index into the redacted text.
+ *
  * When `viewerPersonaIds` is omitted or empty, participant bio redaction fails
  * closed and redacts every `<participant>` `<about>` body for non-bot-owners.
  *
@@ -77,17 +84,19 @@ export function payloadForViewer(
   if (ctx.isBotOwner) {
     return payload;
   }
-  return redactPayloadParticipantBios(
+  const scoped = redactPayloadParticipantBios(
     maskPayloadHeaderIdTags(payload),
     viewerPersonaIds ?? new Set()
   );
+  return ctx.canViewCharacter ? scoped : redactPayloadOwnerOnlySections(scoped);
 }
 
 /**
- * Same decision as `payloadForViewer`, for callers that hold a raw Discord
- * user id rather than a computed `ViewContext` — `computeViewContext`
+ * The bot-owner decision of `payloadForViewer`, for callers that hold a raw
+ * Discord user id rather than a computed `ViewContext` — `computeViewContext`
  * (`viewContext.ts`) is where the two agree, since it derives `ctx.isBotOwner`
- * from this same `isBotOwner` predicate.
+ * from this same `isBotOwner` predicate. It only masks header id tags: it
+ * redacts neither participant bios nor owner-only sections.
  */
 export function payloadForUser(payload: DiagnosticPayload, userId: string): DiagnosticPayload {
   return isBotOwner(userId) ? payload : maskPayloadHeaderIdTags(payload);

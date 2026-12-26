@@ -8,6 +8,7 @@
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { type MessageContent } from '@tzurot/common-types/types/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
+import { type VolatileSectionId } from '@tzurot/common-types/constants/promptSections';
 import { formatFullDateTime } from '@tzurot/common-types/utils/dateFormatting';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { escapeXmlContent } from '@tzurot/common-types/utils/promptSanitizer';
@@ -490,7 +491,8 @@ ${formatCurrentLocationLine(context.environment)}
     // ("keeps every V-tier tag OUT of the system message").
     const voiceAnchor = formatVoiceAnchor(personality);
 
-    const sections: PromptSection[] = [
+    // The id type requires every section here to have a declared audience.
+    const sections: (PromptSection & { id: VolatileSectionId })[] = [
       { id: 'context', tier: 'V', render: () => contextSection },
       { id: 'facts', tier: 'V', render: () => factsContext },
       { id: 'recent_days', tier: 'V', render: () => recentDaysContext },

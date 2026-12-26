@@ -161,6 +161,7 @@ export default defineContextMenuCommand({
       // payload is routed through the viewer seam before rendering, same as
       // /inspect's own dispatch sites.
       const viewContext = computeViewContext(log, interaction.user.id);
+      // No viewer persona ids: only the reasoning text is rendered, never a roster.
       const data = payloadForViewer(log.data, viewContext);
       const viewResult = buildReasoningView(data, log.requestId, viewContext);
       await renderViewResult(interaction, viewResult);
