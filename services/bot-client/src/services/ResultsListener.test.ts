@@ -356,6 +356,19 @@ describe('ResultsListener - JobResult Construction', () => {
       const opts = (lastCall as unknown as [Record<string, unknown>])[0];
       expect(opts.db).toBe(1);
     });
+
+    it('passes protocol 2 (RESP2) to both constructed ioredis clients', () => {
+      vi.mocked(Redis).mockClear();
+
+      new ResultsListener();
+
+      const calls = vi.mocked(Redis).mock.calls;
+      expect(calls).toHaveLength(2);
+      for (const call of calls) {
+        const opts = (call as unknown as [Record<string, unknown>])[0];
+        expect(opts.protocol).toBe(2);
+      }
+    });
   });
 
   describe('startup consumer identity and boot-time PEL claim', () => {

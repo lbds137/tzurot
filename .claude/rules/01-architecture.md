@@ -125,7 +125,7 @@ Queues set `defaultJobOptions` — bounded `attempts` with exponential `backoff`
 
 ### Timer Patterns
 
-`setTimeout` is fine for request timeouts and one-time delays (an `AbortController` abort). A persistent `setInterval` is a scaling blocker — use a BullMQ repeatable job (`queue.add(name, {}, { repeat: { every } })`) instead.
+`setTimeout` is fine for request timeouts and one-time delays (an `AbortController` abort). A persistent `setInterval` is a scaling blocker — use a BullMQ job scheduler (`queue.upsertJobScheduler(id, { every }, { name, data })`; cron rows pass `{ pattern, tz: 'UTC' }`) instead.
 
 ## Observability
 

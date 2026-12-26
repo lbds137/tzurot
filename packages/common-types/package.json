@@ -68,7 +68,7 @@
     "@prisma/client": "^7.10.1",
     "discord-api-types": "^0.38.64",
     "discord.js": "^14.28.1",
-    "ioredis": "^5.11.1",
+    "ioredis": "^6.2.0",
     "lru-cache": "^11.6.2",
     "parse-duration": "^2.2.0",
     "pg": "^8.23.1",

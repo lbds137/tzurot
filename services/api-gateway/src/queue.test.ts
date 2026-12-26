@@ -14,13 +14,17 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // bullmq is first imported (else: TDZ error). `function` (not arrow) so
 // `new MockCtor(...)` works as a constructor; returning an object replaces the
 // default instance. Same shape as JobFailureListener.test.ts's QueueEvents mock.
-const { QueueMock, QueueEventsMock, FlowProducerMock } = vi.hoisted(() => {
+const { QueueMock, QueueEventsMock, FlowProducerMock, pingMock } = vi.hoisted(() => {
+  const ping = vi.fn().mockResolvedValue('PONG');
   const makeCtor = (instanceExtras: () => Record<string, unknown>) =>
     vi.fn(function MockBullMQCtor(name?: unknown, opts?: unknown) {
       return { name, opts, ...instanceExtras() };
     });
   return {
-    QueueMock: makeCtor(() => ({})),
+    pingMock: ping,
+    QueueMock: makeCtor(() => ({
+      getBackend: () => ({ client: Promise.resolve({ ping }) }),
+    })),
     QueueEventsMock: makeCtor(() => ({ on: vi.fn() })),
     FlowProducerMock: makeCtor(() => ({})),
   };
@@ -87,5 +91,33 @@ describe('queue module-scope BullMQ connection', () => {
     await import('./queue.js');
 
     expect(firstQueueConnection('ai-requests-seam-test').db).toBeUndefined();
+  });
+});
+
+describe('checkQueueHealth', () => {
+  it('returns true when the backend client answers ping', async () => {
+    vi.resetModules();
+    pingMock.mockReset();
+    pingMock.mockResolvedValueOnce('PONG');
+    vi.stubEnv('REDIS_URL', 'redis://127.0.0.1:6379');
+    vi.stubEnv('QUEUE_NAME', 'ai-requests-seam-test');
+
+    const { checkQueueHealth } = await import('./queue.js');
+
+    await expect(checkQueueHealth()).resolves.toBe(true);
+    expect(pingMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns false when ping rejects', async () => {
+    vi.resetModules();
+    pingMock.mockReset();
+    pingMock.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    vi.stubEnv('REDIS_URL', 'redis://127.0.0.1:6379');
+    vi.stubEnv('QUEUE_NAME', 'ai-requests-seam-test');
+
+    const { checkQueueHealth } = await import('./queue.js');
+
+    await expect(checkQueueHealth()).resolves.toBe(false);
+    expect(pingMock).toHaveBeenCalledTimes(1);
   });
 });

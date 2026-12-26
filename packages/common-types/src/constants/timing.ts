@@ -174,6 +174,8 @@ export const REDIS_CONNECTION = {
   COMMAND_TIMEOUT: 30000,
   /** TCP keepalive interval (30 seconds) */
   KEEPALIVE: 30000,
+  /** RESP protocol version (ioredis 6 defaults to RESP3, which changes some reply shapes; moving is a separate decision) */
+  PROTOCOL: 2,
 } as const;
 
 /**

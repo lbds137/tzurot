@@ -13,6 +13,7 @@
 import { Redis } from 'ioredis';
 import chalk from 'chalk';
 import { CACHE_KEY_PREFIXES } from '@tzurot/common-types/constants/redis-keys';
+import { REDIS_CONNECTION } from '@tzurot/common-types/constants/timing';
 import { getRailwayRedisUrl } from '../inspect/bullmqConnection.js';
 import type { Environment } from '../utils/env-runner.js';
 
@@ -112,6 +113,7 @@ export async function clearCreditExhaustion(options: ClearOptions): Promise<void
   // family=6 is required for Railway's IPv6-only Redis service in dev/prod.
   const redis = new Redis(redisUrl, {
     family: options.env === 'local' ? 4 : 6,
+    protocol: REDIS_CONNECTION.PROTOCOL,
   });
 
   const result = await executeClear(redis, resolution.key);

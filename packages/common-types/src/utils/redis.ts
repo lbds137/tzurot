@@ -30,6 +30,7 @@ export interface BullMQRedisConfig {
   /** Redis logical db index from the URL pathname (`/1` → 1). undefined when the URL carries none, so ioredis applies its own default; `/0` is db 0, a valid index distinct from undefined (pinned by parseRedisUrl tests in redis.test.ts). */
   db?: number;
   family: 0 | 4 | 6;
+  protocol: 2;
   connectTimeout: number;
   commandTimeout: number;
   keepAlive: number;
@@ -127,6 +128,7 @@ export function createBullMQRedisConfig(config: RedisConnectionConfig): BullMQRe
     // Defaults to 6: Railway private networking requires IPv6. REDIS_IP_FAMILY
     // overrides this for IPv4-only dev hosts — see resolveRedisIpFamily.
     family: config.family ?? resolveRedisIpFamily(),
+    protocol: REDIS_CONNECTION.PROTOCOL,
     connectTimeout: REDIS_CONNECTION.CONNECT_TIMEOUT,
     commandTimeout: REDIS_CONNECTION.COMMAND_TIMEOUT,
     keepAlive: REDIS_CONNECTION.KEEPALIVE,
@@ -181,6 +183,7 @@ export function createIORedisClient(
     username: ioredisConfig.username,
     db: ioredisConfig.db,
     family: ioredisConfig.family,
+    protocol: ioredisConfig.protocol,
     connectTimeout: ioredisConfig.connectTimeout,
     commandTimeout: ioredisConfig.commandTimeout,
     keepAlive: ioredisConfig.keepAlive,

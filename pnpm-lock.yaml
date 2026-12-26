@@ -12,7 +12,7 @@ overrides:
   undici: ^6.29.1
   postcss@<8.5.23: '>=8.5.23 <9.0.0'
   path-to-regexp@>=8.0.0 <8.4.0: '>=8.4.0 <9.0.0'
-  ioredis: ^5.11.1
+  ioredis: ^6.2.0
   minimatch@<3.1.4: '>=3.1.4 <4.0.0'
   minimatch@>=7.0.0 <11.0.10: '>=11.0.10 <12.0.0'
   hono@<4.12.27: '>=4.12.27 <5.0.0'
@@ -186,8 +186,8 @@ importers:
         specifier: ^24.19.5
         version: 24.19.5
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       pino:
         specifier: ^10.4.0
         version: 10.4.0
@@ -229,8 +229,8 @@ importers:
         specifier: ^14.28.1
         version: 14.28.1
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       lru-cache:
         specifier: ^11.6.2
         version: 11.6.2
@@ -379,8 +379,8 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
     devDependencies:
       '@types/node':
         specifier: ^24.19.5
@@ -404,8 +404,8 @@ importers:
         specifier: workspace:*
         version: link:../test-utils
       bullmq:
-        specifier: ^5.81.6
-        version: 5.81.6(redis@6.0.0)
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)(redis@6.0.0)
       cac:
         specifier: ^7.1.1
         version: 7.1.1
@@ -419,8 +419,8 @@ importers:
         specifier: ^2.0.0
         version: 2.0.0
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       semver:
         specifier: ^7.8.6
         version: 7.8.6
@@ -471,8 +471,8 @@ importers:
         specifier: ^18.0.10
         version: 18.0.10
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
@@ -517,8 +517,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/identity
       bullmq:
-        specifier: ^5.81.6
-        version: 5.81.6(redis@6.0.0)
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)(redis@6.0.0)
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
@@ -526,8 +526,8 @@ importers:
         specifier: ^0.8.4
         version: 0.8.4
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       langchain:
         specifier: ^1.6.13
         version: 1.6.13(@langchain/core@1.5.6(openai@7.79.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(openai@7.79.0(undici@6.29.2)(ws@8.23.0)(zod@4.6.7))(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(ws@8.23.0)
@@ -578,8 +578,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/identity
       bullmq:
-        specifier: ^5.81.6
-        version: 5.81.6(redis@6.0.0)
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)(redis@6.0.0)
       express:
         specifier: ^5.3.0
         version: 5.3.0
@@ -590,8 +590,8 @@ importers:
         specifier: ^2.3.0
         version: 2.3.0
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -642,8 +642,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/common-types
       bullmq:
-        specifier: ^5.81.6
-        version: 5.81.6(redis@6.0.0)
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)(redis@6.0.0)
       discord.js:
         specifier: ^14.28.1
         version: 14.28.1
@@ -651,8 +651,8 @@ importers:
         specifier: ^0.8.4
         version: 0.8.4
       ioredis:
-        specifier: ^5.11.1
-        version: 5.11.1
+        specifier: ^6.2.0
+        version: 6.2.0
       pino:
         specifier: ^10.4.0
         version: 10.4.0
@@ -692,7 +692,7 @@ importers:
         version: 5.3.2
       astro:
         specifier: ^7.5.2
-        version: 7.5.2(@types/node@24.19.5)(@typescript-eslint/types@8.76.0)(esbuild@0.28.2)(ioredis@5.11.1)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+        version: 7.5.2(@types/node@24.19.5)(@typescript-eslint/types@8.76.0)(esbuild@0.28.2)(ioredis@6.2.0)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       marked:
         specifier: ^18.4.2
         version: 18.4.2
@@ -2204,8 +2204,8 @@ packages:
       '@types/node':
         optional: true
 
-  '@ioredis/commands@1.10.0':
-    resolution: {integrity: sha512-UmeW7z4LfctwoQ5wkhVzgq8tXkreED2xZGpX+Bg+zA+WJFZCT6c062AfCK/Dfk81xZnnwdhJCUMkitihRaoC2Q==}
+  '@ioredis/commands@2.4.0':
+    resolution: {integrity: sha512-fyu7ZM5RvtsYZ3pz4DFlPqSGB3aoVD9ir0vL6/TLtRo8EMuC7f0Z+qGBskDkUL/gJs5fzelxityZAfNNUCrVrQ==}
 
   '@isaacs/nonrecursive-glob-match@1.1.9':
     resolution: {integrity: sha512-uXuV6TxU6czn7KUFnzIMwFCv4WJjOQWFViuBHIagewb5IVG4wvziEE6PIecZ68onEFrvfIRFoI1CqsQrKnC3tA==}
@@ -4060,12 +4060,21 @@ packages:
     resolution: {integrity: sha512-zhaCDicdLuWN5UbN5IMnFqNMhNfo919sH85y2/ea+5Yg9TsTkeZxpL+JLbp6cgYFS4sRLp3YV4S6yDuqVWHYOw==}
     engines: {node: '>=6'}
 
-  bullmq@5.81.6:
-    resolution: {integrity: sha512-LkOmfh8Fer/8ZuLGiGtU0rc9h9kHNpE7s1dy40vARv/yp6VhUfLCj7vwAYYJPdTxQ/FRNXQB+47npr+MUPyg2w==}
-    engines: {node: '>=12.22.0'}
+  bullmq@6.9.2:
+    resolution: {integrity: sha512-jZegPBQTfbl4OqFqacO0q7FkKb9koPgtd4eASAZFF8kJnWB9/2lpL6kKfZZvkagqUp6MCGd6W1bNc6hvswRPUg==}
+    engines: {node: '>=14.18.0'}
     peerDependencies:
+      bullmq-otel: '>=2.0.0'
+      ioredis: ^6.2.0
+      pg: '>=8.0.0'
       redis: '>=5.0.0'
     peerDependenciesMeta:
+      bullmq-otel:
+        optional: true
+      ioredis:
+        optional: true
+      pg:
+        optional: true
       redis:
         optional: true
 
@@ -4163,10 +4172,6 @@ packages:
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
-
-  cluster-key-slot@1.1.1:
-    resolution: {integrity: sha512-rwHwUfXL40Chm1r08yrhU3qpUvdVlgkKNeyeGPOxnW8/SyVDvgRaed/Uz54AqWNaTCAThlj6QAs3TZcKI0xDEw==}
-    engines: {node: '>=0.10.0'}
 
   cluster-key-slot@1.1.2:
     resolution: {integrity: sha512-RMr0FhtfXemyinomL4hrWcYJxmX6deFdCxpJzhDttxgO1+bcCnkk+9drydLVDmAMG7NE6aN/fl4F7ucU/90gAA==}
@@ -4287,10 +4292,9 @@ packages:
       typescript:
         optional: true
 
-  cron-parser@4.9.0:
-    resolution: {integrity: sha512-p0SaNjrHOnQeR8/VnfGbmg9te2kfyYSQ7Sc/j/6DtPL3JQvKxmjO9TSjNFpujqV3vEYYBvNNvXSxzyksBWAx1Q==}
-    engines: {node: '>=12.0.0'}
-    deprecated: v4 is no longer maintained, upgrade to v5
+  cron-parser@5.10.7:
+    resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
+    engines: {node: '>=18'}
 
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
@@ -5187,9 +5191,9 @@ packages:
     resolution: {integrity: sha512-6xwYfHbajpoF0xLW+iwLkhwgvLoZDfjYfoFNu8ftMoXINzwuymNLd9u/KmwtdT2GbR+/Cz66otEGEVVUHX9QLQ==}
     engines: {node: '>=10.13.0'}
 
-  ioredis@5.11.1:
-    resolution: {integrity: sha512-ehuGcf94bQXhfagULNXrJdfnWO38v070jxSx/qE87Kjzmu2fU7ro5EFAb+OPituLqgfyuQaym5DlrNydW2sJ9A==}
-    engines: {node: '>=12.22.0'}
+  ioredis@6.2.0:
+    resolution: {integrity: sha512-83CkI1bvtxX/Cw02kXUpLe4vrc5UX1N4q3iQawwXTiM2/+G0zSzkvUrTxn8fW4dCuWe5yDOd/HoYfmGLtk4Nfg==}
+    engines: {node: '>=20.0.0'}
 
   ipaddr.js@1.9.1:
     resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==}
@@ -5705,8 +5709,8 @@ packages:
     resolution: {integrity: sha512-/dOQboWnkR1cjm88XyH/cGSivECGgyQu3814+bNUAq5wACQC8Ya/CViB9WApvWJ5Hya/JJQQmUeBFOZj8MLjGA==}
     hasBin: true
 
-  msgpackr@2.0.5:
-    resolution: {integrity: sha512-cef05H/dSYpLpqp3sj/qyZh5vhUYCalnaLO7j1yOmpsR0y/XwLVtK7r5gn+U/F7CTEfMowcGhlUQJDLcLf7jcA==}
+  msgpackr@2.1.4:
+    resolution: {integrity: sha512-TvP18sX5U3MXoHHSUZen/FagaNTEJObyb8OlnJcNbqN6Ux/oCwYJrHhCOzi31bItyW/Efz1IDnRDKQ23j4ZuvA==}
 
   muggle-string@0.4.1:
     resolution: {integrity: sha512-VNTrAak/KhO2i8dqqnqnAHOa3cYBwXEZe9h+D5h/1ZqFSTEFHdM65lR7RoIqq3tBBYavsOXV84NoHXZ0AkPyqQ==}
@@ -6303,10 +6307,6 @@ packages:
 
   redis-errors@1.2.0:
     resolution: {integrity: sha512-1qny3OExCf0UvUV/5wpYKf2YwPcOqXzkwKKSmKHiE6ZMQs5heeE/c8eXK+PNllPvmjgAbfnsbpkGZWy8cBpn9w==}
-    engines: {node: '>=4'}
-
-  redis-parser@3.0.0:
-    resolution: {integrity: sha512-DJnGAeenTdpMEH6uAJRK/uiyEIH9WVsUmoLwzudwGJUwZPp80PDBWPHXSAGNPwNvIXAbe7MSUB1zQFugFml66A==}
     engines: {node: '>=4'}
 
   redis@6.0.0:
@@ -6917,7 +6917,7 @@ packages:
       aws4fetch: ^1.0.20
       db0: '>=0.2.1'
       idb-keyval: ^6.2.1
-      ioredis: ^5.11.1
+      ioredis: ^6.2.0
       uploadthing: ^7.4.4
     peerDependenciesMeta:
       '@azure/app-configuration':
@@ -8719,7 +8719,7 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.19.5
 
-  '@ioredis/commands@1.10.0': {}
+  '@ioredis/commands@2.4.0': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.9': {}
 
@@ -10413,7 +10413,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  astro@7.5.2(@types/node@24.19.5)(@typescript-eslint/types@8.76.0)(esbuild@0.28.2)(ioredis@5.11.1)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
+  astro@7.5.2(@types/node@24.19.5)(@typescript-eslint/types@8.76.0)(esbuild@0.28.2)(ioredis@6.2.0)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.76.0)
       '@astrojs/internal-helpers': 0.14.0
@@ -10461,7 +10461,7 @@ snapshots:
       tinyps: 0.5.2
       ultrahtml: 1.7.0
       unifont: 1.1.0
-      unstorage: 1.17.6(ioredis@5.11.1)
+      unstorage: 1.17.6(ioredis@6.2.0)
       verkit: 0.5.0
       vite: 8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       vitefu: 1.1.4(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -10599,18 +10599,17 @@ snapshots:
 
   builtin-modules@3.3.0: {}
 
-  bullmq@5.81.6(redis@6.0.0):
+  bullmq@6.9.2(ioredis@6.2.0)(pg@8.23.1)(redis@6.0.0):
     dependencies:
-      cron-parser: 4.9.0
-      ioredis: 5.11.1
-      msgpackr: 2.0.5
+      cron-parser: 5.10.7
+      msgpackr: 2.1.4
       node-abort-controller: 3.1.1
       semver: 7.8.6
-      tslib: 2.8.1
+      tslib: 2.9.1
     optionalDependencies:
+      ioredis: 6.2.0
+      pg: 8.23.1
       redis: 6.0.0
-    transitivePeerDependencies:
-      - supports-color
 
   bytes@3.1.2: {}
 
@@ -10704,8 +10703,6 @@ snapshots:
 
   clsx@2.1.1: {}
 
-  cluster-key-slot@1.1.1: {}
-
   cluster-key-slot@1.1.2:
     optional: true
 
@@ -10790,7 +10787,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  cron-parser@4.9.0:
+  cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
 
@@ -11814,14 +11811,12 @@ snapshots:
 
   interpret@3.1.1: {}
 
-  ioredis@5.11.1:
+  ioredis@6.2.0:
     dependencies:
-      '@ioredis/commands': 1.10.0
-      cluster-key-slot: 1.1.1
+      '@ioredis/commands': 2.4.0
       debug: 4.4.3
       denque: 2.1.0
       redis-errors: 1.2.0
-      redis-parser: 3.0.0
       standard-as-callback: 2.1.0
     transitivePeerDependencies:
       - supports-color
@@ -12291,7 +12286,7 @@ snapshots:
       '@msgpackr-extract/msgpackr-extract-win32-x64': 3.0.7
     optional: true
 
-  msgpackr@2.0.5:
+  msgpackr@2.1.4:
     optionalDependencies:
       msgpackr-extract: 3.0.7
 
@@ -12928,10 +12923,6 @@ snapshots:
       resolve: 1.22.14
 
   redis-errors@1.2.0: {}
-
-  redis-parser@3.0.0:
-    dependencies:
-      redis-errors: 1.2.0
 
   redis@6.0.0:
     dependencies:
@@ -13651,7 +13642,7 @@ snapshots:
       '@unrs/resolver-binding-win32-ia32-msvc': 1.13.0
       '@unrs/resolver-binding-win32-x64-msvc': 1.13.0
 
-  unstorage@1.17.6(ioredis@5.11.1):
+  unstorage@1.17.6(ioredis@6.2.0):
     dependencies:
       anymatch: 3.1.3
       chokidar: 5.0.0
@@ -13662,7 +13653,7 @@ snapshots:
       ofetch: 1.5.1
       ufo: 1.6.4
     optionalDependencies:
-      ioredis: 5.11.1
+      ioredis: 6.2.0
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:
