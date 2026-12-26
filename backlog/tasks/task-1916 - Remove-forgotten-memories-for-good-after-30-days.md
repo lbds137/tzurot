@@ -37,6 +37,7 @@ Before the switch goes on, in this order:
 2. Counted 2026-12-26 21:36 UTC with the owner's yes to the count: 862 forgotten memories are older than 30 days in prod (dev shows the same number). Owner ruling 2026-12-26: yes to the erase, switched on right after 3.4.0 is live and the policy text is public; count again just before, and ask again if the number is far from 862. Dev stays off.
 3. (Wording approved by the owner 2026-12-26; public with 3.4.0.) PRIVACY_POLICY.md says that forgotten memories are erased by a daily cleanup about 30 days later, in the retention table and in the Memory bullet, merged in PR 3113. Between the 3.4.0 merge and the switch the policy is briefly ahead of the code, so the switch (or taking the text back, if the owner says no at the recount) is a required step of the 3.4.0 release (PR 3113 review).
 4. Review leftover, needs the owner's wording approval, ride the next policy change: the Memory bullet still says of recent memories "that marks them deleted", which no longer explains itself (PR 3113 review).
+5. Same, from the PR 3114 review: the new policy sentence names only DM to server ("What you tell a character in a DM can come up when you talk to the same character in a server"), while the settings help text says memories can come up anywhere. Offer the owner a version that covers both directions.
 
 Acceptance: a PGLite test where a memory hidden 31 days ago is gone, one hidden 29 days ago stays, and a visible old one stays; the screens and the policy say what happens.
 <!-- SECTION:DESCRIPTION:END -->

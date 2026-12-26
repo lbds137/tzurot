@@ -23,5 +23,7 @@ What: remove the deprecated /memory fresh command group, /memory incognito enabl
 
 Acceptance: deprecated command routes and summon fallback removed, command-manifest.json regenerated, docs/commands.md and docs/legal/PRIVACY_POLICY.md aligned, tests and quality green.
 
+Also take (PR 3114 review, bot-client): a `toContain` assertion for the "Read other channels" help text sentence "This controls recent messages only", and a comment beside the export sentence about other people's messages naming the exporter code it describes.
+
 Deferred trigger: after:2027-01-15 — promote once the release carrying TASK-1839 (3.4.0) has been live for one release cycle (event: one release after 3.4.0 ships).
 <!-- SECTION:DESCRIPTION:END -->

@@ -37,6 +37,8 @@ Acceptance: bullmq 6 + ioredis 6 in the lockfile, all repeatable jobs registered
 - Registration: upsertJobScheduler per row with id = job name and tz UTC, THEN removeJobScheduler for every key that is not a schedule name. That also clears the old hashed entries.
 - Run times do not move in dev: its daily jobs are already due at 09:10, 09:25, 09:35 and 09:48 UTC.
 - In-flight work crosses the upgrade both ways: an abandoned active job, a flow with a failing child, and pause/resume.
+- Prod checked 2026-12-26 22:05 UTC (one read, owner yes): 13 entries, 13 hashed, 0 colon-style, no other queue has any; its daily jobs are due at 09:10, 09:25, 09:35 and 09:48 UTC, so run times do not move there either.
+- LOST-JOB TRAP: a queue paused by v5, given a job by v6 and resumed by v5 loses that job (reproduced twice; resumed by v6, nothing is lost). So a maintenance window that spans this upgrade ends with `ops maintenance off` from a checkout that has v6.
 - ROLLBACK TRAP: a v5 boot after v6 adds a second entry per job, and each job then runs twice. A rollback must clear the schedulers of the scheduled-jobs queue first. Goes in the deploy notes.
 - ioredis 6 defaults to RESP3: pin protocol 2 in the shared config in this PR and check the live connections with CLIENT INFO; moving to RESP3 is a separate decision.
 <!-- SECTION:NOTES:END -->
