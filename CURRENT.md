@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-25)**: 3.3.0 is live — deploy verified, watch items in its section below. Next implementation unit: **TASK-1922** (one-time preset-change notice; wording + footer-off approved 12-25), then **TASK-1916**, **TASK-410** (Deck order 2026-12-25). Waiting on owner: the smoke lists below (3.3.0 needs-smoke + carried 3.2.0 / 3.1.0 / 3.0.0), `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-26)**: 3.3.1 is live (PR 3109, three context and `/inspect` fixes), 3.3.0 watch items are in its section below. Next implementation unit: **TASK-1922** (one-time preset-change notice; wording + footer-off approved 12-25), then **TASK-1916**, **TASK-410** (Deck order 2026-12-25). Waiting on owner: the smoke lists below (3.3.0 needs-smoke + carried 3.2.0 / 3.1.0 / 3.0.0), `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.3.0 — "memory privacy modes, honest deletions, steadier replies" — merged to `main` 2026-12-25 19:20 UTC (PR 3104 via the documented FF path; 24 PRs, 23 runtime + the bump; one additive migration `20261225114458_add_personality_closed_to_new_users`, applied to prod before the merge). Earlier versions: the git tags.
+> **Version**: v3.3.1 — context and `/inspect` fixes, a patch cut from `main`, merged 2026-12-26 17:53 UTC (PR 3109; no migration). Before it: v3.3.0 — "memory privacy modes, honest deletions, steadier replies" — merged to `main` 2026-12-25 19:20 UTC (PR 3104 via the documented FF path; 24 PRs, 23 runtime + the bump; one additive migration `20261225114458_add_personality_closed_to_new_users`, applied to prod before the merge). Earlier versions: the git tags.
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 
@@ -11,6 +11,13 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **Owner, real Discord (2):** 3.3.0 step 5 (`/inspect` fits a phone screen) · 3.1.0 step 1 (reply to a real "joined the server" notice). Status: not run.
 - **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
 - **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
+
+## 🧪 3.3.1 smoke (merged 2026-12-26 17:53 UTC, PR 3109; tiers per /tzurot-testing)
+
+- **(scripted against the dev bot in the test client)** Status: not run.
+  1. `/inspect` on a character you do not own: the hidden sections stay hidden in the JSON and message views (#3107).
+  2. Mention someone who has not spoken: the character uses their Discord name; once they speak, their preferred name (#3108).
+  3. A message link in channel history opens when both people can see its channel, and a proxied one stays a plain address (#3108).
 
 ## 🧪 3.3.0 smoke + watch (merged 2026-12-25 19:20 UTC, PR 3104; tiers per /tzurot-testing)
 
