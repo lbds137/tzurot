@@ -516,12 +516,17 @@ describe('ContextAssembler.assembleCore', () => {
     expect(deps.dataSource.getMessageByDiscordId).toHaveBeenCalledWith('d-voice');
   });
 
-  it('rewrites mentions in the raw content through the REAL shared kernels', async () => {
+  it('rewrites a mentioned NON-participant through the REAL shared kernels to the Discord name', async () => {
     const deps = makeDeps({
       personaResolver: {
-        resolve: vi
-          .fn()
-          .mockResolvedValue({ config: { personaId: 'persona-7', preferredName: 'Mentioned' } }),
+        // The mention's persona (persona-7) differs from the trigger user's
+        // active persona (persona-active), so only history can make the
+        // mentioned person a participant.
+        resolve: vi.fn(async (discordUserId: string) =>
+          discordUserId === '567890123456789012'
+            ? { config: { personaId: 'persona-7', preferredName: 'Mentioned' } }
+            : { config: { personaId: 'persona-active', preferredName: 'Active One' } }
+        ),
       },
     });
     const assembler = new ContextAssembler(deps);
@@ -539,8 +544,99 @@ describe('ContextAssembler.assembleCore', () => {
       undefined
     );
 
+    // Empty history: the mentioned person takes part in no past turn, so the
+    // persona's preferred name stays out of the prompt and the Discord name
+    // ships instead.
+    expect(core.messageContent).toBe('hi @Someone');
+  });
+
+  it('rewrites a mentioned user WITH a history row to the preferred persona name', async () => {
+    const deps = makeDeps({
+      personaResolver: {
+        resolve: vi.fn(async (discordUserId: string) =>
+          discordUserId === '567890123456789012'
+            ? { config: { personaId: 'persona-7', preferredName: 'Mentioned' } }
+            : { config: { personaId: 'persona-active', preferredName: 'Active One' } }
+        ),
+      },
+      dataSource: {
+        getChannelHistoryWindow: mockHistoryWindow([
+          {
+            id: 'db-7',
+            role: MessageRole.User,
+            content: 'a past turn',
+            createdAt: new Date('2026-06-01T00:00:00Z'),
+            personaId: 'persona-7',
+            personaName: 'Mentioned',
+            discordMessageId: ['d-7'],
+          },
+        ]),
+      },
+    });
+    const assembler = new ContextAssembler(deps);
+
+    const core = await assembler.assembleCore(
+      makeJobContext({
+        rawAssemblyInputs: {
+          rawMessageContent: 'hi <@567890123456789012>',
+          rawMentionedUsers: [
+            { discordId: '567890123456789012', username: 'someone', displayName: 'Someone' },
+          ],
+        },
+      }),
+      PERSONALITY,
+      undefined
+    );
+
+    // The history row makes the mentioned person a participant, so the
+    // preferred persona name ships.
     expect(core.messageContent).toBe('hi @Mentioned');
-    expect(core.mentionedPersonas).toEqual([{ personaId: 'persona-7', personaName: 'Mentioned' }]);
+  });
+
+  it('keeps an anonymous-turn history row from earning the preferred persona name', async () => {
+    const deps = makeDeps({
+      personaResolver: {
+        resolve: vi.fn(async (discordUserId: string) =>
+          discordUserId === '567890123456789012'
+            ? { config: { personaId: 'persona-7', preferredName: 'Mentioned' } }
+            : { config: { personaId: 'persona-active', preferredName: 'Active One' } }
+        ),
+      },
+      dataSource: {
+        getChannelHistoryWindow: mockHistoryWindow([
+          {
+            id: 'db-7',
+            role: MessageRole.User,
+            content: 'anonymous turn',
+            createdAt: new Date('2026-06-01T00:00:00Z'),
+            personaId: 'persona-7',
+            personaName: 'Mentioned',
+            discordMessageId: ['d-7'],
+            messageMetadata: {
+              turnMode: { usesPast: true, leavesTrace: false, knowsYou: false },
+            },
+          },
+        ]),
+      },
+    });
+    const assembler = new ContextAssembler(deps);
+
+    const core = await assembler.assembleCore(
+      makeJobContext({
+        rawAssemblyInputs: {
+          rawMessageContent: 'hi <@567890123456789012>',
+          rawMentionedUsers: [
+            { discordId: '567890123456789012', username: 'someone', displayName: 'Someone' },
+          ],
+        },
+      }),
+      PERSONALITY,
+      undefined
+    );
+
+    // The row's stored mode says the summon was anonymous: the row earns no
+    // persona card, so the mention resolves to the Discord name.
+    expect(core.messageContent).toBe('hi @Someone');
   });
 
   it('routes out-of-map mention ids through the dataSource DB fallback', async () => {
@@ -584,7 +680,6 @@ describe('ContextAssembler.assembleCore', () => {
     );
 
     expect(core.messageContent).toBe(content);
-    expect(core.mentionedPersonas).toBeUndefined();
     // The anonymous-poke path must not create users for mentioned people —
     // only the author upsert from step 1 runs.
     expect(deps.userService.getOrCreateUser).toHaveBeenCalledTimes(1);
@@ -988,11 +1083,11 @@ describe('ContextAssembler.assembleCore', () => {
 
   it('does not read the fields applyAssembledContext writes (idempotency invariant)', async () => {
     // applyAssembledContext (ContextStep) overwrites jobContext.referencedMessages /
-    // mentionedPersonas / activePersonaId / userTimezone / etc. with assembled
-    // output IN PLACE. That's only safe — and assemble+apply only idempotent —
-    // if assembleCore never reads those written fields back. Guard it: poison
-    // every written field with junk, then assert the assembled output is
-    // byte-identical to a clean run. A future read-set expansion breaks here.
+    // activePersonaId / userTimezone / etc. with assembled output IN PLACE.
+    // That's only safe — and assemble+apply only idempotent — if assembleCore
+    // never reads those written fields back. Guard it: poison every written
+    // field with junk, then assert the assembled output is byte-identical to a
+    // clean run. A future read-set expansion breaks here.
     const dbRow = {
       id: 'db-1',
       role: MessageRole.User,
@@ -1010,7 +1105,6 @@ describe('ContextAssembler.assembleCore', () => {
       makeJobContext({
         referencedMessages: [{ referenceNumber: 99, content: 'JUNK', authorName: 'X' }] as never,
         referencedChannels: [{ channelId: 'junk', channelName: 'junk' }] as never,
-        mentionedPersonas: [{ personaId: 'junk', personaName: 'JUNK' }] as never,
         activePersonaId: 'JUNK-PERSONA',
         activePersonaName: 'JUNK',
         userTimezone: 'Junk/Zone',

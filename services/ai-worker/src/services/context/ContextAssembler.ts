@@ -209,7 +209,12 @@ export class ContextAssembler {
     // Step 6: content rewriting (links → user mentions → channels → roles),
     // skipped wholesale for an incognito summon to mirror the bot-side early
     // return (also avoids upserting mention users for an anonymous poke).
-    const rewritten = await this.rewriteContent(summon, raw, personality);
+    // The merged history and the active persona scope the mention rewrite:
+    // only the conversation's participants get the persona's preferred name.
+    const rewritten = await this.rewriteContent(summon, raw, personality, history, {
+      personaId: activePersonaId,
+      personaName: activePersonaName,
+    });
 
     // Step 7: cross-channel history — own DB fetch, environment names from the
     // envelope's cache map (the worker can't ask Discord), shared wire mapper,
@@ -270,7 +275,6 @@ export class ContextAssembler {
       history,
       referencedMessages,
       messageContent: rewritten.messageContent,
-      mentionedPersonas: rewritten.mentionedPersonas,
       referencedChannels: rewritten.referencedChannels,
       crossChannelHistory,
       participantGuildInfo,
@@ -320,17 +324,19 @@ export class ContextAssembler {
   /**
    * Content rewriting through the shared kernels — an incognito summon passes
    * the raw content through untouched, avoiding mention-user upserts. A personal
-   * summon rewrites mentions like a normal chat.
+   * summon rewrites mentions like a normal chat, scoped to the assembled
+   * history's participants plus the active speaker.
    */
   private async rewriteContent(
     summon: SummonAnonymity,
     raw: RawAssemblyInputs,
-    personality: LoadedPersonality
+    personality: LoadedPersonality,
+    history: ConversationMessage[],
+    active: { personaId: string | null; personaName: string | null }
   ): Promise<RewrittenContent> {
     if (summon.kind === 'incognito') {
       return {
         messageContent: raw.rawMessageContent,
-        mentionedPersonas: undefined,
         referencedChannels: undefined,
       };
     }
@@ -338,6 +344,8 @@ export class ContextAssembler {
       raw,
       rawReferences: raw.rawReferencedMessages,
       personalityId: personality.id,
+      history,
+      activePersona: { id: active.personaId, name: active.personaName },
       deps: {
         getOrCreateUser: (discordId, username, displayName, bio, isBot) =>
           this.deps.userService.getOrCreateUser(discordId, username, displayName, bio, isBot),

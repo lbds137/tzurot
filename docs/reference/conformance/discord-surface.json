@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3141,
-    "sites": 7188
+    "entries": 3142,
+    "sites": 7190
   },
   "entries": [
     {
@@ -5810,7 +5810,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "author",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -5846,7 +5846,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/handlers/references/LinkExtractor.ts",
       "symbol": "id",
-      "count": 2
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -8791,110 +8791,14 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "author",
-      "count": 4
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "cache",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "channels",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
       "symbol": "content",
       "count": 4
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "createdAt",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "displayName",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "fetch",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "globalName",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "guild",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "guilds",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
       "symbol": "id",
-      "count": 10
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "isDMBased",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "member",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "messages",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "tag",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "user",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "username",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/utils/HistoryLinkResolver.ts",
-      "symbol": "webhookId",
-      "count": 1
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -11157,6 +11061,108 @@
       "file": "services/bot-client/src/utils/gatewayClients.ts",
       "symbol": "username",
       "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "author",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "cache",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "channels",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "createdAt",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "displayName",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "fetch",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "globalName",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "guild",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "guilds",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "id",
+      "count": 4
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "isDMBased",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "member",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "messages",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "tag",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "user",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "username",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/historyLinkFetch.ts",
+      "symbol": "webhookId",
+      "count": 1
     },
     {
       "category": "client-methods",

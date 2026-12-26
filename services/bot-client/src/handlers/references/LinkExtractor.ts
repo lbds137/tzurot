@@ -15,6 +15,7 @@ import {
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type ParsedMessageLink } from '@tzurot/common-types/utils/messageLinkParser';
 import { verifyUserCanAccessChannel } from '../../utils/channelAccess.js';
+import { eligibleLinkPosterId } from '../../utils/linkPosterAccess.js';
 
 const logger = createLogger('LinkExtractor');
 
@@ -25,55 +26,35 @@ export class LinkExtractor {
   /**
    * Fetch a message from a parsed Discord link
    * @param link - Parsed message link (the link being expanded)
-   * @param invokingMessage - Message that contains the link (its author is
+   * @param invokingMessage - The root invoking message (its author is
    *   the user whose access is being verified). Named to disambiguate from
    *   the linked-to message, which is what this method FETCHES.
+   * @param poster - The message the link was found in, when that message is
+   *   NOT the invoking (root) message. The link resolves only if an eligible
+   *   poster of this carrier (its author, unless webhook- or bot-authored)
+   *   can also access the target channel. Omitted for a link in the root
+   *   message, which checks the invoking user alone.
    * @returns Discord message or null if not accessible
    */
   async fetchMessageFromLink(
     link: ParsedMessageLink,
-    invokingMessage: Message
+    invokingMessage: Message,
+    poster?: Message
   ): Promise<Message | null> {
     try {
+      // The carrier check runs first and fails closed: a webhook- or
+      // bot-authored carrier has no eligible poster, so the link never
+      // resolves on that carrier's strength.
+      const posterId = this.carrierPosterId(link, poster);
+      if (posterId === null) {
+        return null;
+      }
+
       // Resolve the source channel. DM links (`guildId === null`) skip the guild
       // fetch — DM channels don't belong to any guild. The downstream access check
       // (`verifyUserCanAccessChannel` → `channel.isDMBased()` branch) verifies
       // the invoking user is the recipient of that DM.
-      let channel = await this.resolveSourceChannel(link, invokingMessage);
-
-      // If not in channels cache, it might be a thread - fetch it
-      if (!channel) {
-        try {
-          logger.debug(
-            {
-              channelId: link.channelId,
-              messageId: link.messageId,
-            },
-            'Channel not in cache, fetching...'
-          );
-
-          channel = await invokingMessage.client.channels.fetch(link.channelId);
-
-          logger.debug(
-            {
-              channelId: link.channelId,
-              channelType: channel?.type,
-              isThread: (channel?.isThread?.() ?? false) === true,
-            },
-            'Channel fetched successfully'
-          );
-        } catch (fetchError) {
-          logger.warn(
-            {
-              err: fetchError,
-              channelId: link.channelId,
-              messageId: link.messageId,
-            },
-            'Failed to fetch channel'
-          );
-          return null;
-        }
-      }
+      const channel = await this.resolveChannelWithFetchFallback(link, invokingMessage);
 
       if (!channel || !this.isTextBasedChannel(channel)) {
         logger.info(
@@ -107,6 +88,12 @@ export class LinkExtractor {
           },
           'Invoking user lacks access to source channel — skipping expansion'
         );
+        return null;
+      }
+
+      // Second half of the rule: an eligible poster of the carrier message
+      // must also be able to see the target channel.
+      if (!(await this.posterCanAccess(channel, posterId, link, invokingMessage))) {
         return null;
       }
 
@@ -150,6 +137,113 @@ export class LinkExtractor {
           'Unexpected error fetching message from link'
         );
       }
+      return null;
+    }
+  }
+
+  /**
+   * The carrier's eligible poster id — the first half of the access rule.
+   * `undefined` when there is no carrier (a link in the root message checks
+   * the invoking user alone); `null` when the carrier is webhook- or
+   * bot-authored and the caller must skip expansion (logged, ids only, at
+   * info — the same visibility as an access denial); otherwise the poster's
+   * Discord id for the access check.
+   */
+  private carrierPosterId(
+    link: ParsedMessageLink,
+    poster: Message | undefined
+  ): string | null | undefined {
+    if (poster === undefined) {
+      return undefined;
+    }
+    const posterId = eligibleLinkPosterId(poster);
+    if (posterId === null) {
+      logger.info(
+        {
+          messageId: link.messageId,
+          channelId: link.channelId,
+          guildId: link.guildId,
+          carrierMessageId: poster.id,
+        },
+        'Link carrier has no eligible poster — skipping expansion'
+      );
+    }
+    return posterId;
+  }
+
+  /**
+   * Second half of the access rule: an eligible poster of the carrier message
+   * must also be able to see the target channel. Denials log ids only, at
+   * info, like the invoking-user denial above.
+   */
+  private async posterCanAccess(
+    channel: Channel,
+    posterId: string | null | undefined,
+    link: ParsedMessageLink,
+    invokingMessage: Message
+  ): Promise<boolean> {
+    if (posterId === null || posterId === undefined) {
+      return true;
+    }
+    const canAccess = await verifyUserCanAccessChannel(channel, posterId);
+    if (!canAccess) {
+      logger.info(
+        {
+          messageId: link.messageId,
+          channelId: link.channelId,
+          guildId: link.guildId,
+          invokerId: invokingMessage.author.id,
+          posterId,
+        },
+        'Link poster lacks access to source channel — skipping expansion'
+      );
+    }
+    return canAccess;
+  }
+
+  /**
+   * Resolve the target channel: guild-cache first (DM links resolve via
+   * `client.channels.fetch` directly), then the client-level fetch — the
+   * thread path, since threads sit outside the guild channel cache. Returns
+   * null when neither reaches it.
+   */
+  private async resolveChannelWithFetchFallback(
+    link: ParsedMessageLink,
+    invokingMessage: Message
+  ): Promise<Channel | null> {
+    const cached = await this.resolveSourceChannel(link, invokingMessage);
+    if (cached) {
+      return cached;
+    }
+    try {
+      logger.debug(
+        {
+          channelId: link.channelId,
+          messageId: link.messageId,
+        },
+        'Channel not in cache, fetching...'
+      );
+
+      const channel = await invokingMessage.client.channels.fetch(link.channelId);
+
+      logger.debug(
+        {
+          channelId: link.channelId,
+          channelType: channel?.type,
+          isThread: (channel?.isThread?.() ?? false) === true,
+        },
+        'Channel fetched successfully'
+      );
+      return channel;
+    } catch (fetchError) {
+      logger.warn(
+        {
+          err: fetchError,
+          channelId: link.channelId,
+          messageId: link.messageId,
+        },
+        'Failed to fetch channel'
+      );
       return null;
     }
   }

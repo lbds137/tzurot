@@ -24,7 +24,7 @@ import type { ContextAssembler } from '../../../../services/context/ContextAssem
 import { renderSameChannelHistory } from '../../../../services/context/sameChannelRender.js';
 import { transcribeAudio } from '../../../../services/multimodal/AudioProcessor.js';
 import { selectRenderableDigestText } from '../../../../services/recentDaysDigest/recentDaysDigestRenderGate.js';
-import type { IPipelineStep, GenerationContext, Participant, PreparedContext } from '../types.js';
+import type { IPipelineStep, GenerationContext, PreparedContext } from '../types.js';
 
 const logger = createLogger('ContextStep');
 
@@ -70,7 +70,6 @@ function applyAssembledContext(job: GenerationContext['job'], assembled: Assembl
   const jobContext = job.data.context;
   jobContext.referencedMessages = assembled.referencedMessages;
   jobContext.referencedChannels = assembled.referencedChannels;
-  jobContext.mentionedPersonas = assembled.mentionedPersonas;
   jobContext.activePersonaId = assembled.activePersonaId ?? undefined;
   jobContext.activePersonaName = assembled.activePersonaName ?? undefined;
   jobContext.userTimezone = assembled.userTimezone;
@@ -219,15 +218,15 @@ export class ContextStep implements IPipelineStep {
       );
     }
 
-    // Extract unique participants BEFORE converting to BaseMessage
+    // Extract unique participants BEFORE converting to BaseMessage. This scan
+    // is the ONLY participant source: the mention rewrite scopes itself with
+    // the same extraction, so a mentioned non-participant never joins this
+    // list.
     const participants = extractParticipants(
       historyEntries,
       jobContext.activePersonaId,
       jobContext.activePersonaName
     );
-
-    // Add mentioned personas to participants (if not already present)
-    const allParticipants = this.mergeParticipants(participants, jobContext.mentionedPersonas);
 
     // Convert conversation history to BaseMessage format
     const conversationHistory = convertConversationHistory(
@@ -251,7 +250,7 @@ export class ContextStep implements IPipelineStep {
       rawConversationHistory: historyEntries,
       oldestHistoryTimestamp,
       nonHistoryOldestTimestamp,
-      participants: allParticipants,
+      participants,
       crossChannelHistory,
       characterBlurbs,
       recentDaysDigest,
@@ -269,7 +268,7 @@ export class ContextStep implements IPipelineStep {
       {
         jobId: job.id,
         historyLength: conversationHistory.length,
-        participantCount: allParticipants.length,
+        participantCount: participants.length,
       },
       'Context prepared'
     );
@@ -459,7 +458,6 @@ export class ContextStep implements IPipelineStep {
         kind: jobContext.kind,
         historyLength: assembled.history.length,
         referencedCount: assembled.referencedMessages?.length ?? 0,
-        mentionedCount: assembled.mentionedPersonas?.length ?? 0,
         crossChannelGroups: assembled.crossChannelHistory?.length ?? 0,
       },
       'Context assembled'
@@ -629,32 +627,5 @@ export class ContextStep implements IPipelineStep {
         'Race-window telemetry'
       );
     }
-  }
-
-  /**
-   * Merge mentioned personas into participant list
-   */
-  private mergeParticipants(
-    participants: Participant[],
-    mentionedPersonas?: { personaId: string; personaName: string }[]
-  ): Participant[] {
-    if (!mentionedPersonas || mentionedPersonas.length === 0) {
-      return participants;
-    }
-
-    const existingIds = new Set(participants.map(p => p.personaId));
-    const mentionedParticipants = mentionedPersonas
-      .filter(mentioned => !existingIds.has(mentioned.personaId))
-      .map(mentioned => ({
-        personaId: mentioned.personaId,
-        personaName: mentioned.personaName,
-        isActive: false,
-      }));
-
-    if (mentionedParticipants.length > 0) {
-      return [...participants, ...mentionedParticipants];
-    }
-
-    return participants;
   }
 }

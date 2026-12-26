@@ -194,15 +194,6 @@ export const loadedPersonalitySchema = z.object({
 });
 
 /**
- * Mentioned persona schema
- * Information about a user mentioned in the message via @mention
- */
-export const mentionedPersonaSchema = z.object({
-  personaId: z.string(),
-  personaName: z.string(),
-});
-
-/**
  * Referenced channel schema
  * Information about a channel mentioned in the message via #channel
  * Used for LTM scoping (retrieving memories from specific channels)
@@ -271,8 +262,8 @@ export type RerollContext = z.infer<typeof rerollContextSchema>;
  */
 export const requestContextSchema = z.object({
   // Context-payload variant — 'envelope' is the only value: the producer
-  // omits the re-derivable fields (referencedMessages, mentionedPersonas,
-  // referencedChannels) and the worker assembles them from rawAssemblyInputs.
+  // omits the re-derivable fields (referencedMessages, referencedChannels)
+  // and the worker assembles them from rawAssemblyInputs.
   // Optional here (kept off the inferred type's required set so existing
   // RequestContext construction sites don't all need it), but the job-schema
   // layer requires it — an absent kind fails loud at the gateway enqueue
@@ -308,8 +299,6 @@ export const requestContextSchema = z.object({
   environment: discordEnvironmentSchema.optional(),
   // Referenced messages (from replies and message links)
   referencedMessages: z.array(referencedMessageSchema).optional(),
-  // Mentioned users (from @mentions in message content)
-  mentionedPersonas: z.array(mentionedPersonaSchema).optional(),
   // Referenced channels (from #channel mentions - used for LTM scoping)
   referencedChannels: z.array(referencedChannelSchema).optional(),
   // Weigh-in mode flag (read-the-room framing; anonymity is controlled by `incognito`)
@@ -346,8 +335,6 @@ export type LoadedPersonality = z.infer<typeof loadedPersonalitySchema>;
 export function isVoiceEnabled(personality: LoadedPersonality): boolean {
   return personality.voiceEnabled === true;
 }
-
-export type MentionedPersona = z.infer<typeof mentionedPersonaSchema>;
 
 export type ReferencedChannel = z.infer<typeof referencedChannelSchema>;
 
