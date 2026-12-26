@@ -3,20 +3,16 @@ id: TASK-1870
 title: >-
   Remove the shapes.inc import and export feature, keeping everything already
   imported
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-12-23T06:17:01Z'
-updated_date: '2026-12-25T19:24:32Z'
+updated_date: '2026-12-26T15:01:09Z'
 labels:
   - area:ai-worker
   - size:L
-  - state:dependent
 dependencies: []
 priority: medium
 ordinal: 1830000
-blocked_on:
-  - tzurot:TASK-1158
-  - tzurot:TASK-1763
 ---
 
 ## Description
@@ -54,4 +50,9 @@ Left before Done: (1) the queue and download half of account export has not run 
 2026-12-24 after the 3.2.0 deploy: prod counts hold (10,491 shapes-inc memories, 6 mappings) and /shapes is no longer registered, so items (2) and (3) are done. Only (1) is left: the dev export smoke was still in cooldown at 14:45 UTC; its next daily check is about 14:45 UTC on 2026-12-25.
 
 2026-12-24, checked at the Deck session's request: does the removal keep imported custom_fields? Yes. No migration drops the column, the removal PRs 3051 and 3053 contain no schema or SQL file, and sync, the character edit routes and account export still carry it. The key customFields.sidecarPrompt never existed: 0 rows in dev and prod, and no commit ever wrote it in code. doc-26 described a plan as shipped and is corrected. The per-user text (backstory) only went into the files the old export produced.
+
+2026-12-26: dropped both blockers (TASK-1158, TASK-1763); the removal shipped in 3.2.0 without them. Only the dev account-export smoke is left. Read from dev Redis today: the weekly cooldown was armed 2026-12-19 23:06 UTC and ends 2026-12-26 23:06 UTC, so the first real run since the removal is the next bot-client start after that, or its daily check near 2026-12-27 19:52 UTC. An earlier note elsewhere said 12-31; that was wrong.
+
+Deferred trigger: after:2026-12-27
+event: the dev bot-client log line "Export-path smoke passed" from the export-smoke logger. On a pass, set Done; on a failure, back to To Do.
 <!-- SECTION:NOTES:END -->

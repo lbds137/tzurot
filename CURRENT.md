@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-25)**: 3.3.0 is live — deploy verified, watch items in its section below. Next implementation unit: **TASK-1922** (one-time preset-change notice; wording + footer-off approved 12-25), then **TASK-1916**, **TASK-410** (Deck order 2026-12-25). Waiting on owner: the smoke lists below (3.3.0 needs-smoke + carried 3.2.0 / 3.1.0 / 3.0.0), `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal) is blocked on `TASK-1158` + `TASK-1763`. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-25)**: 3.3.0 is live — deploy verified, watch items in its section below. Next implementation unit: **TASK-1922** (one-time preset-change notice; wording + footer-off approved 12-25), then **TASK-1916**, **TASK-410** (Deck order 2026-12-25). Waiting on owner: the smoke lists below (3.3.0 needs-smoke + carried 3.2.0 / 3.1.0 / 3.0.0), `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
 > **Version**: v3.3.0 — "memory privacy modes, honest deletions, steadier replies" — merged to `main` 2026-12-25 19:20 UTC (PR 3104 via the documented FF path; 24 PRs, 23 runtime + the bump; one additive migration `20261225114458_add_personality_closed_to_new_users`, applied to prod before the merge). Earlier versions: the git tags.
 
