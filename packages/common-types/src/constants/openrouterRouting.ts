@@ -48,7 +48,6 @@ export const OPENROUTER_ROUTING = {
       'mistral',
       'modal',
       'near-ai',
-      'nebius',
       'parasail',
       'pareto-inference',
       'particle-ai',
