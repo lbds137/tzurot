@@ -133,22 +133,26 @@ const generationPayloadSchema = z.object({
        */
       providerUsed: z.string().optional(),
       /**
-       * Provider of the auto-promotion fallback route that was attempted and
-       * ALSO failed — only set on a both-routes-failed error. Lets the error
-       * footer render the full route chain ("via Z.AI Coding Plan → OpenRouter
-       * (both routes failed)") instead of mis-attributing the primary as the
-       * only attempt.
+       * Provider of the fallback attempt that ALSO failed (set by both the
+       * auto-promotion fallback and the quota fallback; may equal
+       * `providerUsed` when a second model on the same route failed). Lets the
+       * `Failed:` footer line name both routes with their reasons, or note
+       * `, both models` when the same route failed twice.
        */
       fallbackProviderAttempted: z.string().optional(),
+      /**
+       * Error category of the failed fallback attempt `fallbackProviderAttempted`
+       * names; when several further attempts failed, the first of them.
+       */
+      fallbackFailureCategory: z.nativeEnum(ApiErrorCategory).optional(),
       /**
        * The configured (or auto-promoted) provider the request was routed
        * AWAY from, set only when a fallback swap actually SERVED the
        * response — `providerUsed` is then the route that served it. Absent
        * on the happy path and on a both-routes-failed error, which carries
        * `fallbackProviderAttempted` instead; the two are produced on
-       * disjoint paths. Lets the footer mark a same-model route change
-       * ("via Z.AI Coding Plan → OpenRouter (fallback)") that the model id
-       * alone cannot express.
+       * disjoint paths. Lets the footer name the route a served swap left
+       * (`Fallback: z.ai <reason>` or `Fallback: z.ai unavailable`).
        */
       fallbackFromProvider: z.string().optional(),
       /**

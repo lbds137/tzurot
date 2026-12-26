@@ -12,6 +12,7 @@
  * without a cycle.
  */
 
+import { AIProvider } from './ai.js';
 import { type QuotaFallbackCategoryValue } from './error.js';
 
 /**
@@ -186,14 +187,40 @@ export const FOOTER_FAILURE_ONLY_REASON = {
   unknown: 'unknown error',
 } as const;
 
+/** Display names for LLM routes named in `Failed:` / `Fallback:` footer lines. */
+export const FOOTER_ROUTE_NAMES = {
+  /** Direct z.ai coding-plan route. */
+  [AIProvider.ZaiCoding]: 'z.ai',
+  /** OpenRouter route. */
+  [AIProvider.OpenRouter]: 'OpenRouter',
+} as const;
+
 /** Word for a denied piggyback model, as in `Fallback: z-ai/glm-5.3-flash unavailable`. */
 export const FOOTER_UNAVAILABLE = 'unavailable';
 
 /** Prefix naming the z.ai route when a swap left it (`Fallback: z.ai rate limited`). */
-export const FOOTER_ZAI_ROUTE_PREFIX = 'z.ai ';
+export const FOOTER_ZAI_ROUTE_PREFIX = `${FOOTER_ROUTE_NAMES[AIProvider.ZaiCoding]} `;
 
-/** Suffix on a failure where both routes were tried (`Failed: provider error, both routes`). */
+/** Suffix on a failure where two models on the same route failed (`Failed: rate limited, both models`). */
+export const FOOTER_BOTH_MODELS_SUFFIX = ', both models';
+
+/**
+ * Suffix on a failure where a second attempt was recorded without enough route
+ * or category detail to name each route's own reason (missing category on
+ * differing routes, or a missing/unknown route), and kept in the strip pattern
+ * for historical lines (`Failed: provider error, both routes`).
+ */
 export const FOOTER_BOTH_ROUTES_SUFFIX = ', both routes';
+
+/** Joiners shared by `footerLines.ts` and `BOT_FOOTER_PATTERNS.FAILED` so the two cannot drift. */
+export const FOOTER_FAILED_JOINERS = {
+  /** Between a shared reason and two route names (`rate limited on z.ai and OpenRouter`). */
+  on: ' on ',
+  /** Between two route names sharing one reason (`z.ai and OpenRouter`). */
+  and: ' and ',
+  /** Between two route-specific failure clauses (`z.ai rate limited, OpenRouter out of credit`). */
+  comma: ', ',
+} as const;
 
 /** Colon-terminated line labels (`<Label>: …`). */
 export const FOOTER_LABELS = {

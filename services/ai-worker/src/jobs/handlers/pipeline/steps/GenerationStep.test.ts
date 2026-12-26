@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Job } from 'bullmq';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { ApiErrorCategory } from '@tzurot/common-types/constants/error';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
 import { AttachmentType } from '@tzurot/common-types/constants/media';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
@@ -13,8 +14,11 @@ import { JobType } from '@tzurot/common-types/constants/queue';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
+import { llmGenerationResultSchema } from '@tzurot/common-types/types/schemas/generation';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
+import type { LlmConfigResolver } from '@tzurot/config-resolver';
 import { GenerationStep } from './GenerationStep.js';
+import { type QuotaFallbackDeps } from './quotaFallbackRunner.js';
 import { persistSuccessDiagnostic } from './successDiagnostic.js';
 import type { GenerationContext, ResolvedConfig, ResolvedAuth, PreparedContext } from '../types.js';
 import type { ConversationalRAGService } from '../../../../services/ConversationalRAGService.js';
@@ -2985,12 +2989,11 @@ describe('GenerationStep', () => {
         expect(result.result?.errorInfo?.technicalMessage).toContain(
           'fallback via OpenRouter also failed: OpenRouter rate limited'
         );
-        // Footer seam: metadata names BOTH routes — the primary as providerUsed
-        // and the failed fallback attempt separately — so the error footer can
-        // render the full chain instead of mis-attributing the primary as the
-        // only attempt.
+        // Footer seam: metadata names BOTH routes and the fallback category so
+        // the error footer can name each route's own reason.
         expect(result.result?.metadata?.providerUsed).toBe(AIProvider.ZaiCoding);
         expect(result.result?.metadata?.fallbackProviderAttempted).toBe('openrouter');
+        expect(result.result?.metadata?.fallbackFailureCategory).toBe(ApiErrorCategory.RATE_LIMIT);
         expect(mockRAGService.generateResponse).toHaveBeenCalledTimes(2);
       });
 
@@ -3024,10 +3027,137 @@ describe('GenerationStep', () => {
 
         expect(result.result?.success).toBe(false);
         expect(result.result?.error).toBe('OpenRouter timeout');
-        // No fallback was attempted, so the footer chain field must stay absent.
+        // No fallback was attempted, so the footer fallback fields must stay absent.
         expect(result.result?.metadata?.fallbackProviderAttempted).toBeUndefined();
+        expect(result.result?.metadata?.fallbackFailureCategory).toBeUndefined();
         // Only ONE call — no retry was attempted because wasAutoPromoted is falsy
         expect(mockRAGService.generateResponse).toHaveBeenCalledTimes(1);
+      });
+
+      describe('Failed footer seam: worker result -> generation schema -> buildFooterLines', () => {
+        function renderFailedLineFromResult(rawResult: unknown): string {
+          const parsed = llmGenerationResultSchema.parse(rawResult);
+          const lines = buildFooterLines({
+            modelUsed: parsed.metadata?.modelUsed,
+            providerUsed: parsed.metadata?.providerUsed,
+            fallbackProviderAttempted: parsed.metadata?.fallbackProviderAttempted,
+            fallbackFailureCategory: parsed.metadata?.fallbackFailureCategory,
+            failure:
+              parsed.errorInfo !== undefined
+                ? {
+                    category: parsed.errorInfo.category,
+                    referenceId: parsed.errorInfo.referenceId,
+                  }
+                : undefined,
+          });
+          return lines[1] ?? '';
+        }
+
+        function buildSeamQuotaDeps(): QuotaFallbackDeps {
+          return {
+            configResolver: {
+              getGlobalDefaultConfig: vi.fn().mockResolvedValue({
+                model: 'paid/fallback-model',
+                provider: 'openrouter',
+              }),
+              getFreeDefaultConfig: vi.fn().mockResolvedValue(null),
+            } as unknown as LlmConfigResolver,
+            caches: {
+              creditExhaustion: {
+                isCreditExhausted: vi.fn().mockResolvedValue({ exhausted: false }),
+              },
+              keyInvalid: {
+                isKeyInvalid: vi.fn().mockResolvedValue({ invalid: false }),
+              },
+              rateLimit: {
+                isRateLimited: vi.fn().mockResolvedValue({ rateLimited: false }),
+              },
+              catalogPresence: vi.fn().mockResolvedValue(true),
+            } as unknown as QuotaFallbackDeps['caches'],
+            resolveSystemKey: vi.fn().mockResolvedValue('test-system-key'),
+            resolveUserOpenRouterKey: vi.fn().mockResolvedValue('test-or-key'),
+          };
+        }
+
+        it('renders "Failed: z.ai rate limited, OpenRouter out of credit" when z.ai rate-limits and OpenRouter is out of credits', async () => {
+          vi.mocked(mockRAGService.generateResponse)
+            .mockRejectedValueOnce(new Error('429 Too Many Requests: rate limit exceeded'))
+            .mockRejectedValueOnce(
+              Object.assign(new Error('402 Insufficient credits'), { status: 402 })
+            );
+
+          const out = await step.process({
+            job: createMockJob(),
+            startTime: Date.now(),
+            config: promotedConfig,
+            auth: promotedAuth,
+            preparedContext: basePreparedContext,
+          });
+
+          const refId = out.result?.errorInfo?.referenceId ?? '';
+          expect(renderFailedLineFromResult(out.result)).toBe(
+            `Failed: z.ai rate limited, OpenRouter out of credit · ref ${refId}`
+          );
+        });
+
+        it('renders "Failed: rate limited on z.ai and OpenRouter" when both routes fail for the same reason', async () => {
+          vi.mocked(mockRAGService.generateResponse)
+            .mockRejectedValueOnce(new Error('429 Too Many Requests: rate limit exceeded'))
+            .mockRejectedValueOnce(new Error('429 Too Many Requests: rate limit exceeded'));
+
+          const out = await step.process({
+            job: createMockJob(),
+            startTime: Date.now(),
+            config: promotedConfig,
+            auth: promotedAuth,
+            preparedContext: basePreparedContext,
+          });
+
+          const refId = out.result?.errorInfo?.referenceId ?? '';
+          expect(renderFailedLineFromResult(out.result)).toBe(
+            `Failed: rate limited on z.ai and OpenRouter · ref ${refId}`
+          );
+        });
+
+        it('renders "Failed: rate limited, both models" when an OpenRouter-only primary and its OpenRouter quota fallback both fail', async () => {
+          const prisma = {
+            user: { findUnique: vi.fn().mockResolvedValue(null) },
+            llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
+          } as unknown as PrismaClient;
+          const stepWithQuota = new GenerationStep(
+            mockRAGService,
+            prisma,
+            undefined,
+            buildSeamQuotaDeps()
+          );
+          const openRouterAuth: ResolvedAuth = {
+            apiKey: 'test-or-key',
+            provider: AIProvider.OpenRouter,
+            isGuestMode: false,
+            providerRoutingOptOut: false,
+            keyProvenance: 'user',
+            effectiveTier: 'paid',
+            audioProviderKeys: new Map(),
+          };
+          vi.mocked(mockRAGService.generateResponse)
+            .mockRejectedValueOnce(new Error('429 Too Many Requests: rate limit exceeded'))
+            .mockRejectedValueOnce(
+              Object.assign(new Error('402 Insufficient credits'), { status: 402 })
+            );
+
+          const out = await stepWithQuota.process({
+            job: createMockJob(),
+            startTime: Date.now(),
+            config: baseConfig,
+            auth: openRouterAuth,
+            preparedContext: basePreparedContext,
+          });
+
+          const refId = out.result?.errorInfo?.referenceId ?? '';
+          expect(renderFailedLineFromResult(out.result)).toBe(
+            `Failed: rate limited, both models · ref ${refId}`
+          );
+        });
       });
 
       it('hands the reactive tier the primary AND the swap-fallback route when auto-promoted', async () => {

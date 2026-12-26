@@ -14,6 +14,7 @@
  */
 
 import { AIProvider } from '@tzurot/common-types/constants/ai';
+import { ApiErrorCategory } from '@tzurot/common-types/constants/error';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import { type MessageContent } from '@tzurot/common-types/types/ai';
 import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
@@ -26,6 +27,7 @@ import type {
 } from '../../../../services/ConversationalRAGTypes.js';
 import type { DiagnosticCollector } from '../../../../services/DiagnosticCollector.js';
 import type { GenerationContext } from '../types.js';
+import { resolveApiErrorInfo } from '../../../../utils/apiErrorParser.js';
 import { RetryError } from '../../../../utils/retry.js';
 import {
   classifyBillingQuotaFailure,
@@ -324,20 +326,20 @@ export async function runWithAutoPromotionFallback(
       // could flip the root-cause category to whatever the fallback's wording
       // matches first (e.g. MODEL_NOT_FOUND → RATE_LIMIT). The composer in
       // GenerationStep appends it to the user-facing string AFTER classification.
-      // The attempted route rides along so the error footer can render the full
-      // chain ("via Z.AI Coding Plan → OpenRouter") instead of just the primary.
+      // The attempted route and its category ride along so the error footer can
+      // name each route's own reason instead of showing only the primary.
       //
-      // Summarize the UNWRAPPED error: the retry machinery rethrows a
-      // RetryError whose own message is the generic wrapper ("LLM invocation
+      // Summarize and classify the UNWRAPPED error: the retry machinery rethrows
+      // a RetryError whose own message is the generic wrapper ("LLM invocation
       // (<model>) failed with non-retryable error"), which buries the provider
       // detail the user actually needs (e.g. OpenRouter's 402 "requires more
       // credits, or fewer max_tokens"). Same unwrap the primary error gets
       // before classification in GenerationStep's composer.
+      const { summary, category } = extractFallbackFailure(fallbackError);
       attachFallbackFailure(originalError, {
-        summary: summarizeError(
-          fallbackError instanceof RetryError ? fallbackError.lastError : fallbackError
-        ),
+        summary,
         provider: fallback.provider,
+        category,
       });
       throw originalError;
     }
@@ -357,18 +359,66 @@ interface FallbackFailureInfo {
   summary: string;
   /** Provider of the attempted fallback route (OpenRouter by construction). */
   provider: string;
+  /** Resolved error category of the attempt `provider` names. */
+  category?: ApiErrorCategory;
+}
+
+const API_ERROR_CATEGORIES: ReadonlySet<unknown> = new Set(Object.values(ApiErrorCategory));
+
+function isApiErrorCategory(value: unknown): value is ApiErrorCategory {
+  return API_ERROR_CATEGORIES.has(value);
+}
+
+/** Unwrap a failed attempt error once, returning its capped summary and resolved category. */
+function extractFallbackFailure(attemptError: unknown): {
+  summary: string;
+  category: ApiErrorCategory;
+} {
+  const unwrapped = attemptError instanceof RetryError ? attemptError.lastError : attemptError;
+  return {
+    summary: summarizeError(unwrapped),
+    category: resolveApiErrorInfo(unwrapped).category,
+  };
 }
 
 /**
  * Attach the fallback attempt's failure info to the error about to be
- * rethrown. Exported for the quota-fallback runner, which has the same
- * both-fail shape (retry a different route once, propagate the pristine
- * original, carry the second failure out-of-band for the composer).
+ * rethrown. Kept exported for test fixtures simulating a prior attachment;
+ * runtime callers outside this module use {@link mergeFallbackFailure}.
  */
 export function attachFallbackFailure(error: unknown, info: FallbackFailureInfo): void {
   if (error !== null && typeof error === 'object') {
     (error as Record<PropertyKey, unknown>)[FALLBACK_FAILURE_INFO] = info;
   }
+}
+
+/**
+ * Merge one rescue attempt's failure into the single-valued announce
+ * attachment slot (the auto-promotion wrapper may already have used it —
+ * merge rather than clobber, so no rescue attempt goes unannounced). When a
+ * prior failure info is already attached, its `provider` and `category` are
+ * kept (the first failed further attempt is the one named) and only the
+ * summary is extended.
+ */
+export function mergeFallbackFailure(
+  originalError: unknown,
+  attemptError: unknown,
+  model: string
+): void {
+  const { summary, category } = extractFallbackFailure(attemptError);
+  const prior = getFallbackFailureInfo(originalError);
+  if (prior !== undefined) {
+    attachFallbackFailure(originalError, {
+      ...prior,
+      summary: `${prior.summary}; quota-fallback retry (${model}) also failed: ${summary}`,
+    });
+    return;
+  }
+  attachFallbackFailure(originalError, {
+    summary,
+    provider: AIProvider.OpenRouter,
+    category,
+  });
 }
 
 /** Read the fallback-failure info off a caught error, shape-checked. */
@@ -381,9 +431,12 @@ function getFallbackFailureInfo(error: unknown): FallbackFailureInfo | undefined
     return undefined;
   }
   const info = value as Partial<FallbackFailureInfo>;
-  return typeof info.summary === 'string' && typeof info.provider === 'string'
-    ? { summary: info.summary, provider: info.provider }
-    : undefined;
+  if (typeof info.summary !== 'string' || typeof info.provider !== 'string') {
+    return undefined;
+  }
+  return isApiErrorCategory(info.category)
+    ? { summary: info.summary, provider: info.provider, category: info.category }
+    : { summary: info.summary, provider: info.provider };
 }
 
 /**
@@ -399,11 +452,20 @@ export function getFallbackFailureSummary(error: unknown): string | undefined {
 /**
  * Provider of the fallback route that was attempted and also failed, if any.
  * Feeds the error result's `fallbackProviderAttempted` metadata so the footer
- * can render the full route chain rather than mis-attributing the primary as
- * the only attempt.
+ * can name both routes (or note both models on the same route) rather than
+ * mis-attributing the primary as the only attempt.
  */
 export function getAttemptedFallbackProvider(error: unknown): string | undefined {
   return getFallbackFailureInfo(error)?.provider;
+}
+
+/**
+ * Error category of the fallback attempt that also failed, if any.
+ * Feeds the error result's `fallbackFailureCategory` metadata so the footer
+ * can name each route's own reason.
+ */
+export function getFallbackFailureCategory(error: unknown): ApiErrorCategory | undefined {
+  return getFallbackFailureInfo(error)?.category;
 }
 
 /**

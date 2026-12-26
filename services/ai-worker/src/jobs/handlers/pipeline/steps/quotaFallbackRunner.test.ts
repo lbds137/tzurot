@@ -6,7 +6,12 @@ import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { ApiError } from '../../../../utils/apiErrorParser.js';
 import { shouldSkipProviderRouting } from '../../../../services/modelFactory/providerRoutingOptOut.js';
 import { stampLlmDeadline } from './llmBudget.js';
-import { getFallbackFailureSummary, type GenerateAttemptOpts } from './autoPromotionFallback.js';
+import {
+  getAttemptedFallbackProvider,
+  getFallbackFailureCategory,
+  getFallbackFailureSummary,
+  type GenerateAttemptOpts,
+} from './autoPromotionFallback.js';
 import {
   composeQuotaFallbackInfo,
   runWithQuotaFallback,
@@ -804,18 +809,21 @@ describe('runWithQuotaFallback', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
-  it('merges an earlier auto-promotion failure summary instead of clobbering it (triple failure)', async () => {
+  it('merges an earlier auto-promotion failure summary and keeps the first OpenRouter failure category (triple failure)', async () => {
     const original = quotaError(ApiErrorCategory.QUOTA_EXCEEDED);
     // Simulate the auto-promotion wrapper having already attached its
-    // both-fail summary to the SAME error object.
+    // both-fail info (z.ai -> OpenRouter credit exhaustion) to the SAME error.
     const { attachFallbackFailure } = await import('./autoPromotionFallback.js');
     attachFallbackFailure(original, {
       summary: 'openrouter route also failed',
-      provider: 'OpenRouter',
+      provider: AIProvider.OpenRouter,
+      category: ApiErrorCategory.CREDIT_EXHAUSTION,
     });
 
     const primary = vi.fn().mockRejectedValue(original);
-    const retry = vi.fn().mockRejectedValue(new Error('quota retry broke too'));
+    const retry = vi
+      .fn()
+      .mockRejectedValue(new Error('503 Service Unavailable: quota retry broke'));
 
     await expect(
       runWithQuotaFallback({
@@ -830,7 +838,33 @@ describe('runWithQuotaFallback', () => {
 
     const summary = getFallbackFailureSummary(original);
     expect(summary).toContain('openrouter route also failed');
-    expect(summary).toContain('quota retry broke too');
+    expect(summary).toContain('503 Service Unavailable: quota retry broke');
+    // The FIRST OpenRouter failure's category and provider survive; the second
+    // OpenRouter model's 503 does not overwrite them.
+    expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
+    expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+  });
+
+  it('attaches AIProvider.OpenRouter (not the display string) and category when an OpenRouter-only quota retry fails', async () => {
+    const original = quotaError(ApiErrorCategory.RATE_LIMIT);
+    const primary = vi.fn().mockRejectedValue(original);
+    const retry = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('402 Insufficient credits'), { status: 402 }));
+
+    await expect(
+      runWithQuotaFallback({
+        primary,
+        retry,
+        opts: buildOpts(),
+        userId: '123',
+        requestId: 'req-1',
+        deps: buildDeps({ global: { model: 'paid/default' } }),
+      })
+    ).rejects.toBe(original);
+
+    expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
+    expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
   });
 
   it('a THROWING credential dep still propagates the pristine original (never replaces it)', async () => {

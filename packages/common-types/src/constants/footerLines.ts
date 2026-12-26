@@ -31,12 +31,15 @@ import {
 import { type QuotaFallbackCategoryValue } from './error.js';
 import {
   DEFAULT_FOOTER_STYLE,
+  FOOTER_BOTH_MODELS_SUFFIX,
   FOOTER_BOTH_ROUTES_SUFFIX,
+  FOOTER_FAILED_JOINERS,
   FOOTER_FAILURE_ONLY_REASON,
   FOOTER_FALLBACK_REASON,
   FOOTER_LABELS,
   FOOTER_MODE_TAGS,
   FOOTER_MODE_TAG_ORDER,
+  FOOTER_ROUTE_NAMES,
   FOOTER_ROUTE_TAGS,
   FOOTER_SEPARATOR,
   FOOTER_UNAVAILABLE,
@@ -64,8 +67,10 @@ export interface FooterInput {
   providerUsed?: string;
   /** Route a served swap left (a z.ai → OpenRouter swap carries `zai-coding`). */
   fallbackFromProvider?: string;
-  /** Second route tried on a both-routes failure. */
+  /** Provider of a failed fallback attempt (may equal `providerUsed` when two models on one route failed). */
   fallbackProviderAttempted?: string;
+  /** Error category of the failed fallback attempt `fallbackProviderAttempted` names. */
+  fallbackFailureCategory?: string;
   /** A model swap this turn. */
   quotaFallback?: { fromModel: string; category: QuotaFallbackCategoryValue };
   /** The z.ai piggyback admission denied this guest turn. */
@@ -256,16 +261,49 @@ export function sanitizeFooterRefId(referenceId: string): string {
   return referenceId.replace(REF_ID_DISALLOWED, '');
 }
 
+/** Display name for a known LLM route, or undefined when absent/unrecognised. */
+function footerRouteName(provider: string | undefined): string | undefined {
+  if (provider === undefined) {
+    return undefined;
+  }
+  const routeTable = FOOTER_ROUTE_NAMES as Record<string, string | undefined>;
+  return Object.hasOwn(routeTable, provider) ? routeTable[provider] : undefined;
+}
+
+/** Compose the body of a `Failed:` line (everything between `Failed: ` and any ` · ref <id>`). */
+function formatFailedNoticeBody(primaryReason: string, input: FooterInput): string {
+  const attempted = input.fallbackProviderAttempted;
+  if (attempted === undefined || attempted.length === 0) {
+    return primaryReason;
+  }
+  const primaryRoute = footerRouteName(input.providerUsed);
+  if (input.providerUsed === attempted && primaryRoute !== undefined) {
+    return `${primaryReason}${FOOTER_BOTH_MODELS_SUFFIX}`;
+  }
+  const fallbackRoute = footerRouteName(attempted);
+  const fallbackCategory = input.fallbackFailureCategory;
+  if (
+    primaryRoute !== undefined &&
+    fallbackRoute !== undefined &&
+    fallbackCategory !== undefined &&
+    fallbackCategory.length > 0
+  ) {
+    const fallbackReason = footerFailureReason(fallbackCategory);
+    if (primaryReason === fallbackReason) {
+      return `${primaryReason}${FOOTER_FAILED_JOINERS.on}${primaryRoute}${FOOTER_FAILED_JOINERS.and}${fallbackRoute}`;
+    }
+    return `${primaryRoute} ${primaryReason}${FOOTER_FAILED_JOINERS.comma}${fallbackRoute} ${fallbackReason}`;
+  }
+  return `${primaryReason}${FOOTER_BOTH_ROUTES_SUFFIX}`;
+}
+
 /** Line 2: one notice, or nothing. */
 function buildNoticeLine(input: FooterInput): string | null {
   if (input.failure !== undefined) {
-    const both =
-      input.fallbackProviderAttempted !== undefined && input.fallbackProviderAttempted.length > 0
-        ? FOOTER_BOTH_ROUTES_SUFFIX
-        : '';
+    const body = formatFailedNoticeBody(footerFailureReason(input.failure.category), input);
     const ref = sanitizeFooterRefId(input.failure.referenceId ?? '');
     const refPart = ref.length > 0 ? `${FOOTER_SEPARATOR}ref ${ref}` : '';
-    return `${FOOTER_LABELS.failed}: ${footerFailureReason(input.failure.category)}${both}${refPart}`;
+    return `${FOOTER_LABELS.failed}: ${body}${refPart}`;
   }
   const leftZai = input.fallbackFromProvider === (AIProvider.ZaiCoding as string);
   const routePrefix = leftZai ? FOOTER_ZAI_ROUTE_PREFIX : '';

@@ -18,6 +18,12 @@ import {
 } from '@tzurot/common-types/constants/error';
 import { undecryptableApiKeyMessage } from '@tzurot/common-types/utils/providerDisplayName';
 import { JobType, JobStatus, REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import {
+  HARDCODED_CONFIG_DEFAULTS,
+  type ConfigOverrideSource,
+  type ResolvedConfigOverrides,
+} from '@tzurot/common-types/schemas/api/configOverrides';
+import type { ConfigCascadeResolver } from '@tzurot/config-resolver';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -890,6 +896,47 @@ describe('LLMGenerationHandler', () => {
           expect(result.errorInfo).toBeDefined();
           expect(result.errorInfo?.category).toBe(ApiErrorCategory.MEDIA_NOT_FOUND);
           expect(result.errorInfo?.technicalMessage).toContain('Failed to download attachment');
+        } finally {
+          stepSpy.mockRestore();
+        }
+      });
+
+      it('carries context.configOverrides.footerStyle on the catch-all error result metadata', async () => {
+        const fields = Object.keys(
+          HARDCODED_CONFIG_DEFAULTS
+        ) as (keyof typeof HARDCODED_CONFIG_DEFAULTS)[];
+        const sources = {} as Record<keyof typeof HARDCODED_CONFIG_DEFAULTS, ConfigOverrideSource>;
+        for (const field of fields) {
+          sources[field] = 'hardcoded';
+        }
+        const resolvedOverrides: ResolvedConfigOverrides = {
+          ...HARDCODED_CONFIG_DEFAULTS,
+          footerStyle: 'words',
+          sources: { ...sources, footerStyle: 'user-default' },
+          parentValues: { ...HARDCODED_CONFIG_DEFAULTS },
+        };
+        const cascadeResolver = {
+          resolveOverrides: vi.fn().mockResolvedValue(resolvedOverrides),
+        } as unknown as ConfigCascadeResolver;
+        const handlerWithCascade = new LLMGenerationHandler(
+          mockRAGService as any,
+          mockPrisma,
+          undefined,
+          { cascadeResolver }
+        );
+        const job = {
+          id: 'job-catchall-footer-style',
+          data: createValidJobData(),
+        } as Job<LLMGenerationJobData>;
+        const stepSpy = vi
+          .spyOn(DownloadAttachmentsStep.prototype, 'process')
+          .mockRejectedValue(new Error('Failed to download attachment'));
+
+        try {
+          const result = await handlerWithCascade.processJob(job);
+
+          expect(result.success).toBe(false);
+          expect(result.metadata?.footerStyle).toBe('words');
         } finally {
           stepSpy.mockRestore();
         }

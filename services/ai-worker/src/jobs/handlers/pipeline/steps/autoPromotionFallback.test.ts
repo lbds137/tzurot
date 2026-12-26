@@ -17,8 +17,11 @@ import { ApiError } from '../../../../utils/apiErrorParser.js';
 import { stampLlmDeadline } from './llmBudget.js';
 import {
   runWithAutoPromotionFallback,
+  attachFallbackFailure,
+  mergeFallbackFailure,
   getFallbackFailureSummary,
   getAttemptedFallbackProvider,
+  getFallbackFailureCategory,
   routesAttemptedByPrimary,
   willAttemptAutoPromotionFallback,
 } from './autoPromotionFallback.js';
@@ -337,9 +340,10 @@ describe('runWithAutoPromotionFallback', () => {
     expect(getFallbackFailureSummary(originalError)).toBe(
       '402 This request requires more credits, or fewer max_tokens'
     );
-    // The attempted route rides along too, so the error footer can render the
-    // full chain ("via Z.AI Coding Plan → OpenRouter") instead of the primary.
+    // The attempted route and its resolved category ride along so the error
+    // footer can name each route's own reason.
     expect(getAttemptedFallbackProvider(originalError)).toBe('openrouter');
+    expect(getFallbackFailureCategory(originalError)).toBe(ApiErrorCategory.UNKNOWN);
   });
 
   it('summarizes the UNWRAPPED provider error when the fallback failure is RetryError-wrapped', async () => {
@@ -374,6 +378,29 @@ describe('runWithAutoPromotionFallback', () => {
     expect(getFallbackFailureSummary(originalError)).not.toContain('non-retryable');
   });
 
+  it('classifies the UNWRAPPED fallback error into getFallbackFailureCategory', async () => {
+    const originalError = new Error('429 Too Many Requests: rate limit exceeded');
+    const creditError = Object.assign(
+      new Error('402 Insufficient credits: add credits to continue'),
+      { status: 402 }
+    );
+    const wrapped = new RetryError('LLM invocation failed', 1, creditError);
+    const attempt = vi.fn().mockRejectedValueOnce(originalError).mockRejectedValueOnce(wrapped);
+
+    await expect(
+      runWithAutoPromotionFallback(attempt, baseOpts, {
+        apiKey: 'test-or-key',
+        source: 'user',
+        provider: 'openrouter',
+        model: 'z-ai/glm-5.1',
+        isGuestMode: false,
+      })
+    ).rejects.toBe(originalError);
+
+    expect(getFallbackFailureCategory(originalError)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+    expect(getAttemptedFallbackProvider(originalError)).toBe(AIProvider.OpenRouter);
+  });
+
   it('caps an over-long fallback failure summary', async () => {
     const originalError = new Error('primary failed');
     const attempt = vi
@@ -403,13 +430,16 @@ describe('runWithAutoPromotionFallback', () => {
     expect(getFallbackFailureSummary('string error')).toBeUndefined();
   });
 
-  it('returns undefined from getAttemptedFallbackProvider for errors without fallback info', () => {
+  it('returns undefined from getAttemptedFallbackProvider and getFallbackFailureCategory for errors without fallback info', () => {
     expect(getAttemptedFallbackProvider(new Error('plain'))).toBeUndefined();
     expect(getAttemptedFallbackProvider(null)).toBeUndefined();
     expect(getAttemptedFallbackProvider('string error')).toBeUndefined();
+    expect(getFallbackFailureCategory(new Error('plain'))).toBeUndefined();
+    expect(getFallbackFailureCategory(null)).toBeUndefined();
+    expect(getFallbackFailureCategory('string error')).toBeUndefined();
   });
 
-  it('rejects a malformed fallback-info payload (shape check)', () => {
+  it('rejects a malformed fallback-info payload and omits an invalid category while keeping summary and provider', () => {
     // Only runWithAutoPromotionFallback attaches this payload, but the readers
     // shape-check anyway — a non-string field must not leak through as info.
     const error = new Error('primary failed');
@@ -420,6 +450,20 @@ describe('runWithAutoPromotionFallback', () => {
 
     expect(getFallbackFailureSummary(error)).toBeUndefined();
     expect(getAttemptedFallbackProvider(error)).toBeUndefined();
+    expect(getFallbackFailureCategory(error)).toBeUndefined();
+
+    // Invalid category is dropped without discarding the valid summary/provider.
+    const withBadCategory = new Error('primary failed');
+    (withBadCategory as unknown as Record<PropertyKey, unknown>)[
+      Symbol.for('tzurot.fallbackFailureInfo')
+    ] = {
+      summary: 'fallback failed',
+      provider: 'openrouter',
+      category: 'not_an_api_error_category',
+    };
+    expect(getFallbackFailureSummary(withBadCategory)).toBe('fallback failed');
+    expect(getAttemptedFallbackProvider(withBadCategory)).toBe('openrouter');
+    expect(getFallbackFailureCategory(withBadCategory)).toBeUndefined();
   });
 
   it('should propagate the error directly when fallback is undefined and attempt fails', async () => {
@@ -622,5 +666,52 @@ describe('routesAttemptedByPrimary', () => {
     expect(
       routesAttemptedByPrimary({ ...baseOpts, effectiveProvider: AIProvider.OpenRouter }, undefined)
     ).toEqual([{ provider: 'openrouter', model: 'glm-5.1' }] satisfies AttemptedRoute[]);
+  });
+});
+
+describe('mergeFallbackFailure', () => {
+  it('attaches AIProvider.OpenRouter, resolved category, and unwrapped summary when no prior info exists', () => {
+    const original = new Error('primary 429');
+    const creditErr = Object.assign(new Error('402 Insufficient credits'), { status: 402 });
+    const wrapped = new RetryError('LLM invocation failed', 1, creditErr);
+
+    mergeFallbackFailure(original, wrapped, 'paid/default');
+
+    expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
+    expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+    expect(getFallbackFailureSummary(original)).toBe('402 Insufficient credits');
+  });
+
+  it('keeps the prior provider and category while merging the summary when a prior failure exists', () => {
+    const original = new Error('z.ai 429');
+    attachFallbackFailure(original, {
+      summary: 'first openrouter failure',
+      provider: AIProvider.OpenRouter,
+      category: ApiErrorCategory.CREDIT_EXHAUSTION,
+    });
+
+    mergeFallbackFailure(original, new Error('503 Service Unavailable'), 'paid/default');
+
+    expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
+    expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
+    expect(getFallbackFailureSummary(original)).toBe(
+      'first openrouter failure; quota-fallback retry (paid/default) also failed: 503 Service Unavailable'
+    );
+  });
+
+  it('leaves category absent when the prior failure had no category (never pairs prior provider with a later category)', () => {
+    const original = new Error('z.ai 429');
+    attachFallbackFailure(original, {
+      summary: 'prior without category',
+      provider: AIProvider.OpenRouter,
+    });
+
+    mergeFallbackFailure(original, new Error('429 rate limited'), 'paid/default');
+
+    expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
+    expect(getFallbackFailureCategory(original)).toBeUndefined();
+    expect(getFallbackFailureSummary(original)).toBe(
+      'prior without category; quota-fallback retry (paid/default) also failed: 429 rate limited'
+    );
   });
 });

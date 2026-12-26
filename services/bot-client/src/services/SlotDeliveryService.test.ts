@@ -291,9 +291,10 @@ describe('SlotDeliveryService', () => {
         metadata: {
           modelUsed: 'glm-4.7',
           providerUsed: 'zai-coding',
-          // Both-routes-failed error: the attempted fallback must reach the
-          // sender so the footer renders the route chain, not just the primary.
+          // Both-routes-failed error: the attempted fallback and its category
+          // must reach the sender so the footer names each route's reason.
           fallbackProviderAttempted: 'openrouter',
+          fallbackFailureCategory: 'credit_exhaustion',
         },
       } as LLMGenerationResult;
       const slot = buildSlotContext();
@@ -305,6 +306,7 @@ describe('SlotDeliveryService', () => {
           content: 'Error occurred',
           providerUsed: 'zai-coding',
           fallbackProviderAttempted: 'openrouter',
+          fallbackFailureCategory: 'credit_exhaustion',
         })
       );
       expect(persistence.saveAssistantMessage).toHaveBeenCalled();

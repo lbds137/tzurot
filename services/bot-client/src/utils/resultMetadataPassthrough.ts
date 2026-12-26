@@ -31,6 +31,7 @@ export interface ResultMetadataPassthrough {
   routedModel?: string;
   providerUsed?: string;
   fallbackProviderAttempted?: string;
+  fallbackFailureCategory?: string;
   fallbackFromProvider?: string;
   fallthroughTriggered?: boolean;
   quotaFallback?: {
@@ -58,26 +59,28 @@ export interface ResultMetadataPassthrough {
 export function buildResultMetadataPassthrough(
   result: LLMGenerationResult
 ): ResultMetadataPassthrough {
+  const metadata = result.metadata ?? {};
   return {
-    modelUsed: result.metadata?.modelUsed,
-    routedModel: result.metadata?.routedModel,
-    providerUsed: result.metadata?.providerUsed,
-    fallbackProviderAttempted: result.metadata?.fallbackProviderAttempted,
-    fallbackFromProvider: result.metadata?.fallbackFromProvider,
-    fallthroughTriggered: result.metadata?.fallthroughTriggered,
-    quotaFallback: result.metadata?.quotaFallback,
-    piggybackSkipped: result.metadata?.piggybackSkipped,
-    piggybackModel: result.metadata?.piggybackModel,
-    isGuestMode: result.metadata?.isGuestMode,
-    freshModeEnabled: result.metadata?.freshModeEnabled,
-    incognitoModeActive: result.metadata?.incognitoModeActive,
-    incognitoKind: result.metadata?.incognitoKind,
-    footerStyle: result.metadata?.footerStyle,
-    ttsAudioKey: result.metadata?.ttsAudioKey,
-    ttsAudioContentType: result.metadata?.ttsAudioContentType,
-    ttsNotices: result.metadata?.ttsNotices,
-    presetNotices: result.metadata?.presetNotices,
-    presetNoticeIds: result.metadata?.presetNoticeIds,
+    modelUsed: metadata.modelUsed,
+    routedModel: metadata.routedModel,
+    providerUsed: metadata.providerUsed,
+    fallbackProviderAttempted: metadata.fallbackProviderAttempted,
+    fallbackFailureCategory: metadata.fallbackFailureCategory,
+    fallbackFromProvider: metadata.fallbackFromProvider,
+    fallthroughTriggered: metadata.fallthroughTriggered,
+    quotaFallback: metadata.quotaFallback,
+    piggybackSkipped: metadata.piggybackSkipped,
+    piggybackModel: metadata.piggybackModel,
+    isGuestMode: metadata.isGuestMode,
+    freshModeEnabled: metadata.freshModeEnabled,
+    incognitoModeActive: metadata.incognitoModeActive,
+    incognitoKind: metadata.incognitoKind,
+    footerStyle: metadata.footerStyle,
+    ttsAudioKey: metadata.ttsAudioKey,
+    ttsAudioContentType: metadata.ttsAudioContentType,
+    ttsNotices: metadata.ttsNotices,
+    presetNotices: metadata.presetNotices,
+    presetNoticeIds: metadata.presetNoticeIds,
   };
 }
 
