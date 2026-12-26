@@ -54,6 +54,9 @@ import {
   RetentionNotifyReportRequestSchema,
   RetentionNotifyReportResponseSchema,
   RetentionNoticeKindSchema,
+  PresetChangeNoticeAckRequestSchema,
+  PresetChangeNoticeAckResponseSchema,
+  PRESET_CHANGE_NOTICE_ACK_MAX_IDS,
 } from './internal.js';
 
 describe('DiscordSnowflakeSchema', () => {
@@ -2031,5 +2034,31 @@ describe('ReportDeletedMessagesRequestSchema / ReportDeletedMessagesResponseSche
         unmatched: [],
       }).success
     ).toBe(false);
+  });
+});
+
+describe('preset-change notice ack schemas', () => {
+  const id = '550e8400-e29b-41d4-a716-446655440000';
+  const parseIds = (count: number): boolean =>
+    PresetChangeNoticeAckRequestSchema.safeParse({ ids: Array<string>(count).fill(id) }).success;
+
+  it('accepts from one id up to the maximum', () => {
+    expect(PRESET_CHANGE_NOTICE_ACK_MAX_IDS).toBe(100);
+    expect(parseIds(1)).toBe(true);
+    expect(parseIds(PRESET_CHANGE_NOTICE_ACK_MAX_IDS)).toBe(true);
+  });
+
+  it('rejects an empty list, one over the maximum, and a non-uuid', () => {
+    expect(parseIds(0)).toBe(false);
+    expect(parseIds(PRESET_CHANGE_NOTICE_ACK_MAX_IDS + 1)).toBe(false);
+    expect(PresetChangeNoticeAckRequestSchema.safeParse({ ids: ['not-a-uuid'] }).success).toBe(
+      false
+    );
+  });
+
+  it('accepts a zero or positive deleted count and rejects a negative one', () => {
+    expect(PresetChangeNoticeAckResponseSchema.safeParse({ deleted: 0 }).success).toBe(true);
+    expect(PresetChangeNoticeAckResponseSchema.safeParse({ deleted: 3 }).success).toBe(true);
+    expect(PresetChangeNoticeAckResponseSchema.safeParse({ deleted: -1 }).success).toBe(false);
   });
 });

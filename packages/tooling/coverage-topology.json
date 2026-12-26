@@ -142,6 +142,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:ackPresetChangeNotices",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /preset-change-notices/ack",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:activateChannel",
       "kind": "http-route",
       "producer": "client",

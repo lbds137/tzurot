@@ -171,6 +171,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   routingContextCreate: '../internal/routingContextCreate.js',
   startExportSmoke: '../internal/exportSmoke.js',
   getExportSmokeStatus: '../internal/exportSmoke.js',
+  ackPresetChangeNotices: '../internal/presetChangeNoticeAck.js',
 
   // User LLM config
   createUserLlmConfig: USER_LLM_CONFIG,
