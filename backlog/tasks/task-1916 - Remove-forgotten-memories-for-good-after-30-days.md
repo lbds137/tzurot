@@ -34,7 +34,7 @@ Before the first prod run: count the rows it would delete (counts only), report 
 
 Before the switch goes on, in this order:
 1. Done 2026-12-23 (PR 3069): TASK-1931 is merged, so a rerun of an import cannot bring an erased memory back.
-2. The prod count is reported and the owner has said yes (above).
+2. Counted 2026-12-26 21:36 UTC with the owner's yes to the count: 862 forgotten memories are older than 30 days in prod (dev shows the same number). Still open: her yes to the erase itself.
 3. PRIVACY_POLICY.md says that forgotten memories are erased by a daily cleanup about 30 days later, in the retention table and in the Memory bullet, and that text is live. Until then the policy says the row is kept, which is what the code does with the switch off (PR 3067 review).
 
 Acceptance: a PGLite test where a memory hidden 31 days ago is gone, one hidden 29 days ago stays, and a visible old one stays; the screens and the policy say what happens.
