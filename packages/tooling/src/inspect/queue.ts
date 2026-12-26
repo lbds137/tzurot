@@ -27,7 +27,7 @@ interface QueueStats {
   completed: number;
   failed: number;
   delayed: number;
-  paused: number;
+  paused: boolean;
 }
 
 /**
@@ -60,9 +60,7 @@ function displayQueueStats(stats: QueueStats): void {
   console.log(
     `   Delayed:   ${stats.delayed > 0 ? chalk.yellow(stats.delayed) : chalk.dim(stats.delayed)}`
   );
-  console.log(
-    `   Paused:    ${stats.paused > 0 ? chalk.yellow(stats.paused) : chalk.dim(stats.paused)}`
-  );
+  console.log(`   Paused:    ${stats.paused ? chalk.yellow('yes') : chalk.dim('no')}`);
   console.log('');
 }
 
@@ -155,14 +153,14 @@ function displayQueueSummary(stats: QueueStats): void {
  * Fetch queue stats from BullMQ
  */
 async function fetchQueueStats(queue: Queue): Promise<QueueStats> {
-  const counts = await queue.getJobCounts();
+  const [counts, paused] = await Promise.all([queue.getJobCounts(), queue.isPaused()]);
   return {
     waiting: counts.waiting ?? 0,
     active: counts.active ?? 0,
     completed: counts.completed ?? 0,
     failed: counts.failed ?? 0,
     delayed: counts.delayed ?? 0,
-    paused: counts.paused ?? 0,
+    paused,
   };
 }
 

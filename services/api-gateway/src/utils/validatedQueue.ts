@@ -83,17 +83,18 @@ const SCHEMA_MAP: Record<JobType, ZodSchema> = {
  * ```
  */
 /**
- * BullMQ rejects custom jobIds containing ':' unless the id has EXACTLY two
- * of them (a legacy repeatable-job compat window it has announced removing).
- * An ISO-timestamp runId smuggles two colons of its own past that window, so
- * we ban the character outright at the choke point — every enqueue site uses
+ * BullMQ 6 still allows custom jobIds with EXACTLY two colons
+ * (`jobId.split(':').length === 3`, read in bullmq 6.9.2 `job.js`, kept for
+ * legacy repeatable-job compatibility) and rejects every other colon-bearing
+ * id. An ISO-timestamp runId smuggles two colons of its own past that check,
+ * so we ban ':' outright at the choke point — every enqueue site uses
  * dash-delimited ids.
  */
 export function assertJobIdShape(jobId: string | undefined): void {
   if (jobId?.includes(':') === true) {
     throw new Error(
-      `Custom jobId '${jobId}' contains ':' — BullMQ rejects most colon-bearing ids ` +
-        `and bans the character entirely in its next major. Use '-' as the delimiter.`
+      `Custom jobId '${jobId}' contains ':' — BullMQ rejects colon-bearing ids ` +
+        `unless they have exactly two colons, so we ban ':' outright. Use '-' as the delimiter.`
     );
   }
 }

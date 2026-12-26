@@ -86,6 +86,7 @@ export class ResultsListener {
       username: ioredisConfig.username,
       db: ioredisConfig.db,
       family: ioredisConfig.family,
+      protocol: ioredisConfig.protocol,
       connectTimeout: ioredisConfig.connectTimeout,
       commandTimeout: ioredisConfig.commandTimeout,
       keepAlive: ioredisConfig.keepAlive,
