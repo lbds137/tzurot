@@ -503,13 +503,11 @@ export function buildCacheView(
  * distinct framing rather than body text. Being a plain line rather than a
  * fence, it introduces no fence pairing of its own across chunk boundaries.
  *
- * No `canViewCharacter` gate, deliberately: `redactPayloadForNonOwner` in
- * `views.ts` redacts ONLY the system message's content, and both this view
- * and the Full JSON view now render from the same payload — already routed
- * through the viewer-masking seam at dispatch — so user/assistant messages
- * carry identical content on both surfaces. Excluding the system role here
- * means this view shows nothing the Full JSON view does not. The `_ctx`
- * parameter is kept for the uniform VIEW_BUILDERS signature.
+ * No `canViewCharacter` gate here, deliberately: the payload arrives already
+ * routed through `payloadForViewer`, which redacts owner-only sections from
+ * every message for a viewer who cannot see the card. The system message,
+ * which the JSON views redact or summarize, is excluded here altogether. The
+ * `_ctx` parameter is kept for the uniform VIEW_BUILDERS signature.
  */
 export function buildMessagesView(
   payload: DiagnosticPayload,

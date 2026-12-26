@@ -11,6 +11,7 @@ import {
   buildTokenBudgetView,
   buildVoiceAttributionView,
 } from './views.js';
+import { payloadForViewer } from './maskHeaderIdTags.js';
 import type { ViewContext } from './viewContext.js';
 
 /** Owner context — character internals are visible (existing test behavior) */
@@ -1035,5 +1036,67 @@ describe('non-owner redaction', () => {
       const tts = result.embeds![0].data.fields?.find(f => f.name === 'TTS provider');
       expect(tts?.value).toBe('mistral');
     });
+  });
+});
+
+describe('owner-only sections in the JSON views', () => {
+  const CARD_TEXT = 'CARD-SENTINEL-7c1e';
+  const NOTE_TEXT = 'NOTE-SENTINEL-4b9d';
+  const USER_TEXT = 'USER-OWN-TEXT hello there';
+  const FACT_TEXT = 'FACT-SENTINEL likes tea';
+  const DIGEST_TEXT = 'DIGEST-SENTINEL last few days';
+  const REFERENCE_TEXT = 'REFERENCE-SENTINEL quoted line';
+  const VISIBLE_TEXTS = [USER_TEXT, FACT_TEXT, DIGEST_TEXT, REFERENCE_TEXT];
+
+  function createSectionPayload(): DiagnosticPayload {
+    const content = [
+      '<context>\n<datetime>now</datetime>\n</context>',
+      `<facts usage="known_background_do_not_repeat">\n<fact>${FACT_TEXT}</fact>\n</facts>`,
+      `<recent_days usage="continuity_do_not_recite">\n${DIGEST_TEXT}\n</recent_days>`,
+      `<memory_archive usage="context_only_do_not_repeat">\n<historical_note>${NOTE_TEXT}</historical_note>\n</memory_archive>`,
+      `<contextual_references>\n${REFERENCE_TEXT}\n</contextual_references>`,
+      `<voice_anchor>\n<personality_tone>${CARD_TEXT}</personality_tone>\n</voice_anchor>`,
+      USER_TEXT,
+    ].join('\n\n');
+    return createMockPayload({
+      assembledPrompt: {
+        messages: [
+          { role: 'system', content: '<persona>You are helpful.</persona>' },
+          { role: 'user', content },
+        ],
+        totalTokenEstimate: 100,
+      },
+    });
+  }
+
+  const builders = [
+    ['Full JSON', buildFullJsonView],
+    ['Compact JSON', buildCompactJsonView],
+  ] as const;
+
+  function render(build: (typeof builders)[number][1], ctx: ViewContext): string {
+    const result = build(payloadForViewer(createSectionPayload(), ctx), 'req-123', ctx);
+    return (result.files![0].attachment as Buffer).toString();
+  }
+
+  it.each(builders)(
+    '%s hides owner-only sections from a viewer who cannot see the card',
+    (_, b) => {
+      const text = render(b, NON_OWNER_CTX);
+      expect(text).not.toContain(CARD_TEXT);
+      expect(text).not.toContain(NOTE_TEXT);
+      for (const visible of VISIBLE_TEXTS) {
+        expect(text).toContain(visible);
+      }
+    }
+  );
+
+  it.each(builders)('%s keeps every section for a character owner and the bot owner', (_, b) => {
+    for (const ctx of [{ canViewCharacter: true, isBotOwner: false }, OWNER_CTX]) {
+      const text = render(b, ctx);
+      for (const expected of [CARD_TEXT, NOTE_TEXT, ...VISIBLE_TEXTS]) {
+        expect(text).toContain(expected);
+      }
+    }
   });
 });
