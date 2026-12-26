@@ -28,7 +28,7 @@
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
     "@types/node": "^24.19.5",
-    "ioredis": "^5.11.1",
+    "ioredis": "^6.2.0",
     "pino": "^10.4.0"
   }
 }

@@ -338,8 +338,9 @@ export abstract class BaseCacheInvalidationService<TEvent extends BaseInvalidati
       // The disconnect can be the second one on this object, since a racing
       // unsubscribe() may already have closed it — the torn-down-while-
       // connecting path reaches this for real. External-system claim,
-      // probed against ioredis 5.11.1 (re-verify on a version bump): its
-      // disconnect() only sets flags and delegates, with the timeout clear
+      // read in ioredis 6.2.0 (`built/Redis.js` and `AbstractConnector.js`;
+      // re-verify on a version bump): its disconnect() only sets flags and
+      // delegates, with the reconnect-timeout clear and stream teardown both
       // guarded, so a repeat call is a no-op rather than a throw.
       if (connection !== undefined) {
         connection.disconnect();

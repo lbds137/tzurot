@@ -123,6 +123,8 @@ export async function setupTestEnvironment(): Promise<TestEnvironment> {
     password: url.password || undefined,
     username: url.username || undefined,
     db: redisDb,
+    // Keep test Redis on RESP2 (ioredis 6 defaults to RESP3) to match production clients.
+    protocol: 2,
     // Fail fast with a clear message instead of hanging when Redis is down.
     lazyConnect: true,
     maxRetriesPerRequest: 1,

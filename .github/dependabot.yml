@@ -60,19 +60,6 @@ updates:
       # remove this ignore. Tracked as TASK-258.
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
-      # BullMQ 6 is a breaking major: `repeat` is gone from JobsOptions (v6
-      # replaces repeatable jobs with the Job Schedulers API), and our
-      # lock/stall tuning was verified against 5.x internals — the upgrade is
-      # a deliberate migration, not a bump. Tracked as TASK-410; remove this
-      # ignore in the migration PR.
-      - dependency-name: 'bullmq'
-        update-types: ['version-update:semver-major']
-      # ioredis 6 rides the same migration: bullmq 5.x hard-pins ioredis 5.11.1
-      # (dual-install + type clashes at the shared-connection seam), while
-      # bullmq 6 takes ioredis as a peer (>=5). Upgrade both in TASK-410's PR;
-      # remove this ignore there too.
-      - dependency-name: 'ioredis'
-        update-types: ['version-update:semver-major']
       # @types/node tracks the Node runtime major pinned in .node-version
       # (Dockerfiles, CI and engines all follow it; node-version-pin.test.ts
       # in packages/tooling enforces the match). A types major ahead of the

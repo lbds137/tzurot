@@ -178,10 +178,10 @@ export async function closeQueue(): Promise<void> {
 // Health check
 export async function checkQueueHealth(): Promise<boolean> {
   try {
-    const client = await aiQueue.client;
-    // bullmq 5.77+ narrowed IRedisClient to drop `ping()`. The runtime
-    // value is still the underlying ioredis Redis instance, which does
-    // implement ping — cast to the structural shape we actually need.
+    const client = await aiQueue.getBackend().client;
+    // BullMQ 6 exposes the underlying ioredis client on RedisQueueBackend as
+    // IRedisClient, whose type omits `ping()`; narrow to the structural shape
+    // we need.
     await (client as unknown as { ping(): Promise<string> }).ping();
     return true;
   } catch (error) {

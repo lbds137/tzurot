@@ -64,12 +64,12 @@ const PENDING_STAMP_BATCH_SIZE = 200;
 
 /** BullMQ runs unprioritized (live) jobs before any prioritized job, so a
  *  sweep-priority job never starves a live archive-summary write.
- *  Verified against bullmq 5.81.3: `moveToActive-11.lua` pops the plain wait
+ *  Verified against bullmq 6.9.2: `moveToActive-11.lua` pops the plain wait
  *  list (`RPOPLPUSH wait → active`) before it falls back to
- *  `moveJobFromPrioritizedToActive`, and `scripts.js` routes any truthy
- *  `priority` to the prioritized set — so a job added without a priority is
- *  always dequeued ahead of a priority-10 job. Re-probe on a BullMQ major
- *  bump. */
+ *  `moveJobFromPrioritizedToActive`, and `redis-queue-backend.js` routes any
+ *  truthy `priority` to the prioritized set — so a job added without a
+ *  priority is always dequeued ahead of a priority-10 job. Re-probe on a
+ *  BullMQ major bump. */
 const SWEEP_JOB_PRIORITY = 10;
 
 /** Mirrors the live queue's `defaultJobOptions` in

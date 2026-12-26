@@ -185,7 +185,7 @@ describe('createBullMQRedisConfig', () => {
     expect(config.maxRetriesPerRequest).toBeNull();
   });
 
-  it('should use REDIS_CONNECTION constants for timeouts', () => {
+  it('should use REDIS_CONNECTION constants for timeouts and RESP2 protocol', () => {
     const config = createBullMQRedisConfig({
       host: 'localhost',
       port: 6379,
@@ -194,6 +194,8 @@ describe('createBullMQRedisConfig', () => {
     expect(config.connectTimeout).toBe(REDIS_CONNECTION.CONNECT_TIMEOUT);
     expect(config.commandTimeout).toBe(REDIS_CONNECTION.COMMAND_TIMEOUT);
     expect(config.keepAlive).toBe(REDIS_CONNECTION.KEEPALIVE);
+    expect(config.protocol).toBe(REDIS_CONNECTION.PROTOCOL);
+    expect(config.protocol).toBe(2);
   });
 
   it('should default to IPv6 (family 6) for Railway', () => {
@@ -374,6 +376,17 @@ describe('createIORedisClient', () => {
     );
     const opts = (client as unknown as { opts: Record<string, unknown> }).opts;
     expect(opts).toEqual(expect.objectContaining({ family: 4 }));
+  });
+
+  it('should pass protocol 2 (RESP2) to the client options', () => {
+    const client = createIORedisClient(
+      'redis://localhost:6379',
+      'TestService',
+      mockLogger as never
+    );
+
+    const opts = (client as unknown as { opts: Record<string, unknown> }).opts;
+    expect(opts.protocol).toBe(2);
   });
 
   it('should not pass maxRetriesPerRequest (use default)', () => {

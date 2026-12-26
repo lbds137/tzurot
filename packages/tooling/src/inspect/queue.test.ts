@@ -8,32 +8,41 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
  * is verified through manual testing against actual Redis.
  */
 
+const { mockGetJobCounts, mockIsPaused, mockYellow, mockDim } = vi.hoisted(() => ({
+  mockGetJobCounts: vi.fn().mockResolvedValue({
+    waiting: 0,
+    active: 0,
+    completed: 0,
+    failed: 0,
+    delayed: 0,
+  }),
+  mockIsPaused: vi.fn().mockResolvedValue(false),
+  mockYellow: vi.fn((s: string) => s),
+  mockDim: vi.fn((s: string) => s),
+}));
+
 // Mock chalk
 vi.mock('chalk', () => ({
   default: {
     cyan: Object.assign((s: string) => s, { bold: (s: string) => s }),
     green: (s: string) => s,
-    yellow: (s: string) => s,
+    yellow: mockYellow,
     red: (s: string) => s,
-    dim: (s: string) => s,
+    dim: mockDim,
   },
 }));
 
-// Simple queue mock - returns empty stats
+// Simple queue mock - constructible so `new Queue(...)` succeeds and stats display runs
 vi.mock('bullmq', () => ({
-  Queue: vi.fn().mockImplementation(() => ({
-    getJobCounts: vi.fn().mockResolvedValue({
-      waiting: 0,
-      active: 0,
-      completed: 0,
-      failed: 0,
-      delayed: 0,
-      paused: 0,
-    }),
-    getFailed: vi.fn().mockResolvedValue([]),
-    getActive: vi.fn().mockResolvedValue([]),
-    close: vi.fn().mockResolvedValue(undefined),
-  })),
+  Queue: vi.fn(function MockQueue() {
+    return {
+      getJobCounts: mockGetJobCounts,
+      isPaused: mockIsPaused,
+      getFailed: vi.fn().mockResolvedValue([]),
+      getActive: vi.fn().mockResolvedValue([]),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+  }),
 }));
 vi.mock('@tzurot/common-types/utils/redis', () => ({
   parseRedisUrl: vi.fn(() => ({ host: 'localhost', port: 6379 })),
@@ -58,6 +67,11 @@ describe('inspectQueue', () => {
     process.exitCode = undefined;
     originalEnv = { ...process.env };
     process.env.REDIS_URL = 'redis://localhost:6379';
+    mockGetJobCounts.mockClear();
+    mockIsPaused.mockReset();
+    mockIsPaused.mockResolvedValue(false);
+    mockYellow.mockClear();
+    mockDim.mockClear();
   });
 
   afterEach(() => {
@@ -93,8 +107,29 @@ describe('inspectQueue', () => {
       expect(output).toContain('my-custom-queue');
     });
 
-    // Note: Queue stats display depends on BullMQ mock chain which is
-    // difficult to test reliably. Full behavior verified manually.
+    it('should display Paused: no (dimmed) when the queue is not paused', async () => {
+      mockIsPaused.mockResolvedValueOnce(false);
+
+      await inspectQueue({ env: 'local' });
+
+      const output = consoleLogSpy.mock.calls.flat().join('\n');
+      expect(output).toContain('Paused:    no');
+      expect(mockDim).toHaveBeenCalledWith('no');
+      expect(mockYellow).not.toHaveBeenCalledWith('yes');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should display Paused: yes (yellow) when the queue is paused', async () => {
+      mockIsPaused.mockResolvedValueOnce(true);
+
+      await inspectQueue({ env: 'local' });
+
+      const output = consoleLogSpy.mock.calls.flat().join('\n');
+      expect(output).toContain('Paused:    yes');
+      expect(mockYellow).toHaveBeenCalledWith('yes');
+      expect(mockDim).not.toHaveBeenCalledWith('no');
+      expect(process.exitCode).toBeUndefined();
+    });
   });
 
   describe('Railway environment', () => {
