@@ -45,6 +45,9 @@ async function pruneStaleJobSchedulers(scheduledQueue: Queue): Promise<void> {
       continue;
     }
     await scheduledQueue.removeJobScheduler(entry.key);
-    logger.info({ name: entry.name, pattern: entry.pattern }, 'Removed stale repeatable job');
+    logger.info(
+      { key: entry.key, name: entry.name, pattern: entry.pattern },
+      'Removed stale job scheduler'
+    );
   }
 }
