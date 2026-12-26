@@ -22,7 +22,7 @@
 # and passes --class from the launch prompt's `Launch class:` line.
 # VENDORED: the body below the header matches deck-platform's bin/cloud-gate; change it there first.
 # Task ids in the body are deck-platform's, not this repo's.
-# body-sha256: 13025869eac367f5 (first 16 hex of sha256 over every line after this one; deck-platform's tests/usage-meter.probe.sh and this repo's cloud-gate.probe.sh check it)
+# body-sha256: 11841805391ef023 (first 16 hex of sha256 over every line after this one; deck-platform's tests/usage-meter.probe.sh and this repo's cloud-gate.probe.sh check it)
 set -u
 
 usage() {
@@ -40,9 +40,12 @@ usage: cloud-gate [--file PATH] [--class implementation|test-only] [--quiet] [--
                checks still apply to both.
   --quiet      no stdout on pass.
   --session-start  the repo SessionStart hook: does nothing unless CLAUDE_CODE_REMOTE=true, or when the hook input
-               on stdin names a continuing session (source compact or resume); otherwise it runs the gate and
-               prints its line, plus on stop an instruction to start no work; always exits 0. /clear starts a
-               new unit and is judged.
+               on stdin names a continuing session (source compact or resume); otherwise it resolves the class
+               when none was passed (--class wins): a cloud-test/* branch, or a HEAD sha with a
+               refs/heads/cloud-test/base-<sha10> ref on origin, judges test-only; anything else, including a
+               failed or timed-out lookup, judges implementation. Then it runs the gate and prints its line,
+               plus on stop an instruction to start no work; always exits 0. /clear starts a new unit and is
+               judged.
   CLOUD_GATE_WARN_S (default 1800) and CLOUD_GATE_MAX_S (default 7200) move the two age tiers; WARN may not
   exceed MAX. CLOUD_GATE_FETCH_S (default 20, 1 to 40) bounds the git fetch: after a time-out the last reading
   fetched is judged by its own age, and with none the gate stops.
@@ -56,6 +59,7 @@ file=
 quiet=0
 hook=0
 class=implementation
+class_set=0
 while [ $# -gt 0 ]; do
 	case $1 in
 	-h | --help) usage; exit 0 ;;
@@ -63,7 +67,7 @@ while [ $# -gt 0 ]; do
 	--class)
 		[ $# -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
 		case $2 in
-		implementation | test-only) class=$2 ;;
+		implementation | test-only) class=$2; class_set=1 ;;
 		*) echo "cloud-gate: --class must be implementation or test-only, got '$2'" >&2; exit 2 ;;
 		esac
 		shift ;;
@@ -92,6 +96,29 @@ except Exception:
 print(s if isinstance(s, str) else "")' "$input" 2>/dev/null)
 	fi
 	case $src in compact | resume) exit 0 ;; esac
+	# A launched test run's VM session is detached at the launcher's ref (bin/cloud-launch seeds
+	# `claude --ref SHA`), so the branch it was launched from is not visible. When the caller gave no
+	# --class, resolve it: first a cloud-test/* branch name, then the base ref bin/cloud-test pushes for
+	# the HEAD sha (a detached head has none of its own). Anything else — an empty sha, a failed or
+	# timed-out lookup — stays implementation, judged as before. The note prints whether the gate then
+	# passes or stops; the hook still exits 0 either way.
+	if [ $class_set -eq 0 ]; then
+		br=$(git branch --show-current 2>/dev/null)
+		case $br in
+		cloud-test/*)
+			class=test-only
+			printf 'cloud-gate: session-start: cloud-test/* branch %s: judged --class test-only\n' "$br" ;;
+		*)
+			sha10=$(git rev-parse --short=10 HEAD 2>/dev/null)
+			if [ -n "$sha10" ]; then
+				hit=$(GIT_TERMINAL_PROMPT=0 timeout 5 git ls-remote -q origin "refs/heads/cloud-test/base-$sha10" 2>/dev/null)
+				if [ -n "$hit" ]; then
+					class=test-only
+					printf 'cloud-gate: session-start: cloud-test run (refs/heads/cloud-test/base-%s on origin): judged --class test-only\n' "$sha10"
+				fi
+			fi ;;
+		esac
+	fi
 	args=(--class "$class")
 	[ -n "$file" ] && args+=(--file "$file")
 	line=$(bash "$0" ${args[@]+"${args[@]}"} 2>&1 </dev/null)

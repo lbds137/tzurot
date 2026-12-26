@@ -155,10 +155,12 @@ code_in_header=$(sed -n '1,/^# body-sha256:/p' "$GATE" | grep -cv '^#')
   || bad "body checksum (header '$want', body '$got', non-comment header lines $code_in_header)"
 
 # --session-start: silent off the VM, an instruction on stop on the VM, exit 0 either way.
+# Rows run from the repo checkout pass --class implementation explicitly: on a cloud VM the checkout is
+# the cloud-test/* run branch, so --session-start would resolve test-only (deck-platform TASK-1157).
 reading stop 60 >"$j"
 out=$(env -u CLAUDE_CODE_REMOTE "$GATE" --session-start --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && [ -z "$out" ] && ok "--session-start is silent without CLAUDE_CODE_REMOTE" || bad "session-start local (rc $rc: $out)"
-out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class implementation --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start on the VM tells a stopped session not to start" || bad "session-start remote stop (rc $rc: $out)"
 # The hook input's source: a continuing session (compact, resume) is not judged; a startup, a clear (a
 # clear starts a new unit), an unknown source or unreadable input is (fail closed).
@@ -167,20 +169,20 @@ for src in compact resume; do
   [ $rc = 0 ] && [ -z "$out" ] && ok "--session-start skips a '$src' session" || bad "session-start source $src (rc $rc: $out)"
 done
 for src in clear; do
-  out=$(printf '{"hook_event_name":"SessionStart","source":"%s"}' "$src" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+  out=$(printf '{"hook_event_name":"SessionStart","source":"%s"}' "$src" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class implementation --file "$j" 2>&1); rc=$?
   [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start judges a '$src' session (a clear starts a new unit)" || bad "session-start source $src (rc $rc: $out)"
 done
 for in_ in '{"source":"startup"}' '{"source":"something-new"}' '{"source":7}' 'not json' ''; do
-  out=$(printf '%s' "$in_" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+  out=$(printf '%s' "$in_" | CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class implementation --file "$j" 2>&1); rc=$?
   [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start judges hook input '$in_'" || bad "session-start input '$in_' (rc $rc: $out)"
 done
 reading go 60 >"$j"
-out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class implementation --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "cloud-gate: go" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start on the VM passes a go quietly" || bad "session-start remote go (rc $rc: $out)"
-out=$(CLAUDE_CODE_REMOTE=true CLOUD_GATE_WARN_S=x "$GATE" --session-start --file "$j" 2>&1); rc=$?
+out=$(CLAUDE_CODE_REMOTE=true CLOUD_GATE_WARN_S=x "$GATE" --session-start --class implementation --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start exits 0 and stops the session on a bad setting" || bad "session-start bad env (rc $rc: $out)"
 cp "$GATE" "$t/cg-noexec" && chmod 644 "$t/cg-noexec"
-out=$(CLAUDE_CODE_REMOTE=true bash "$t/cg-noexec" --session-start --file "$j" 2>&1); rc=$?
+out=$(CLAUDE_CODE_REMOTE=true bash "$t/cg-noexec" --session-start --class implementation --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "cloud-gate: go" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" \
   && ok "--session-start works from a copy without the exec bit (the hook runs bash FILE)" || bad "session-start noexec (rc $rc: $out)"
 
@@ -265,8 +267,56 @@ reading stop 60 90 >"$j"
 out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class test-only --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "cloud-gate: go week=90% stop 98%, test-only" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" \
   && ok "--session-start --class test-only passes week 90 on a stop verdict, no STOP" || bad "session-start test-only (rc $rc: $out)"
-out=$(CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+out=$(cd "$t/vm" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ok "--session-start on the default class still stops week 90 on a stop verdict" || bad "session-start default (rc $rc: $out)"
+
+# --session-start launch-class resolution when --class is omitted (deck-platform TASK-1157):
+# a cloud-test/* branch or a refs/heads/cloud-test/base-<sha10> ref on origin resolves test-only;
+# ordinary branches, plain detached heads, failed lookups and explicit --class implementation stay implementation.
+res_orig=$t/res-origin.git
+git init -q --bare "$res_orig"
+git init -q "$t/res-clone" && git -C "$t/res-clone" remote add origin "$res_orig"
+(cd "$t/res-clone" && echo x >pad.txt && git add pad.txt && git commit -qm pad)
+res_sha10=$(git -C "$t/res-clone" rev-parse --short=10 HEAD)
+reading stop 60 80 >"$j"
+# Plain branch, no base ref -> implementation stop.
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ! grep -q "session-start:" <<<"$out" \
+  && ok "--session-start on ordinary branch without base ref judges implementation" || bad "res plain branch (rc $rc: $out)"
+# cloud-test/* branch -> resolves test-only and passes week 80.
+git -C "$t/res-clone" checkout -q -b cloud-test/probe-run
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "cloud-gate: session-start: cloud-test/\* branch cloud-test/probe-run: judged --class test-only" <<<"$out" \
+  && grep -q "cloud-gate: go week=80% stop 98%, test-only" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" \
+  && ok "--session-start on cloud-test/* branch resolves test-only" || bad "res cloud-test branch (rc $rc: $out)"
+# Detached HEAD with no base ref -> implementation stop.
+git -C "$t/res-clone" checkout -q --detach HEAD
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ! grep -q "session-start:" <<<"$out" \
+  && ok "--session-start on detached HEAD without base ref judges implementation" || bad "res detached no-ref (rc $rc: $out)"
+# Detached HEAD with refs/heads/cloud-test/base-<sha10> on origin -> resolves test-only and passes week 80.
+git -C "$t/res-clone" push -q origin "HEAD:refs/heads/cloud-test/base-$res_sha10"
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "cloud-gate: session-start: cloud-test run (refs/heads/cloud-test/base-$res_sha10 on origin): judged --class test-only" <<<"$out" \
+  && grep -q "cloud-gate: go week=80% stop 98%, test-only" <<<"$out" && ! grep -q "USAGE GATE STOP" <<<"$out" \
+  && ok "--session-start on detached HEAD with base ref resolves test-only" || bad "res detached base-ref (rc $rc: $out)"
+# Resolved test-only still stops at the week hard stop (98).
+reading stop 60 98 >"$j"
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "cloud-gate: session-start: cloud-test run (refs/heads/cloud-test/base-$res_sha10 on origin): judged --class test-only" <<<"$out" \
+  && grep -q "cloud-gate: stop: week=98% stop 98%, test-only" <<<"$out" && grep -q "USAGE GATE STOP" <<<"$out" \
+  && ok "--session-start resolved test-only still stops at week 98" || bad "res detached stop 98 (rc $rc: $out)"
+# Explicit --class implementation wins over base ref.
+reading stop 60 80 >"$j"
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --class implementation --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ! grep -q "session-start:" <<<"$out" && ! grep -q "test-only" <<<"$out" \
+  && ok "--session-start explicit --class implementation wins over base ref" || bad "res explicit impl (rc $rc: $out)"
+# Failed ls-remote lookup (missing origin) fails closed to implementation.
+git -C "$t/res-clone" remote set-url origin "$t/gone.git"
+out=$(cd "$t/res-clone" && CLAUDE_CODE_REMOTE=true "$GATE" --session-start --file "$j" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "USAGE GATE STOP" <<<"$out" && ! grep -q "session-start:" <<<"$out" && ! grep -q "test-only" <<<"$out" \
+  && ok "--session-start failed lookup fails closed to implementation" || bad "res failed lookup (rc $rc: $out)"
+
 # The week-stop seam is validated before the class branch: empty exits 2 under test-only, and a bad value
 # exits 2 under the default class too.
 out=$(CLOUD_GATE_WEEK_STOP= "$GATE" --file "$j" --class test-only 2>&1); rc=$?
