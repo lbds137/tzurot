@@ -1,11 +1,10 @@
 ---
 id: TASK-1922
 title: Tell people when a shared preset they use changes
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T01:29:50Z'
-updated_date: '2026-12-25T12:58:50Z'
+updated_date: '2026-12-26T19:37:11Z'
 labels:
   - area:api-gateway
   - size:L
