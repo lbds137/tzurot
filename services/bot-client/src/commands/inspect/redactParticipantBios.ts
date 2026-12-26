@@ -10,6 +10,9 @@
  * Uses deterministic linear string scanning over an ASCII-folded shadow copy
  * (preserving 1:1 UTF-16 code unit indices into the original string) rather
  * than tag-stripping regexes.
+ *
+ * Only `assembledPrompt.messages` is scanned; the model output fields
+ * (`thinkingContent`, `rawContent`, `finalContent`) are not.
  */
 
 import type { DiagnosticPayload } from '@tzurot/common-types/types/diagnostic';
@@ -29,7 +32,7 @@ function isTagWhitespace(ch: string): boolean {
  * index alignment with `text` (unlike `String.prototype.toLowerCase`, which
  * expands characters such as U+0130 into two code units).
  */
-function asciiLower(text: string): string {
+export function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, ch => ch.toLowerCase());
 }
 
@@ -37,7 +40,7 @@ function asciiLower(text: string): string {
  * Locate the next `<${tagName}` opening tag whose name ends at whitespace or
  * `>`, starting at `fromIndex`. Returns the index of `<`, or -1 if none.
  */
-function findOpeningTag(lower: string, tagName: string, fromIndex: number): number {
+export function findOpeningTag(lower: string, tagName: string, fromIndex: number): number {
   const prefix = `<${tagName}`;
   let searchFrom = fromIndex;
   while (searchFrom < lower.length) {
@@ -66,7 +69,7 @@ interface TagSpan {
  * Locate the next `</${tagName}>` closing tag (allowing optional whitespace
  * before `>`), starting at `fromIndex`.
  */
-function findClosingTag(lower: string, tagName: string, fromIndex: number): TagSpan | null {
+export function findClosingTag(lower: string, tagName: string, fromIndex: number): TagSpan | null {
   const prefix = `</${tagName}`;
   let searchFrom = fromIndex;
   while (searchFrom < lower.length) {
