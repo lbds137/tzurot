@@ -8,6 +8,25 @@ import {
   payloadForUser,
 } from './maskHeaderIdTags.js';
 import { REDACTED_PARTICIPANT_BIO } from './redactParticipantBios.js';
+import {
+  buildFullJsonView,
+  buildCompactJsonView,
+  buildSystemPromptView,
+  buildReasoningView,
+  buildMemoryInspectorView,
+  buildTokenBudgetView,
+  buildVoiceAttributionView,
+  type DebugViewResult,
+} from './views.js';
+import {
+  buildPipelineHealthView,
+  buildInputView,
+  buildMessagesView,
+  buildGenerationParamsView,
+  buildPostProcessingView,
+  buildCacheView,
+} from './extendedViews.js';
+import { DebugViewType } from './types.js';
 import type { ViewContext } from './viewContext.js';
 
 vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
@@ -320,4 +339,60 @@ describe('payloadForUser', () => {
     const payload = createTaggedPayload();
     expect(payloadForUser(payload, 'owner-123')).toBe(payload);
   });
+});
+
+describe('owner-only sections across every view', () => {
+  const CARD_TEXT = 'CARD-SENTINEL-7c1e';
+  const NOTE_TEXT = 'NOTE-SENTINEL-4b9d';
+
+  // Typed as a full Record so a new view type fails typecheck until listed.
+  const builders: Record<
+    DebugViewType,
+    (payload: DiagnosticPayload, requestId: string, ctx: ViewContext) => DebugViewResult
+  > = {
+    [DebugViewType.FullJson]: buildFullJsonView,
+    [DebugViewType.CompactJson]: buildCompactJsonView,
+    [DebugViewType.SystemPrompt]: buildSystemPromptView,
+    [DebugViewType.Reasoning]: buildReasoningView,
+    [DebugViewType.Input]: buildInputView,
+    [DebugViewType.Messages]: buildMessagesView,
+    [DebugViewType.GenerationParams]: buildGenerationParamsView,
+    [DebugViewType.PostProcessing]: buildPostProcessingView,
+    [DebugViewType.MemoryInspector]: buildMemoryInspectorView,
+    [DebugViewType.TokenBudget]: buildTokenBudgetView,
+    [DebugViewType.VoiceAttribution]: buildVoiceAttributionView,
+    [DebugViewType.PipelineHealth]: buildPipelineHealthView,
+    [DebugViewType.Cache]: buildCacheView,
+  };
+
+  function printed(result: DebugViewResult): string {
+    return [
+      result.content ?? '',
+      result.chunkedText?.text ?? '',
+      JSON.stringify(result.embeds?.map(e => e.toJSON()) ?? []),
+      ...(result.files ?? []).map(f => (f.attachment as Buffer).toString()),
+    ].join('\n');
+  }
+
+  it.each(Object.values(DebugViewType))(
+    '%s prints no owner-only section for a viewer who cannot see the card',
+    viewType => {
+      const ctx: ViewContext = { canViewCharacter: false, isBotOwner: false };
+      const payload = createMockPayload({
+        assembledPrompt: {
+          messages: [
+            { role: 'system', content: 'system card' },
+            {
+              role: 'user',
+              content: `<memory_archive>\n${NOTE_TEXT}\n</memory_archive>\n\n<voice_anchor>\n${CARD_TEXT}\n</voice_anchor>\n\nhello`,
+            },
+          ],
+          totalTokenEstimate: 100,
+        },
+      });
+      const result = builders[viewType](payloadForViewer(payload, ctx), 'req-123', ctx);
+      expect(printed(result)).not.toContain(CARD_TEXT);
+      expect(printed(result)).not.toContain(NOTE_TEXT);
+    }
+  );
 });
