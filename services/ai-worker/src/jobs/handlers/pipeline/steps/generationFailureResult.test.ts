@@ -91,8 +91,9 @@ describe('composeGenerationFailureResult', () => {
     expect(result.result?.personalityErrorMessage).toBe('persona-configured error line');
     expect(result.result?.metadata?.providerUsed).toBe('zai-coding');
     expect(result.result?.metadata?.modelUsed).toBe('glm-4.7');
-    // No fallback attempt → the footer chain field stays absent.
+    // No fallback attempt → the footer fallback fields stay absent.
     expect(result.result?.metadata?.fallbackProviderAttempted).toBeUndefined();
+    expect(result.result?.metadata?.fallbackFailureCategory).toBeUndefined();
   });
 
   it('forwards the piggyback pair into the failure metadata', () => {
@@ -147,6 +148,7 @@ describe('composeGenerationFailureResult', () => {
     (error as unknown as Record<PropertyKey, unknown>)[FALLBACK_FAILURE_INFO] = {
       summary: 'OpenRouter 402 credit check',
       provider: 'openrouter',
+      category: ApiErrorCategory.CREDIT_EXHAUSTION,
     };
     const options = buildOptions(error);
 
@@ -160,9 +162,12 @@ describe('composeGenerationFailureResult', () => {
     expect(result.result?.errorInfo?.technicalMessage).toContain(
       'fallback via OpenRouter also failed'
     );
-    // Footer seam: both routes named so the chain can render.
+    // Footer seam: both routes and fallback category named so the footer can render.
     expect(result.result?.metadata?.providerUsed).toBe('zai-coding');
     expect(result.result?.metadata?.fallbackProviderAttempted).toBe('openrouter');
+    expect(result.result?.metadata?.fallbackFailureCategory).toBe(
+      ApiErrorCategory.CREDIT_EXHAUSTION
+    );
 
     // The diagnostic rawError mirrors the log context, which is built from the
     // PRISTINE classification — the fallback summary is folded into the

@@ -20,6 +20,7 @@ import type { GenerationContext } from '../types.js';
 import {
   composeFallbackAwareErrorMessage,
   getAttemptedFallbackProvider,
+  getFallbackFailureCategory,
   withFallbackFailure,
 } from './autoPromotionFallback.js';
 import { storeDiagnosticLog } from './diagnosticStorage.js';
@@ -142,9 +143,10 @@ export function composeGenerationFailureResult(
         processingTimeMs,
         modelUsed: effectivePersonality.model ?? undefined,
         providerUsed: provider,
-        // The failed fallback attempt (if any) rides along so the error
-        // footer renders the full route chain, not just the primary.
+        // The failed fallback attempt (if any) rides along so the error footer
+        // can name each route's own reason (or both models on the same route).
         fallbackProviderAttempted: getAttemptedFallbackProvider(error),
+        fallbackFailureCategory: getFallbackFailureCategory(error),
         // A proactive retarget has already cleared this flag in AuthStep, and a failed reactive
         // retarget is not carried, so the footer here still names the route that fell through.
         fallthroughTriggered: context.auth?.fallthroughTriggered,

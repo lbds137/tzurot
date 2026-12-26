@@ -367,6 +367,7 @@ export class LLMGenerationHandler {
           providerUsed: context.auth?.provider,
           configSource: context.config?.configSource,
           isGuestMode: context.auth?.isGuestMode ?? false,
+          footerStyle: context.configOverrides?.footerStyle,
         },
       };
     }

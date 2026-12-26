@@ -162,7 +162,7 @@ describe('buildFooterLines — design matrix', () => {
     ).toEqual([HAIKU, 'Failed: out of credit · ref a1b2c3']);
   });
 
-  it('row 11: both routes failed', () => {
+  it('row 11: both routes failed (missing fallback category falls back to both routes)', () => {
     const lines = visible({
       modelUsed: 'glm-5.2',
       providerUsed: AIProvider.ZaiCoding,
@@ -171,6 +171,123 @@ describe('buildFooterLines — design matrix', () => {
     });
     expect(lines[1]).toBe('Failed: provider error, both routes · ref a1b2c3');
     expect(lines[1]).toHaveLength(48);
+  });
+
+  describe('Failed line multi-attempt wording table', () => {
+    it('two different routes with different reason phrases names each route and its own reason', () => {
+      const lines = visible({
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: ApiErrorCategory.CREDIT_EXHAUSTION,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId: 'a1b2c3' },
+      });
+      expect(lines[1]).toBe('Failed: z.ai rate limited, OpenRouter out of credit · ref a1b2c3');
+    });
+
+    it('two different routes with the same category collapses into one phrase on both routes', () => {
+      const lines = visible({
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: ApiErrorCategory.RATE_LIMIT,
+        failure: { category: ApiErrorCategory.RATE_LIMIT },
+      });
+      expect(lines[1]).toBe('Failed: rate limited on z.ai and OpenRouter');
+    });
+
+    it('two different routes with DIFFERENT categories that share a rendered phrase uses "on ... and ..."', () => {
+      // server_error and routing_exhausted both render 'provider error'.
+      const providerErrorLines = visible({
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: ApiErrorCategory.ROUTING_EXHAUSTED,
+        failure: { category: ApiErrorCategory.SERVER_ERROR, referenceId: 'r1' },
+      });
+      expect(providerErrorLines[1]).toBe('Failed: provider error on z.ai and OpenRouter · ref r1');
+
+      // authentication and key_invalid both render 'key rejected'.
+      const keyRejectedLines = visible({
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: 'key_invalid',
+        failure: { category: ApiErrorCategory.AUTHENTICATION },
+      });
+      expect(keyRejectedLines[1]).toBe('Failed: key rejected on z.ai and OpenRouter');
+    });
+
+    it('same known route twice (two models) renders ", both models" with the first reason and needs no category', () => {
+      const withoutCategory = visible({
+        modelUsed: HAIKU,
+        providerUsed: AIProvider.OpenRouter,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId: 'r2' },
+      });
+      expect(withoutCategory[1]).toBe('Failed: rate limited, both models · ref r2');
+
+      // Even when a differing fallback category is present, same-route stays ", both models".
+      const withDifferentCategory = visible({
+        modelUsed: HAIKU,
+        providerUsed: AIProvider.OpenRouter,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: ApiErrorCategory.CREDIT_EXHAUSTION,
+        failure: { category: ApiErrorCategory.RATE_LIMIT },
+      });
+      expect(withDifferentCategory[1]).toBe('Failed: rate limited, both models');
+    });
+
+    it('missing or unknown route falls back to ", both routes" even when fallback category is set or equal', () => {
+      expect(
+        visible({
+          modelUsed: HAIKU,
+          fallbackProviderAttempted: AIProvider.OpenRouter,
+          fallbackFailureCategory: ApiErrorCategory.CREDIT_EXHAUSTION,
+          failure: { category: ApiErrorCategory.RATE_LIMIT },
+        })[1]
+      ).toBe('Failed: rate limited, both routes');
+
+      expect(
+        visible({
+          modelUsed: HAIKU,
+          providerUsed: 'unknown-provider',
+          fallbackProviderAttempted: 'unknown-provider',
+          fallbackFailureCategory: ApiErrorCategory.CREDIT_EXHAUSTION,
+          failure: { category: ApiErrorCategory.RATE_LIMIT },
+        })[1]
+      ).toBe('Failed: rate limited, both routes');
+
+      expect(
+        visible({
+          modelUsed: HAIKU,
+          providerUsed: AIProvider.ZaiCoding,
+          fallbackProviderAttempted: 'unknown-provider',
+          fallbackFailureCategory: ApiErrorCategory.CREDIT_EXHAUSTION,
+          failure: { category: ApiErrorCategory.RATE_LIMIT },
+        })[1]
+      ).toBe('Failed: rate limited, both routes');
+    });
+
+    it('an unrecognised fallbackFailureCategory renders as "unknown error" through footerFailureReason', () => {
+      const lines = visible({
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: 'unrecognised_future_category',
+        failure: { category: ApiErrorCategory.RATE_LIMIT },
+      });
+      expect(lines[1]).toBe('Failed: z.ai rate limited, OpenRouter unknown error');
+    });
+
+    it('no second attempt recorded renders the plain single-route failure line', () => {
+      const lines = visible({
+        modelUsed: HAIKU,
+        providerUsed: AIProvider.OpenRouter,
+        failure: { category: ApiErrorCategory.RATE_LIMIT },
+      });
+      expect(lines[1]).toBe('Failed: rate limited');
+    });
   });
 
   it('a failure hides the same turn’s swap notice — Failed wins the one notice slot', () => {
@@ -474,6 +591,47 @@ describe('round trip: stripBotFooters(content + footer) === content', () => {
       failure: { category, referenceId: 'm5abc123' },
       freshModeEnabled: true,
     })),
+    // Every Failed line shape from the wording table, with and without a ref.
+    ...(['m5abc123', undefined] as const).flatMap((referenceId): FooterInput[] => [
+      {
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: ApiErrorCategory.CREDIT_EXHAUSTION,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId },
+      },
+      {
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.OpenRouter,
+        fallbackProviderAttempted: AIProvider.ZaiCoding,
+        fallbackFailureCategory: ApiErrorCategory.RATE_LIMIT,
+        failure: { category: ApiErrorCategory.CREDIT_EXHAUSTION, referenceId },
+      },
+      {
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        fallbackFailureCategory: ApiErrorCategory.RATE_LIMIT,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId },
+      },
+      {
+        modelUsed: HAIKU,
+        providerUsed: AIProvider.OpenRouter,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId },
+      },
+      {
+        modelUsed: 'glm-5.2',
+        providerUsed: AIProvider.ZaiCoding,
+        fallbackProviderAttempted: AIProvider.OpenRouter,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId },
+      },
+      {
+        modelUsed: HAIKU,
+        providerUsed: AIProvider.OpenRouter,
+        failure: { category: ApiErrorCategory.RATE_LIMIT, referenceId },
+      },
+    ]),
   ];
 
   const CASES = FOOTER_STYLES.flatMap((style: FooterStyle) =>
@@ -488,7 +646,8 @@ describe('round trip: stripBotFooters(content + footer) === content', () => {
   });
 
   it('a user line borrowing a footer label but not its vocabulary survives', () => {
-    const userText = 'Notes\n-# Mode: chaotic\n-# Fallback: plan B\n-# Failed: my exam';
+    const userText =
+      'Notes\n-# Mode: chaotic\n-# Fallback: plan B\n-# Failed: my exam\n-# Failed: my exam and my driving test';
     expect(stripBotFooters(userText)).toBe(userText);
   });
 

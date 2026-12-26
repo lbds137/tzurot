@@ -31,11 +31,19 @@ export interface ResponseFooterOptions {
    */
   providerUsed?: string;
   /**
-   * Provider of the auto-promotion fallback attempt that ALSO failed — set
-   * only on a both-routes-failed error result. Renders `, both routes` on the
-   * `Failed:` line.
+   * Provider of the fallback attempt that ALSO failed (auto-promotion or quota
+   * fallback; may equal `providerUsed` when two models on the same route
+   * failed). Together with `fallbackFailureCategory`, lets the `Failed:` line
+   * name each route's reason or note `, both models` / `, both routes`.
    */
   fallbackProviderAttempted?: string;
+  /**
+   * Error category of the failed fallback attempt `fallbackProviderAttempted`
+   * names (first further attempt when several failed). Absent on single-attempt
+   * failures or older workers, in which case differing routes fall back to
+   * `, both routes`.
+   */
+  fallbackFailureCategory?: string;
   /**
    * The configured (or auto-promoted) provider a SERVED fallback swap routed
    * away from — `providerUsed` is then the route that served the response.
@@ -138,6 +146,7 @@ export function buildResponseFooter(options: ResponseFooterOptions): string {
     providerUsed: options.providerUsed,
     fallbackFromProvider: options.fallbackFromProvider,
     fallbackProviderAttempted: options.fallbackProviderAttempted,
+    fallbackFailureCategory: options.fallbackFailureCategory,
     quotaFallback: options.quotaFallback,
     piggybackSkipped: options.piggybackSkipped,
     piggybackModel: options.piggybackModel,

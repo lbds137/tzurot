@@ -6,7 +6,10 @@ vi.mock('@tzurot/common-types/utils/ownerMiddleware', () => ({
 }));
 
 import { buildResponseFooter } from './responseFooter.js';
-import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
+import {
+  buildErrorResultMetadataPassthrough,
+  buildResultMetadataPassthrough,
+} from '../utils/resultMetadataPassthrough.js';
 import { footerIsIncognito } from '../utils/messageCharacterLookup.js';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { stripBotFooters } from '@tzurot/common-types/utils/discord';
@@ -51,6 +54,46 @@ describe('buildResponseFooter', () => {
     ).toBe(
       '\n-# [vendor/model-b](<https://openrouter.ai/vendor/model-b>)' +
         '\n-# Failed: out of credit · ref abc123'
+    );
+  });
+
+  it('forwards fallbackFailureCategory to render per-route failure reasons', () => {
+    expect(
+      buildResponseFooter({
+        modelUsed: 'glm-5.2',
+        providerUsed: 'zai-coding',
+        fallbackProviderAttempted: 'openrouter',
+        fallbackFailureCategory: 'credit_exhaustion',
+        failure: { category: 'rate_limit', referenceId: 'abc123' },
+      })
+    ).toBe(
+      '\n-# [glm-5.2](<https://docs.z.ai/guides/llm/glm-5.2>) · via z.ai' +
+        '\n-# Failed: z.ai rate limited, OpenRouter out of credit · ref abc123'
+    );
+  });
+
+  it('forwards fallbackFailureCategory from buildErrorResultMetadataPassthrough through buildResponseFooter', () => {
+    const result = {
+      requestId: 'r-fail',
+      success: false,
+      errorInfo: {
+        type: 'transient',
+        category: 'rate_limit',
+        userMessage: 'Rate limited.',
+        referenceId: 'abc123',
+        shouldRetry: true,
+      },
+      metadata: {
+        modelUsed: 'glm-5.2',
+        providerUsed: 'zai-coding',
+        fallbackProviderAttempted: 'openrouter',
+        fallbackFailureCategory: 'credit_exhaustion',
+      },
+    } as unknown as LLMGenerationResult;
+
+    const footer = buildResponseFooter(buildErrorResultMetadataPassthrough(result));
+    expect(footer).toContain(
+      '\n-# Failed: z.ai rate limited, OpenRouter out of credit · ref abc123'
     );
   });
 

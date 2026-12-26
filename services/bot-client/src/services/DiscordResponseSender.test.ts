@@ -199,10 +199,9 @@ describe('DiscordResponseSender', () => {
       );
     });
 
-    it('should render a both-routes Failed line on a both-routes-failed error result', async () => {
-      // Promoted z.ai call failed AND the OpenRouter fallback failed — the
-      // failure line says both routes were tried, so neither route is
-      // mis-attributed as the only one tried.
+    it('should render a both-routes Failed line when fallbackFailureCategory is absent', async () => {
+      // Promoted z.ai call failed AND the OpenRouter fallback failed without a
+      // fallback category (e.g. older worker result) — falls back to `, both routes`.
       expect(
         await sendWebhookWith({
           content: 'Persona-voiced error content',
@@ -215,6 +214,23 @@ describe('DiscordResponseSender', () => {
         'Persona-voiced error content' +
           `\n-# [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai` +
           '\n-# Failed: provider error, both routes · ref abc123'
+      );
+    });
+
+    it('should render per-route failure reasons when fallbackFailureCategory is present', async () => {
+      expect(
+        await sendWebhookWith({
+          content: 'Persona-voiced error content',
+          modelUsed: 'glm-4.7',
+          providerUsed: 'zai-coding',
+          fallbackProviderAttempted: 'openrouter',
+          fallbackFailureCategory: 'credit_exhaustion',
+          failure: { category: 'rate_limit', referenceId: 'abc123' },
+        })
+      ).toBe(
+        'Persona-voiced error content' +
+          `\n-# [glm-4.7](<${GLM_47_DOCS_URL}>) · via z.ai` +
+          '\n-# Failed: z.ai rate limited, OpenRouter out of credit · ref abc123'
       );
     });
 
