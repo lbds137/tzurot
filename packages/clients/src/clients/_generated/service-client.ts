@@ -423,6 +423,19 @@ export class ServiceClient {
     });
   }
 
+  async ackPresetChangeNotices(input: z.input<typeof ROUTE_MANIFEST.ackPresetChangeNotices.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.ackPresetChangeNotices.output>>> {
+    const fullPath = '/api/internal/preset-change-notices/ack';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.ackPresetChangeNotices.output,
+      timeoutMs: ROUTE_MANIFEST.ackPresetChangeNotices.timeoutMs,
+    });
+  }
+
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */

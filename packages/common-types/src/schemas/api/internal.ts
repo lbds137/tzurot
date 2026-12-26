@@ -965,3 +965,20 @@ export const ExportSmokeStatusResponseSchema = z.object({
   status: AccountExportJobStatusSchema,
   downloadUrl: z.string().nullable(),
 });
+
+// ============================================================================
+// POST /internal/preset-change-notices/ack
+// Service-only: names preset-change notices that were shown, so the gateway
+// deletes exactly those rows.
+// ============================================================================
+
+/** Most notice ids one ack request may carry. */
+export const PRESET_CHANGE_NOTICE_ACK_MAX_IDS = 100;
+
+export const PresetChangeNoticeAckRequestSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(PRESET_CHANGE_NOTICE_ACK_MAX_IDS),
+});
+
+export const PresetChangeNoticeAckResponseSchema = z.object({
+  deleted: z.number().int().nonnegative(),
+});
