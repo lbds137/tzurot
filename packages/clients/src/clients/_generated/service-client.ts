@@ -257,6 +257,19 @@ export class ServiceClient {
     });
   }
 
+  async settleDeferredReposts(input: z.input<typeof ROUTE_MANIFEST.settleDeferredReposts.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.settleDeferredReposts.output>>> {
+    const fullPath = '/api/internal/conversation/settle-deferred-reposts';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.settleDeferredReposts.output,
+      timeoutMs: ROUTE_MANIFEST.settleDeferredReposts.timeoutMs,
+    });
+  }
+
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */

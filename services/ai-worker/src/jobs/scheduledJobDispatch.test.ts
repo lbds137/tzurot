@@ -69,6 +69,11 @@ vi.mock('./releaseReconcile.js', () => ({
   triggerReleaseReconcile: mockTriggerReleaseReconcile,
 }));
 
+const mockTriggerSettleDeferredReposts = vi.hoisted(() => vi.fn());
+vi.mock('./settleDeferredReposts.js', () => ({
+  triggerSettleDeferredReposts: mockTriggerSettleDeferredReposts,
+}));
+
 const mockSweepRosterBlurbs = vi.hoisted(() => vi.fn());
 vi.mock('./rosterBlurbSweep.js', () => ({
   sweepRosterBlurbs: mockSweepRosterBlurbs,
@@ -115,6 +120,7 @@ const ALL_SWEEP_MOCKS = {
   cleanupExpiredExports: mockCleanupExpiredExports,
   cleanupNotificationsRetention: mockCleanupNotificationsRetention,
   triggerReleaseReconcile: mockTriggerReleaseReconcile,
+  triggerSettleDeferredReposts: mockTriggerSettleDeferredReposts,
   sweepRosterBlurbs: mockSweepRosterBlurbs,
   sweepRecentDaysDigests: mockSweepRecentDaysDigests,
   sweepStaleRecentDaysDigests: mockSweepStaleRecentDaysDigests,
@@ -211,6 +217,10 @@ describe('scheduledJobDispatch', () => {
       jobName: SCHEDULED_JOBS.RECENT_DAYS_DIGEST_RETENTION,
       calledMock: 'sweepStaleRecentDaysDigests',
     },
+    {
+      jobName: SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS,
+      calledMock: 'triggerSettleDeferredReposts',
+    },
   ];
 
   it.each(wiringCases)(
@@ -224,7 +234,10 @@ describe('scheduledJobDispatch', () => {
       for (const [label, mock] of Object.entries(ALL_SWEEP_MOCKS)) {
         if (label === calledMock) {
           expect(mock).toHaveBeenCalledTimes(1);
-          if (calledMock === 'triggerReleaseReconcile') {
+          if (
+            calledMock === 'triggerReleaseReconcile' ||
+            calledMock === 'triggerSettleDeferredReposts'
+          ) {
             expect(mock).toHaveBeenCalledWith();
           } else {
             expect(mock).toHaveBeenCalledWith(built.deps.prisma);

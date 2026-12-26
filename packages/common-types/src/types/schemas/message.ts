@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { DISCORD_SNOWFLAKE } from '../../constants/discord.js';
 import { MessageRole } from '../../constants/index.js';
+import { PROXY_REPOST } from '../../constants/timing.js';
 import { attachmentMetadataSchema, discordEnvironmentSchema } from './discord.js';
 
 /**
@@ -301,6 +302,22 @@ export type IncognitoKind = z.infer<typeof incognitoKindSchema>;
 /** How many aborted reroll attempt ids a history row's metadata keeps. */
 export const ABORTED_REROLL_ATTEMPTS_KEPT = 10;
 
+/**
+ * Deferral metadata recorded when a missing user row cannot yet be ruled
+ * reposted or deleted. Used by the scheduled settlement sweep to re-judge
+ * rows after they fall out of fetched Discord history.
+ */
+export const proxyRepostDeferralSchema = z.object({
+  deferredAt: z.string().datetime(),
+  /** Row's first Discord message id when deferred; a change means the row was moved since deferral. */
+  deferredMessageId: z.string().regex(DISCORD_SNOWFLAKE.PATTERN).optional(),
+  candidateCopyIds: z
+    .array(z.string().regex(DISCORD_SNOWFLAKE.PATTERN))
+    .max(PROXY_REPOST.DEFERRED_MAX_CANDIDATES),
+  copyMayFollow: z.boolean(),
+});
+export type ProxyRepostDeferral = z.infer<typeof proxyRepostDeferralSchema>;
+
 export const messageMetadataSchema = z.object({
   // Referenced messages (replies, message links) - snapshot at time of message
   referencedMessages: z.array(storedReferencedMessageSchema).optional(),
@@ -355,6 +372,11 @@ export const messageMetadataSchema = z.object({
    * the row is known deleted, the row is forgotten as a whole.
    */
   deletedMessageIds: z.array(z.string().regex(DISCORD_SNOWFLAKE.PATTERN)).optional(),
+  /**
+   * Deferral state recorded when a missing user row could not yet be judged
+   * reposted or deleted; cleared once moved or settled.
+   */
+  proxyRepostDeferral: proxyRepostDeferralSchema.optional(),
   // Future expansion: sentiment, mood, topic tags, etc.
 });
 

@@ -32,6 +32,7 @@ import {
   ConversationSyncResponseSchema,
   ReportDeletedMessagesRequestSchema,
   ReportDeletedMessagesResponseSchema,
+  SettleDeferredRepostsResponseSchema,
   LoadPersonalityInternalResponseSchema,
   RoutingContextRequestSchema,
   RoutingContextResponseSchema,
@@ -809,6 +810,64 @@ describe('ConversationSyncResponseSchema', () => {
     expect(ConversationSyncResponseSchema.safeParse({ updated: -1, deleted: 0 }).success).toBe(
       false
     );
+  });
+});
+
+describe('SettleDeferredRepostsResponseSchema', () => {
+  it('accepts valid zero and nonzero sweep counts', () => {
+    expect(
+      SettleDeferredRepostsResponseSchema.safeParse({
+        scanned: 0,
+        kept: 0,
+        forgotten: 0,
+        stillDeferred: 0,
+        cleared: 0,
+      }).success
+    ).toBe(true);
+    const parsed = SettleDeferredRepostsResponseSchema.safeParse({
+      scanned: 5,
+      kept: 1,
+      forgotten: 2,
+      stillDeferred: 1,
+      cleared: 1,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toEqual({
+      scanned: 5,
+      kept: 1,
+      forgotten: 2,
+      stillDeferred: 1,
+      cleared: 1,
+    });
+  });
+
+  it('rejects negative, fractional, or missing counts', () => {
+    expect(
+      SettleDeferredRepostsResponseSchema.safeParse({
+        scanned: -1,
+        kept: 0,
+        forgotten: 0,
+        stillDeferred: 0,
+        cleared: 0,
+      }).success
+    ).toBe(false);
+    expect(
+      SettleDeferredRepostsResponseSchema.safeParse({
+        scanned: 1.5,
+        kept: 0,
+        forgotten: 0,
+        stillDeferred: 0,
+        cleared: 0,
+      }).success
+    ).toBe(false);
+    expect(
+      SettleDeferredRepostsResponseSchema.safeParse({
+        scanned: 1,
+        kept: 0,
+        forgotten: 0,
+        stillDeferred: 0,
+      }).success
+    ).toBe(false);
   });
 });
 
