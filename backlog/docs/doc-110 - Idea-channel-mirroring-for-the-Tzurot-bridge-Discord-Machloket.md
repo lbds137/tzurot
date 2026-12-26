@@ -35,3 +35,14 @@ Still an Idea — not scheduled; this records the owner's new input for the even
 ## Disposition
 
 Idea — not scheduled. Promotes when the bridge work starts for real (post-M5 pilot decision is Lila's) or on an explicit pull.
+
+## Update 2026-12-26 (owner input via Chats)
+
+Still an Idea, not scheduled.
+
+- **Owner's aim**: copy servers through the Discord API so everything she cares about is backed up in Machloket, out of Discord's hands. She expects an incremental backfill that respects API limits and takes a while to finish even once the feature works.
+- **Suggestions from the Chats session, not rulings**:
+  1. A settable order, so chosen channels go first (one server has 900+ channels and threads). Suggested default: bot and webhook posts and audio first, because her Discord data package holds only her own messages.
+  2. Fetch each attachment when its message is reached; never queue the link, because links expire.
+  3. Include archived threads, public and private. Check which permission or membership the bot needs to list and read private ones.
+  4. Check that forwarded messages keep their text and files. In her data package, messages that look like forwards come out blank (inferred, not confirmed).
