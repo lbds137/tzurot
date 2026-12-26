@@ -93,7 +93,6 @@ async function renderThroughChain(blurbs: Map<string, string>): Promise<string> 
     history: HISTORY,
     referencedMessages: undefined,
     messageContent: 'hey',
-    mentionedPersonas: undefined,
     referencedChannels: undefined,
     crossChannelHistory: undefined,
     participantGuildInfo: undefined,

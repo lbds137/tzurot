@@ -26,8 +26,6 @@ export {
 export {
   type LoadedPersonality,
   loadedPersonalitySchema,
-  type MentionedPersona,
-  mentionedPersonaSchema,
   type ReferencedChannel,
   referencedChannelSchema,
   type RequestContext,

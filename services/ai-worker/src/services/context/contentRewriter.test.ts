@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MessageRole } from '@tzurot/common-types/constants/message';
+import type { ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
 import type { ReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import type { RawAssemblyInputs } from '@tzurot/common-types/types/schemas/rawEnvelope';
 import type { UserMentionDeps } from '@tzurot/common-types/utils/mentionRewriter';
@@ -41,16 +43,41 @@ function raw(partial: Partial<RawAssemblyInputs> = {}): RawAssemblyInputs {
   return { rawMessageContent: 'hello', ...partial };
 }
 
+/** The active speaker the rewrite is scoped to. */
+function activePersona(partial: { id?: string | null; name?: string | null } = {}): {
+  id: string | null;
+  name: string | null;
+} {
+  return { id: 'persona-1', name: 'Vee', ...partial };
+}
+
+/** A user-role history row carrying a persona (the participant source). */
+function historyRow(partial: Partial<ConversationMessage> = {}): ConversationMessage {
+  return {
+    id: 'db-1',
+    role: MessageRole.User,
+    content: 'earlier turn',
+    createdAt: new Date('2026-06-01T00:00:00Z'),
+    personaId: 'persona-1',
+    personaName: 'Vee',
+    discordMessageId: ['d-1'],
+    channelId: 'chan-1',
+    guildId: null,
+    ...partial,
+  };
+}
+
 describe('rewriteRawContent', () => {
   it('passes plain content through untouched', async () => {
     const result = await rewriteRawContent({
       raw: raw(),
       rawReferences: undefined,
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('hello');
-    expect(result.mentionedPersonas).toBeUndefined();
     expect(result.referencedChannels).toBeUndefined();
   });
 
@@ -61,6 +88,8 @@ describe('rewriteRawContent', () => {
       raw: raw({ rawMessageContent: `see ${url}` }),
       rawReferences: [],
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe(`see ${url}`);
@@ -73,6 +102,8 @@ describe('rewriteRawContent', () => {
       raw: raw({ rawMessageContent: `look at ${url} please` }),
       rawReferences: [rawRef(2, '333333333333333333')],
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('look at [Reference 2] please');
@@ -85,6 +116,8 @@ describe('rewriteRawContent', () => {
       raw: raw({ rawMessageContent: `see ${url}` }),
       rawReferences: [rawRef(1, 'different-id')],
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe(`see ${url}`);
@@ -98,12 +131,14 @@ describe('rewriteRawContent', () => {
       // Two snapshot refs sharing the forward container's message id.
       rawReferences: [rawRef(1, '333333333333333333'), rawRef(2, '333333333333333333')],
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('[Reference 2]');
   });
 
-  it('resolves user mentions from rawMentionedUsers and emits mentionedPersonas', async () => {
+  it('resolves a mentioned participant from rawMentionedUsers to the preferred persona name', async () => {
     const deps = makeDeps();
     const result = await rewriteRawContent({
       raw: raw({
@@ -112,10 +147,12 @@ describe('rewriteRawContent', () => {
       }),
       rawReferences: undefined,
       personalityId: 'pers-1',
+      // The mentioned user's persona is in the conversation (a history row).
+      history: [historyRow()],
+      activePersona: activePersona(),
       deps,
     });
     expect(result.messageContent).toBe('hey @Vee');
-    expect(result.mentionedPersonas).toEqual([{ personaId: 'persona-1', personaName: 'Vee' }]);
     expect(deps.getOrCreateUser).toHaveBeenCalledWith(
       USER_ID,
       'someone',
@@ -123,6 +160,47 @@ describe('rewriteRawContent', () => {
       undefined,
       false
     );
+  });
+
+  it('resolves a mentioned non-participant to the Discord name (no persona in history)', async () => {
+    // The mention's persona differs from the active speaker's — with no
+    // history row it is nobody's participant.
+    const deps = makeDeps({
+      resolvePersona: vi.fn().mockResolvedValue({ personaId: 'persona-77', preferredName: 'Vee' }),
+    });
+    const result = await rewriteRawContent({
+      raw: raw({
+        rawMessageContent: `hey <@${USER_ID}>`,
+        rawMentionedUsers: [{ discordId: USER_ID, username: 'someone', displayName: 'Someone' }],
+      }),
+      rawReferences: undefined,
+      personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
+      deps,
+    });
+    expect(result.messageContent).toBe('hey @Someone');
+  });
+
+  it('resolves a mentioned non-participant to the Discord name when other people are in the history', async () => {
+    // Someone else's history row must not pull a mention into the participant
+    // set: only history rows plus the active speaker count, and this mention's
+    // persona is neither (a different persona id entirely).
+    const deps = makeDeps({
+      resolvePersona: vi.fn().mockResolvedValue({ personaId: 'persona-1', preferredName: 'Vee' }),
+    });
+    const result = await rewriteRawContent({
+      raw: raw({
+        rawMessageContent: `hey <@${USER_ID}>`,
+        rawMentionedUsers: [{ discordId: USER_ID, username: 'someone', displayName: 'Someone' }],
+      }),
+      rawReferences: undefined,
+      personalityId: 'pers-1',
+      history: [historyRow({ personaId: 'persona-42', personaName: 'Other Person' })],
+      activePersona: activePersona({ id: 'persona-42', name: 'Other Person' }),
+      deps,
+    });
+    expect(result.messageContent).toBe('hey @Someone');
   });
 
   it('rewrites channel and role mentions from the capture-time raw lists', async () => {
@@ -136,6 +214,8 @@ describe('rewriteRawContent', () => {
       }),
       rawReferences: undefined,
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('see #general and ping @Mods');
@@ -153,6 +233,8 @@ describe('rewriteRawContent', () => {
       }),
       rawReferences: undefined,
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('see #unknown-channel');
@@ -171,6 +253,8 @@ describe('rewriteRawContent', () => {
       }),
       rawReferences: [rawRef(1, '333333333333333333')],
       personalityId: 'pers-1',
+      history: [historyRow()],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('[Reference 1] @Vee #general @Mods');
@@ -183,6 +267,8 @@ describe('rewriteRawContent', () => {
       raw: raw({ rawMessageContent: `look at ${url} please` }),
       rawReferences: [rawRef(2, '333333333333333333')],
       personalityId: 'pers-1',
+      history: [],
+      activePersona: activePersona(),
       deps: makeDeps(),
     });
     expect(result.messageContent).toBe('look at [Reference 2] please');

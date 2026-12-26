@@ -11,7 +11,6 @@
 import { z } from 'zod';
 import {
   type LoadedPersonality,
-  type MentionedPersona,
   type ReferencedChannel,
   type ReferencedMessage,
   type AttachmentMetadata,
@@ -24,7 +23,6 @@ import {
   type RerollContext,
   rerollContextSchema,
   loadedPersonalitySchema,
-  mentionedPersonaSchema,
   referencedChannelSchema,
   attachmentMetadataSchema,
   referencedMessageSchema,
@@ -64,11 +62,11 @@ export interface JobContext {
   /**
    * Context-payload variant discriminant. `'envelope'` — the only variant —
    * means the producer (bot-client) omits the re-derivable fields
-   * (referencedMessages, mentionedPersonas, referencedChannels) and the worker
-   * assembles them from `rawAssemblyInputs`. The retired `'legacy'` tolerance
-   * (fat fields inline, for jobs queued by a pre-cutover bot) is gone: queued
-   * jobs age out within days (removeOnComplete/removeOnFail caps), so nothing
-   * pre-cutover can still exist in Redis. See jobContextBaseSchema.
+   * (referencedMessages, referencedChannels) and the worker assembles them
+   * from `rawAssemblyInputs`. The retired `'legacy'` tolerance (fat fields
+   * inline, for jobs queued by a pre-cutover bot) is gone: queued jobs age out
+   * within days (removeOnComplete/removeOnFail caps), so nothing pre-cutover
+   * can still exist in Redis. See jobContextBaseSchema.
    */
   kind: 'envelope';
   userId: string;
@@ -99,7 +97,6 @@ export interface JobContext {
   extendedContextAttachments?: AttachmentMetadata[];
   environment?: DiscordEnvironment;
   referencedMessages?: ReferencedMessage[];
-  mentionedPersonas?: MentionedPersona[];
   referencedChannels?: ReferencedChannel[];
   /** Weigh-in mode: read-the-room prompt framing (system instruction, current
    *  channel only). Controls FRAMING, not anonymity — see `incognito`. */
@@ -493,7 +490,6 @@ const jobContextBaseSchema = z.object({
   extendedContextAttachments: z.array(attachmentMetadataSchema).optional(),
   environment: discordEnvironmentSchema.optional(),
   referencedMessages: z.array(referencedMessageSchema).optional(),
-  mentionedPersonas: z.array(mentionedPersonaSchema).optional(),
   referencedChannels: z.array(referencedChannelSchema).optional(),
   /** Weigh-in mode: read-the-room prompt framing (controls framing, not anonymity). */
   isWeighIn: z.boolean().optional(),

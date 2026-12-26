@@ -476,4 +476,74 @@ describe('LinkExtractor', () => {
       expect(mockChannel.messages.fetch).not.toHaveBeenCalled();
     });
   });
+
+  describe('link poster gate (non-root carrier)', () => {
+    it('fetches when the carrier has an eligible poster who can access the channel', async () => {
+      const rootMessage = createMockMessage({ id: 'root-msg', author: { id: 'talker-1' } } as any);
+      const carrier = createMockMessage({ id: 'carrier-msg', author: { id: 'poster-1' } } as any);
+      // Channel + guild resolution run off the ROOT message's client; the
+      // carrier only contributes its author/webhook identity.
+      const mockChannel = rootMessage.channel as TextChannel;
+      vi.mocked(mockChannel.messages.fetch).mockResolvedValue(
+        createMockMessage({ id: 'ref-msg-123' }) as any
+      );
+
+      const result = await linkExtractor.fetchMessageFromLink(TEST_LINK, rootMessage, carrier);
+
+      expect(result).not.toBeNull();
+      expect(mockChannel.messages.fetch).toHaveBeenCalledWith('ref-msg-123');
+      // The POSTER's access was checked against the channel: permissions were
+      // evaluated for BOTH the talker and the poster (distinct users).
+      const posterFetches = vi.mocked((rootMessage.guild as Guild).members.fetch).mock.calls;
+      expect(posterFetches.some(call => (call[0] as string) === 'poster-1')).toBe(true);
+    });
+
+    it('denies expansion when the eligible poster cannot access the channel', async () => {
+      const rootMessage = createMockMessage({ id: 'root-msg', author: { id: 'talker-1' } } as any);
+      const carrier = createMockMessage({ id: 'carrier-msg', author: { id: 'poster-1' } } as any);
+      const mockChannel = rootMessage.channel as TextChannel;
+      // Deny the POSTER's membership in the TARGET guild (the talker resolves
+      // fine — both users are fetched from the same target guild).
+      const mockGuild = rootMessage.guild as Guild;
+      (mockGuild as any).members.fetch = vi.fn(async (id: string) => {
+        if (id === 'poster-1') {
+          throw new Error('Unknown Member');
+        }
+        return { id };
+      });
+
+      const result = await linkExtractor.fetchMessageFromLink(TEST_LINK, rootMessage, carrier);
+
+      expect(result).toBeNull();
+      expect(mockChannel.messages.fetch).not.toHaveBeenCalled();
+    });
+
+    it('denies expansion when the carrier is webhook-authored (no eligible poster)', async () => {
+      const rootMessage = createMockMessage({ id: 'root-msg', author: { id: 'talker-1' } } as any);
+      const carrier = createMockMessage({
+        id: 'carrier-msg',
+        webhookId: 'webhook-9',
+      } as any);
+      const mockChannel = rootMessage.channel as TextChannel;
+
+      const result = await linkExtractor.fetchMessageFromLink(TEST_LINK, rootMessage, carrier);
+
+      expect(result).toBeNull();
+      expect(mockChannel.messages.fetch).not.toHaveBeenCalled();
+    });
+
+    it('denies expansion when the carrier is bot-authored (no eligible poster)', async () => {
+      const rootMessage = createMockMessage({ id: 'root-msg', author: { id: 'talker-1' } } as any);
+      const carrier = createMockMessage({
+        id: 'carrier-msg',
+        author: { id: 'bot-1', username: 'SomeBot', bot: true },
+      } as any);
+      const mockChannel = rootMessage.channel as TextChannel;
+
+      const result = await linkExtractor.fetchMessageFromLink(TEST_LINK, rootMessage, carrier);
+
+      expect(result).toBeNull();
+      expect(mockChannel.messages.fetch).not.toHaveBeenCalled();
+    });
+  });
 });

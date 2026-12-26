@@ -1020,7 +1020,6 @@ describe('BullMQ Job Contract Tests', () => {
           userId: 'user-123',
           conversationHistory: [],
           referencedMessages: [],
-          mentionedPersonas: [],
           referencedChannels: [],
         })
       );

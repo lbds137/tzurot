@@ -981,13 +981,13 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/interactionRouter.ts | user | 3 |
 | services/bot-client/src/handlers/messageJobContextToSlotContext.ts | author | 1 |
 | services/bot-client/src/handlers/messageJobContextToSlotContext.ts | id | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | author | 3 |
+| services/bot-client/src/handlers/references/LinkExtractor.ts | author | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | cache | 2 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | channels | 3 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | client | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | fetch | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | guilds | 2 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | id | 2 |
+| services/bot-client/src/handlers/references/LinkExtractor.ts | id | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | isTextBased | 2 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | isThread | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | messages | 1 |
@@ -1474,24 +1474,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/EmbedParser.ts | value | 1 |
 | services/bot-client/src/utils/EmbedParser.ts | video | 2 |
 | services/bot-client/src/utils/EmbedParser.ts | width | 2 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | author | 4 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | cache | 2 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | channels | 2 |
 | services/bot-client/src/utils/HistoryLinkResolver.ts | content | 4 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | createdAt | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | displayName | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | fetch | 2 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | globalName | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | guild | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | guilds | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | id | 10 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | isDMBased | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | member | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | messages | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | tag | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | user | 1 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | username | 2 |
-| services/bot-client/src/utils/HistoryLinkResolver.ts | webhookId | 1 |
+| services/bot-client/src/utils/HistoryLinkResolver.ts | id | 5 |
 | services/bot-client/src/utils/MessageContentBuilder.ts | attachments | 2 |
 | services/bot-client/src/utils/MessageContentBuilder.ts | content | 4 |
 | services/bot-client/src/utils/MessageContentBuilder.ts | embeds | 13 |
@@ -1869,6 +1853,23 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/gatewayClients.ts | id | 2 |
 | services/bot-client/src/utils/gatewayClients.ts | user | 1 |
 | services/bot-client/src/utils/gatewayClients.ts | username | 2 |
+| services/bot-client/src/utils/historyLinkFetch.ts | author | 4 |
+| services/bot-client/src/utils/historyLinkFetch.ts | cache | 2 |
+| services/bot-client/src/utils/historyLinkFetch.ts | channels | 2 |
+| services/bot-client/src/utils/historyLinkFetch.ts | createdAt | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | displayName | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | fetch | 2 |
+| services/bot-client/src/utils/historyLinkFetch.ts | globalName | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | guild | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | guilds | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | id | 4 |
+| services/bot-client/src/utils/historyLinkFetch.ts | isDMBased | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | member | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | messages | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | tag | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | user | 1 |
+| services/bot-client/src/utils/historyLinkFetch.ts | username | 2 |
+| services/bot-client/src/utils/historyLinkFetch.ts | webhookId | 1 |
 | services/bot-client/src/utils/interactionFamilies.ts | isAutocomplete | 1 |
 | services/bot-client/src/utils/interactionFamilies.ts | isButton | 1 |
 | services/bot-client/src/utils/interactionFamilies.ts | isChannelSelectMenu | 1 |
@@ -3206,4 +3207,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3136 entries across 7180 sites.
+Total: 3137 entries across 7182 sites.

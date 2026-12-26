@@ -110,7 +110,6 @@ async function renderThroughChain(
     history: HISTORY,
     referencedMessages: undefined,
     messageContent: 'hey',
-    mentionedPersonas: undefined,
     referencedChannels: undefined,
     crossChannelHistory: undefined,
     participantGuildInfo: undefined,

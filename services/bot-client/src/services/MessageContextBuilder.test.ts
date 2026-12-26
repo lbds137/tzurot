@@ -564,9 +564,8 @@ describe('MessageContextBuilder', () => {
       });
 
       expect(result.context.kind).toBe('envelope');
-      // The three core re-derivable fields are omitted; the worker assembles them.
+      // The two core re-derivable fields are omitted; the worker assembles them.
       expect(result.context.referencedMessages).toBeUndefined();
-      expect(result.context.mentionedPersonas).toBeUndefined();
       expect(result.context.referencedChannels).toBeUndefined();
       // The three guild/attachment surfaces are omitted too — populated in the
       // fetch mock above, so undefined here proves the envelope omits them
@@ -884,9 +883,6 @@ describe('MessageContextBuilder', () => {
       );
       // The user mention ships RAW (the worker rewrites it).
       expect(result.context.messageContent).toBe('Hey <@123456>, how are you?');
-
-      // The enriched field never ships — the worker re-derives it.
-      expect(result.context.mentionedPersonas).toBeUndefined();
     });
 
     it('should apply context epoch filter when user has cleared history (STM)', async () => {
