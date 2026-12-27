@@ -1,10 +1,11 @@
 ---
 id: TASK-1974
 title: 'Account deletion: check that every stored copy of a person is covered'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-27T16:35:45Z'
-updated_date: '2026-12-27T22:46:18Z'
+updated_date: '2026-12-27T22:52:52Z'
 labels:
   - area:api-gateway
   - size:M
