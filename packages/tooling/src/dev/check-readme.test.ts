@@ -19,6 +19,7 @@ describe('findReadmeDrift', () => {
       fencedScripts: [],
       slashCommands: [],
       links: [],
+      selfHostingGuide: [],
     });
   });
 });
