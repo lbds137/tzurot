@@ -3,9 +3,11 @@ id: TASK-1973
 title: >-
   Character replies: handle links without automatic previews where they are not
   wanted
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T16:34:32Z'
+updated_date: '2026-12-27T21:02:00Z'
 labels:
   - area:bot-client
   - size:M
@@ -32,3 +34,9 @@ Build: match the whole link, not only the host. Links from memories, history, re
 
 Done when: unit tests cover those cases on every send path, and one more dev run (approved: up to 12 silent messages, deleted afterwards) shows no load for a link the character wrote, masked ones included, and a normal preview for a given one.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Design, 2026-12-27: brackets are added once, in the worker, right after the reply is finished, so Discord, history, memory, late results and rerolls all hold the same text (history sync compares them). Edit Response does the same for typed links, with the links already bare in the stored reply counting as given. Speech gets the text without brackets.
+<!-- SECTION:NOTES:END -->
