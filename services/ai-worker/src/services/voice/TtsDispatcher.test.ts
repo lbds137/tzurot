@@ -1015,3 +1015,46 @@ describe('dispatchTts — diagnostic notices', () => {
     expect(result.notices).toBeUndefined();
   });
 });
+
+// ===== Speech link unbracketing ============================================
+
+describe('dispatchTts — speech text unbracketing', () => {
+  it('passes text without angle brackets around links to the voice provider', async () => {
+    const eleven = makeProvider('elevenlabs');
+    const selfHosted = makeProvider('self-hosted');
+
+    await dispatchTts({
+      text: 'Check <https://a.example> and [site](<https://b.example>) and `<https://code.example>`',
+      resolvedConfig: elevenlabsConfig,
+      ctx: baseCtx,
+      audioProviderKeys: audioKeysOnlyEleven,
+      registry: makeRegistry([eleven, selfHosted]),
+    });
+
+    const spokenText = (eleven.synthesize as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    expect(spokenText).toBe(
+      'Check https://a.example and [site](https://b.example) and `<https://code.example>`'
+    );
+  });
+
+  it('also passes unbracketed text to a fallback provider', async () => {
+    const elevenFails = makeProvider('elevenlabs', {
+      synthesize: vi.fn(async () => {
+        throw new Error('elevenlabs down');
+      }),
+    });
+    const selfHosted = makeProvider('self-hosted');
+
+    await dispatchTts({
+      text: 'Visit <https://fallback.example>',
+      resolvedConfig: elevenlabsConfig,
+      ctx: baseCtx,
+      audioProviderKeys: audioKeysOnlyEleven,
+      registry: makeRegistry([elevenFails, selfHosted]),
+    });
+
+    const spokenText = (selfHosted.synthesize as ReturnType<typeof vi.fn>).mock
+      .calls[0][0] as string;
+    expect(spokenText).toBe('Visit https://fallback.example');
+  });
+});

@@ -9,6 +9,8 @@ import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/gen
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { Message } from 'discord.js';
 import { DiscordAPIError, TextChannel, ThreadChannel } from 'discord.js';
+import { splitMessage } from '@tzurot/common-types/utils/discord';
+import { extractBareLinks } from '@tzurot/common-types/utils/replyLinks';
 import { buildResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
 import type { WebhookManager } from '../utils/WebhookManager.js';
 import { PartialDeliveryError } from './partialDelivery.js';
@@ -1986,6 +1988,77 @@ describe('DiscordResponseSender', () => {
         'Incognito for'
       );
       expect(mockReportModeEndedShown).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('long bracketed replies across 2,000-character chunks', () => {
+    it('delivers a >2,000-character bracketed reply via webhook in <=2,000 chunks with every link intact inside its brackets', async () => {
+      const actualDiscord = await vi.importActual<
+        typeof import('@tzurot/common-types/utils/discord')
+      >('@tzurot/common-types/utils/discord');
+      vi.mocked(splitMessage).mockImplementationOnce(actualDiscord.splitMessage);
+
+      const mockChannel = createMockTextChannel('channel-links');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-links' });
+      mockWebhookManager.sendAsPersonality
+        .mockResolvedValueOnce({ id: 'msg-l1' })
+        .mockResolvedValueOnce({ id: 'msg-l2' });
+
+      const boundaryLink = '<https://boundary.example/path/that/crosses/2000>';
+      const trailingLink = '<https://second-chunk.example/end>';
+      // Place boundaryLink right across the 2,000-char mark.
+      const content = `${'word '.repeat(397)}${boundaryLink} ${'more '.repeat(40)}${trailingLink}`;
+      expect(content.length).toBeGreaterThan(2000);
+
+      await sender.sendResponse({
+        content,
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+      });
+
+      const sentChunks = mockWebhookManager.sendAsPersonality.mock.calls.map(
+        call => call[2] as string
+      );
+      expect(sentChunks.length).toBeGreaterThan(1);
+      for (const chunkText of sentChunks) {
+        expect(chunkText.length).toBeLessThanOrEqual(2000);
+        expect(extractBareLinks(chunkText)).toEqual([]);
+      }
+      expect(sentChunks.some(c => c.includes(boundaryLink))).toBe(true);
+      expect(sentChunks.some(c => c.includes(trailingLink))).toBe(true);
+    });
+
+    it('delivers a >2,000-character bracketed reply via DM in <=2,000 chunks with every link intact inside its brackets', async () => {
+      const actualDiscord = await vi.importActual<
+        typeof import('@tzurot/common-types/utils/discord')
+      >('@tzurot/common-types/utils/discord');
+      vi.mocked(splitMessage).mockImplementationOnce(actualDiscord.splitMessage);
+
+      const mockChannel = createMockTextChannel('dm-links');
+      const mockMessage = createMockMessage(mockChannel, null);
+      const sendMock = mockChannel.send as ReturnType<typeof vi.fn>;
+      sendMock.mockResolvedValueOnce({ id: 'dm-l1' }).mockResolvedValueOnce({ id: 'dm-l2' });
+
+      const boundaryLink = '<https://dm-boundary.example/path/that/crosses/2000>';
+      const trailingLink = '<https://dm-second.example/end>';
+      // Account for `**Test Bot:** ` (14 chars) so boundaryLink straddles 2,000.
+      const content = `${'word '.repeat(394)}${boundaryLink} ${'more '.repeat(40)}${trailingLink}`;
+      expect(content.length).toBeGreaterThan(2000);
+
+      await sender.sendResponse({
+        content,
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+      });
+
+      const sentChunks = sendMock.mock.calls.map(call => (call[0] as { content: string }).content);
+      expect(sentChunks.length).toBeGreaterThan(1);
+      for (const chunkText of sentChunks) {
+        expect(chunkText.length).toBeLessThanOrEqual(2000);
+        expect(extractBareLinks(chunkText)).toEqual([]);
+      }
+      expect(sentChunks.some(c => c.includes(boundaryLink))).toBe(true);
+      expect(sentChunks.some(c => c.includes(trailingLink))).toBe(true);
     });
   });
 });
