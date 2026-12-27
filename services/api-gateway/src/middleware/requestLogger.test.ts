@@ -151,3 +151,46 @@ describe('createRequestLogger seam', () => {
     expect(entry.req.url).toContain('token=[REDACTED]');
   });
 });
+
+describe('createRequestLogger export download token', () => {
+  // A 64-hex download token, mounted under /exports the way the gateway does.
+  const TOKEN = 'c'.repeat(64);
+
+  async function captureDownloadLine(
+    requestPath: string
+  ): Promise<{ output: string; entry: { req: { url: string } } }> {
+    const { stream, lines } = createCaptureStream();
+    const logger = createLogger('test', { destination: stream });
+
+    const app = express();
+    app.use(createRequestLogger(logger));
+    const exportsRouter = express.Router();
+    exportsRouter.get('/:token', (_req, res) => {
+      res.status(200).json({ ok: true });
+    });
+    app.use('/exports', exportsRouter);
+
+    await request(app).get(requestPath).expect(200);
+    await waitForLine(lines);
+
+    return { output: lines.join('\n'), entry: JSON.parse(lines[0]) as { req: { url: string } } };
+  }
+
+  it('logs the download url with the token masked and the token absent from the raw line', async () => {
+    const { output, entry } = await captureDownloadLine(`/exports/${TOKEN}`);
+
+    expect(entry.req.url).toBe('/exports/[REDACTED]');
+    expect(output).not.toContain(TOKEN);
+  });
+
+  it('keeps the query string while masking the token and redacting a token= value', async () => {
+    const secret = 'canary-hotel-0010';
+    const { output, entry } = await captureDownloadLine(
+      `/exports/${TOKEN}?token=${secret}&limit=5`
+    );
+
+    expect(entry.req.url).toBe('/exports/[REDACTED]?token=[REDACTED]&limit=5');
+    expect(output).not.toContain(TOKEN);
+    expect(output).not.toContain(secret);
+  });
+});
