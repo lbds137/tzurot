@@ -1,11 +1,10 @@
 ---
 id: TASK-1972
 title: Leave quoted messages out of fact extraction
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T16:33:17Z'
-updated_date: '2026-12-27T17:06:57Z'
+updated_date: '2026-12-27T17:49:59Z'
 labels:
   - area:ai-worker
   - size:M
