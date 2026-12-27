@@ -1,10 +1,10 @@
 ---
 id: TASK-1638
 title: 'Guard: reject cloud-results/** on non-cloud-test/* branches'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-03T17:37:42Z'
-updated_date: '2026-12-03T17:37:42Z'
+updated_date: '2026-12-27T15:14:01Z'
 labels:
   - area:tooling
   - size:S
@@ -22,3 +22,9 @@ What: three pieces: (1) the pre-push/CI guard failing when a push's diff touches
 
 Update 2026-12-03 (PR #2879 round 5): the report push now uses a `scratch/`-prefixed temp branch — the pre-push hook's sanctioned skip class (probe-verified: a scratch/ HEAD exits 0 at the skip branch, before any gate runs) — so the delivery path passes without this task. What remains live: the CI burn per report push (piece 2, branches-ignore — ci.yml triggers on every branch) and guard coverage for pushes that do not use the scratch/ naming (pieces 1 and 3).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3126 (4597594b9). Added pre-push + CI guard for cloud-results/**, ci.yml push exclusion for cloud-results/**, and scratch skip for cloud-results/*. Unfixed R2 lows logged on TASK-1776.
+<!-- SECTION:NOTES:END -->

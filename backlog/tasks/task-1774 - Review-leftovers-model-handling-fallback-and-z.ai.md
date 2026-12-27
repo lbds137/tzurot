@@ -4,7 +4,7 @@ title: 'Review leftovers: model handling, fallback and z.ai'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:08:00Z'
-updated_date: '2026-12-27T15:08:41Z'
+updated_date: '2026-12-27T15:15:07Z'
 labels:
   - area:ai-worker
   - size:M
@@ -45,4 +45,7 @@ From PR #3134 (extraction limit 180 s to 290 s), three comment and test lows:
 - [ ] Comments still say 180s: FactExtractionService.ts ("a batch can run 180s"), systemModelCall.ts ("a 180s extraction batch", "run for up to 180s"), RosterBlurbGenerator.ts ("extraction’s 180s"). Name EXTRACTION_TIMEOUT_MS instead.
 - [ ] FactExtractionService.test.ts: name the 300_000 bound as the built-in fetch wait for headers.
 - [ ] FactExtractionService.ts: reword "Kept under the 300s fetch waits for headers".
+
+From PR #3131 (TASK-1671, R3): (1) Follow-up: /settings apikey set transient wording for UNKNOWN/TIMEOUT (busy or unclassified 429) instead of "check your API key". (2) Drop or type local *_CLASS constants in services/ai-worker/src/services/zaiBusinessCodes.ts against ZaiBusinessClass. (3) Drop dead errorData.message read in modal.ts getErrorMessage and share 'Validation failed' fallback constant.
+From PR #3133 (TASK-1539, R4): (1) Document in buildExhaustedResult (describeImageWithFallback.ts:549-556) that slow SERVER_ERROR/NETWORK chains can still get a second walk, or add a pass-1 time budget. (2) Add a seam test showing a real vision timeout arrives as ApiErrorCategory.TIMEOUT (visionFallbackChain.test.ts). (3) Point the idempotence comment in MultimodalProcessor.ts:494-497 at ZaiFreeTierAdmission.test.ts.
 <!-- SECTION:NOTES:END -->

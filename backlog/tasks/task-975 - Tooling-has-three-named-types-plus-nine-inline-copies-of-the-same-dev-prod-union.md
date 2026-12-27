@@ -3,13 +3,14 @@ id: TASK-975
 title: >-
   Tooling has three named types plus nine inline copies of the same dev/prod
   union
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-09-14 02:46'
+created_date: '2026-09-14T02:46:00Z'
+updated_date: '2026-12-27T15:14:12Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 971000
@@ -26,3 +27,9 @@ Fix shape: pick ONE canonical named type and use it everywhere. The likely shape
 
 Acceptance: one named type per distinct meaning, every inline copy replaced by a named type, and the `local`-admitting sites still typed so they admit it. No behaviour change; the whole diff should be types and imports.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3127 (5021c9402). Consolidated dev/prod unions into RemoteEnvironment and extracted dockerfile-sources.ts. Unfixed R3 lows logged on TASK-1776.
+<!-- SECTION:NOTES:END -->

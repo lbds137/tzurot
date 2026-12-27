@@ -4,6 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
+updated_date: '2026-12-27T15:15:20Z'
 labels:
   - area:ci
   - size:M
@@ -75,3 +76,12 @@ How to use it: a PR that touches one of these areas can take any of its lines. T
 - [ ] #3123 cloud-guard (5, upstream): `git check-ref-format` failure message says "not a valid git branch name" even when `git` is missing from PATH. [review of PR 3123, 2026-12-27]
 - [ ] #3123 cloud-guard probe (6): `slow5` stub mode is unused in `.claude/hooks/cloud-guard.probe.sh`; drop it or annotate that it stays in step with upstream. [review of PR 3123, 2026-12-27]
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From PR #3124 (TASK-1951, R4): (1) Reword "What the Clean-VM Proof Could Not Cover" in docs/self-hosting.md as neutral unverified steps / delete as confirmed. (2) Run step 9 voice-engine command block once or label it "not yet run". (3) Use isShellFenceTag in extractFencedPnpmCommands (check-readme-classes.ts:313). (4) Optional: stop FILTER_COMMAND (check-self-hosting-guide.ts:22) from reading bare run as script name.
+From PR #3125 (TASK-1957, R2): (1) Optional: reject stray positional args (cli.args) in release:migration-preview + test. (2) Print kebab-case flag names in handler's "accepts no options" error (packages/tooling/src/commands/release.ts). (3) Show full argv in it.each titles in release.test.ts (e.g. --env prod).
+From PR #3126 (TASK-1638, R2): (1) Document/remove gap where CI guard skips direct develop/main pushes (fixup-check if:). (2) Add if: ${{ !cancelled() }} (or separate job) so cloud-results step runs even if fixup step fails. (3) Call cloud-results-push-gate.sh from CI YAML instead of duplicating logic + drop unreachable cloud-results/* case branch. (4) Add probe rows for origin/main, rsha, ls-tree fallbacks and rename into cloud-results/. (5) Update SKILL.md:285-288,:309 (cloud verdict provides skip; report pushes get no local checks or CI). (6) Update .husky/pre-push numbering/summary for 0b gate. (7) Check gate message (not just non-zero exit) in husky probe reject rows. (8) Add git fetch origin hint to gate error message.
+From PR #3127 (TASK-975, R3): (1) Update stale why for deployment/watch-patterns.test.ts in packages/tooling/src/turbo-inputs-coverage.test.ts:176-179 (real Dockerfile read moved to dockerfile-sources.test.ts). (2) Optional: add direct stripTrailingSlash edge-case tests ('/', 'a//') in dockerfile-sources.test.ts.
+<!-- SECTION:NOTES:END -->
