@@ -126,7 +126,7 @@ export class ResultsLeaseCoordinator {
     this.stopRenewal();
     // Intentional exception to 01-architecture.md § Timer Patterns: this lease
     // heartbeat must run inside the owning process to prove per-instance
-    // liveness, which a BullMQ repeatable job on a shared queue does not
+    // liveness, which a BullMQ scheduled job on a shared queue does not
     // represent. Unref'd and cleared on release or lease loss (pinned in
     // resultsListenerLease.test.ts).
     this.renewTimer = setInterval(() => {

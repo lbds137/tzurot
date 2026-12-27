@@ -1,6 +1,6 @@
 /**
  * Retention windows for stored job results (`job_results`), swept hourly by
- * ai-worker's CLEANUP_JOB_RESULTS repeatable job.
+ * ai-worker's CLEANUP_JOB_RESULTS scheduled job.
  *
  * Both windows are published commitments: docs/legal/PRIVACY_POLICY.md states
  * them to users, so the two must move together.

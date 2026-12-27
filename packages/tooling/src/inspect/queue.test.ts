@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 /**
- * Queue inspection tests
+ * Queue inspection tests.
  *
- * Note: BullMQ mocking is complex due to closure capture at import time.
- * These tests focus on exports and error handling. Full queue behavior
- * is verified through manual testing against actual Redis.
+ * Mocks BullMQ, Redis helpers, chalk, and Railway CLI calls to cover the
+ * `inspectQueue` export, printed output (queue name, environment, and the
+ * paused state in stats display), Railway env lookup, and missing-Redis-URL
+ * error handling without a live Redis connection.
  */
 
 const { mockGetJobCounts, mockIsPaused, mockYellow, mockDim } = vi.hoisted(() => ({
