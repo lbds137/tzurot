@@ -66,7 +66,15 @@ through the SAME strip → cap → escape pipeline, with no speaker label, no
 shared-text wrapping, and no facts section — `usedFallback: true` in the returned
 stats. When any rendered split note carries `<shared_text>`,
 `buildMemoryArchiveXml` appends `MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE` to
-`<instruction>`. `formatMemoriesContext` selects `MEMORY_ARCHIVE_SPLIT_INSTRUCTION` only
+`<instruction>`. Assistant `>` lines intentionally differ between extraction
+and split-mode recall: in fact extraction, assistant turns are already excluded
+from fact attribution except explicit assistant commitments (`MEM-ARCH-027`),
+so assistant `>` lines stay raw to avoid unnecessary XML churn in the
+extraction prompt; in split-mode recall (`MEM-ARCH-038`), the assistant excerpt
+is shown verbatim to the character as conversational context, so wrapping
+assistant `>` lines in `<shared_text kind="quote">` prevents the character from
+misreading quoted text in its own past turn as words it authored.
+`formatMemoriesContext` selects `MEMORY_ARCHIVE_SPLIT_INSTRUCTION` only
 when EVERY rendered note is split, otherwise `MEMORY_ARCHIVE_INSTRUCTION`, via
 `buildMemoryArchiveXml`. A doc retrieved under `shareLtmAcrossPersonalities`
 whose `personalityId` differs from the responder's (a foreign note,

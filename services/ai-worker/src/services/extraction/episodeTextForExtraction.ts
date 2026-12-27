@@ -9,6 +9,8 @@ import {
 import { escapeXmlContent } from '@tzurot/common-types/utils/promptSanitizer';
 
 const REFERENCED_MARKER = '[Referenced content: ';
+const FORWARDED_MARKER = '[Forwarded content: ';
+const CONTINUATION_CHUNK_PREFIX = /^\{(?:user|assistant)\} \(continued\): /;
 
 /**
  * The episode text fact extraction may read: the turns as the user and the
@@ -16,16 +18,26 @@ const REFERENCED_MARKER = '[Referenced content: ';
  * user-side `>`/`>>>` quotes and forwarded turns wrapped in
  * `<shared_text kind="quote|forward">`. Content is XML-escaped for the
  * extraction data fence. Returns null when a referenced block cannot be split
- * out cleanly. Off-template text without a referenced marker passes through on
+ * out cleanly, or for chunked oversized rows (`{user} (continued): ` /
+ * `{assistant} (continued): ` and chunk 0 of a split forward). Off-template
+ * text without a referenced/forwarded/continuation marker passes through on
  * purpose (XML-escaped) so legacy free-form notes still yield facts.
  */
 export function episodeTextForExtraction(content: string): string | null {
   const hasMarker = content.includes(REFERENCED_MARKER);
   const split = splitMemoryContent(content);
   if (split === null) {
-    // Off-template text without a marker passes through on purpose (legacy
-    // free-form notes still yield facts), XML-escaped for the data fence.
-    return hasMarker ? null : escapeXmlContent(content);
+    // Off-template text without a referenced/forwarded/continuation marker
+    // passes through on purpose (legacy free-form notes still yield facts),
+    // XML-escaped for the data fence.
+    if (
+      hasMarker ||
+      content.includes(FORWARDED_MARKER) ||
+      CONTINUATION_CHUNK_PREFIX.test(content)
+    ) {
+      return null;
+    }
+    return escapeXmlContent(content);
   }
   if (hasMarker) {
     if (isWrappedForwardedContent(split.user)) {

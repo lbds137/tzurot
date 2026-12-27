@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { splitTextByTokens } from '@tzurot/common-types/utils/textChunker';
 import { episodeTextForExtraction } from './episodeTextForExtraction.js';
 
 describe('episodeTextForExtraction', () => {
@@ -192,5 +193,28 @@ describe('episodeTextForExtraction', () => {
   it('returns off-template text with a quote line unchanged', () => {
     const content = 'a note\n> quoted line';
     expect(episodeTextForExtraction(content)).toBe(content);
+  });
+
+  describe('chunked oversized rows', () => {
+    it('drops every chunk of an oversized forwarded turn fail-closed', () => {
+      const longForward = `{user}: [Forwarded content: ${'word '.repeat(200)}]\n{assistant}: ok`;
+      const { chunks, wasChunked } = splitTextByTokens(longForward, 50);
+      expect(wasChunked).toBe(true);
+      expect(chunks.length).toBeGreaterThan(1);
+      for (const chunk of chunks) {
+        expect(episodeTextForExtraction(chunk)).toBeNull();
+      }
+    });
+
+    it('drops every chunk carrying referenced content from an oversized turn fail-closed', () => {
+      const longReferenced = `{user}: ${'word '.repeat(200)}\n\n[Referenced content: ${'secret '.repeat(80)}]\n{assistant}: ok`;
+      const { chunks, wasChunked } = splitTextByTokens(longReferenced, 50);
+      expect(wasChunked).toBe(true);
+      const refChunks = chunks.filter(c => c.includes('secret'));
+      expect(refChunks.length).toBeGreaterThan(0);
+      for (const chunk of refChunks) {
+        expect(episodeTextForExtraction(chunk)).toBeNull();
+      }
+    });
   });
 });
