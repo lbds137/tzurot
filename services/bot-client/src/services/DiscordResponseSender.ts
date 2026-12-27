@@ -6,7 +6,12 @@
  */
 
 import { type DMChannel, NewsChannel, TextChannel, ThreadChannel } from 'discord.js';
+import { type ModeEndedFooterNotice } from '@tzurot/common-types/constants/footerVocabulary';
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
+import {
+  type ModeEndedMarkerRef,
+  type ModeEndedNotice,
+} from '@tzurot/common-types/types/memory-modes';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { splitMessage } from '@tzurot/common-types/utils/discord';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -14,9 +19,11 @@ import { type WebhookManager } from '../utils/WebhookManager.js';
 import { redisService } from '../redis.js';
 import { appendFooterToChunks } from '../utils/appendFooterToChunks.js';
 import { classifyDmError, dmErrorCode } from '../utils/dmErrorClassifier.js';
+import { reportModeEndedShown } from '../utils/modeEndedGatewayCalls.js';
 import { reportPresetNoticesShown } from '../utils/presetNoticeGatewayCalls.js';
 import { reportPersonaDmUndeliverable } from '../utils/retentionGatewayCalls.js';
 import { omitPresetNotices } from '../utils/resultMetadataPassthrough.js';
+import { ModeEndedClaims } from './modeEndedClaims.js';
 import { stripDmPrefix, toSendFailure } from './partialDelivery.js';
 import { PresetNoticeClaims } from './presetNoticeClaims.js';
 import { buildResponseFooter, type ResponseFooterOptions } from './responseFooter.js';
@@ -63,6 +70,8 @@ interface SendResponseOptions extends ResponseFooterOptions {
   ttsAudioContentType?: string;
   /** Row ids of preset-change notices rendered in this reply, acked after full delivery. */
   presetNoticeIds?: string[];
+  /** One-time timed privacy-mode ended notice rendered and acked after full delivery. */
+  endedMode?: ModeEndedNotice;
 }
 
 /** Shared options for internal send methods */
@@ -79,6 +88,7 @@ interface ChunkedSendOptions {
 export class DiscordResponseSender {
   private webhookManager: WebhookManager;
   private readonly presetNoticeClaims = new PresetNoticeClaims();
+  private readonly modeEndedClaims = new ModeEndedClaims();
 
   constructor(webhookManager: WebhookManager) {
     this.webhookManager = webhookManager;
@@ -138,11 +148,20 @@ export class DiscordResponseSender {
 
     const chunkMessageIds: string[] = [];
     let claimedNoticeIds: string[] | undefined;
+    let claimedModeEnded: { discordId: string; markers: ModeEndedMarkerRef[] } | undefined;
 
     try {
       const claimResult = this.resolvePresetNoticeClaim(options);
       claimedNoticeIds = claimResult.claimedNoticeIds;
-      const footer = buildResponseFooter(claimResult.footerOptions);
+      const endedClaim = this.resolveModeEndedClaim(options);
+      claimedModeEnded = endedClaim.claimedMarkers;
+      const footer = buildResponseFooter({
+        ...claimResult.footerOptions,
+        modeEnded:
+          options.endedMode !== undefined
+            ? endedClaim.modeEnded
+            : claimResult.footerOptions.modeEnded,
+      });
       appendFooterToChunks(chunks, footer);
 
       const sendOpts: ChunkedSendOptions = { chunks, personality, chunkMessageIds, ttsFiles };
@@ -160,11 +179,17 @@ export class DiscordResponseSender {
       if (claimedNoticeIds !== undefined) {
         this.presetNoticeClaims.release(claimedNoticeIds);
       }
+      if (claimedModeEnded !== undefined) {
+        this.modeEndedClaims.release(claimedModeEnded.discordId, claimedModeEnded.markers);
+      }
       throw toSendFailure(error, { chunkMessageIds, plainChunks, totalChunks: chunks.length });
     }
 
     if (claimedNoticeIds !== undefined) {
       void reportPresetNoticesShown(claimedNoticeIds);
+    }
+    if (claimedModeEnded !== undefined) {
+      void reportModeEndedShown(claimedModeEnded.discordId, claimedModeEnded.markers);
     }
 
     logger.debug(
@@ -200,6 +225,39 @@ export class DiscordResponseSender {
       return { claimedNoticeIds: [...ids], footerOptions: options };
     }
     return { claimedNoticeIds: undefined, footerOptions: omitPresetNotices(options) };
+  }
+
+  /**
+   * Claim `options.endedMode` marker versions for `options.recipientUserId`
+   * synchronously before sending so concurrent replies never show or ack the
+   * same ended notice twice.
+   */
+  private resolveModeEndedClaim(options: SendResponseOptions): {
+    claimedMarkers: { discordId: string; markers: ModeEndedMarkerRef[] } | undefined;
+    modeEnded: ModeEndedFooterNotice | undefined;
+  } {
+    const ended = options.endedMode;
+    const recipientUserId = options.recipientUserId;
+    if (ended === undefined || recipientUserId === undefined || recipientUserId.length === 0) {
+      return { claimedMarkers: undefined, modeEnded: undefined };
+    }
+    if (!this.modeEndedClaims.claim(recipientUserId, ended.ackMarkers)) {
+      return { claimedMarkers: undefined, modeEnded: undefined };
+    }
+    const characterName =
+      options.personality.displayName.length > 0
+        ? options.personality.displayName
+        : options.personality.name;
+    return {
+      claimedMarkers: { discordId: recipientUserId, markers: [...ended.ackMarkers] },
+      modeEnded: {
+        endedMode: ended.endedMode,
+        remainingMode: ended.remainingMode,
+        scope: ended.scope,
+        characterName,
+        endedAt: ended.endedAt,
+      },
+    };
   }
 
   /** Send via webhook (guild channels) */

@@ -29,6 +29,7 @@ import type { Message } from 'discord.js';
 import { rowModeFields, type RowModeFields } from '../utils/incognitoFields.js';
 import { stripErrorSpoiler } from '@tzurot/common-types/constants/error';
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
+import { type ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { type TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -82,6 +83,8 @@ export interface SlotDeliveryContext {
   skippedTriggerMessageIds?: string[];
   /** The privacy mode this slot's turn ran under; stored on the slot's rows. */
   turnMode?: TurnMode;
+  /** One-time timed privacy-mode ended notice; passed only on `deliverSuccess`. */
+  endedMode?: ModeEndedNotice;
 }
 
 /**
@@ -155,6 +158,7 @@ export class SlotDeliveryService {
       ...buildResultMetadataPassthrough(result),
       isAutoResponse: slot.isAutoResponse,
       recipientUserId: slot.recipientUserId,
+      ...(slot.endedMode !== undefined && { endedMode: slot.endedMode }),
     });
 
     await this.persistDeliveredTurn(result, slot, chunkMessageIds, result.content);

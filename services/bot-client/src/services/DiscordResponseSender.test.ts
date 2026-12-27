@@ -36,6 +36,12 @@ vi.mock('../utils/presetNoticeGatewayCalls.js', () => ({
     (mockReportPresetNoticesShown as (...args: unknown[]) => unknown)(...args),
 }));
 
+const mockReportModeEndedShown = vi.fn().mockResolvedValue(true);
+vi.mock('../utils/modeEndedGatewayCalls.js', () => ({
+  reportModeEndedShown: (...args: unknown[]) =>
+    (mockReportModeEndedShown as (...args: unknown[]) => unknown)(...args),
+}));
+
 // Hoisted spy so individual tests can flip `isBotOwner` per case without
 // re-mocking the whole common-types module. Default returns false (matches
 // the prod path for non-owner users).
@@ -1803,6 +1809,183 @@ describe('DiscordResponseSender', () => {
         'Preset Shared was updated'
       );
       expect(mockReportPresetNoticesShown).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sendResponse - mode-ended notices', () => {
+    const ENDED_AT = '2026-12-27T12:00:00.000Z';
+    const ENDED_UNIX = Math.floor(Date.parse(ENDED_AT) / 1000);
+    const CHAR_MARKER = {
+      target: '550e8400-e29b-41d4-a716-446655440002',
+      switchName: 'incognito' as const,
+      endsAt: ENDED_AT,
+    };
+    const ALL_MARKER = {
+      target: 'all',
+      switchName: 'incognito' as const,
+      endsAt: ENDED_AT,
+    };
+    const makeNotice = (
+      overrides: Partial<{
+        scope: 'character' | 'all';
+        ackMarkers: (typeof CHAR_MARKER)[];
+      }> = {}
+    ) => ({
+      endedMode: 'incognito' as const,
+      remainingMode: 'normal' as const,
+      scope: overrides.scope ?? ('character' as const),
+      endedAt: ENDED_AT,
+      ackMarkers: overrides.ackMarkers ?? [CHAR_MARKER],
+    });
+
+    it('renders the approved line even when footerStyle is off and acks only after all chunks succeed', async () => {
+      const mockChannel = createMockTextChannel('channel-me-1');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-me-1' });
+      let resolveChunk2!: (value: { id: string }) => void;
+      mockWebhookManager.sendAsPersonality
+        .mockResolvedValueOnce({ id: 'me-1' })
+        .mockImplementationOnce(
+          () =>
+            new Promise<{ id: string }>(resolve => {
+              resolveChunk2 = resolve;
+            })
+        );
+
+      const sendPromise = sender.sendResponse({
+        content: 'a'.repeat(2500),
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        recipientUserId: 'user-me-1',
+        footerStyle: 'off',
+        modelUsed: 'vendor/model-a',
+        endedMode: makeNotice(),
+      });
+
+      await vi.waitFor(() => {
+        expect(mockWebhookManager.sendAsPersonality).toHaveBeenCalledTimes(2);
+      });
+      expect(mockReportModeEndedShown).not.toHaveBeenCalled();
+
+      resolveChunk2({ id: 'me-2' });
+      await sendPromise;
+
+      const lastChunk = mockWebhookManager.sendAsPersonality.mock.calls[1][2] as string;
+      expect(lastChunk).toContain(
+        `-# 👻 Incognito for Test Bot ended <t:${ENDED_UNIX}:R>. From this reply on, chats are remembered again.`
+      );
+      expect(lastChunk).not.toContain('vendor/model-a');
+      expect(mockReportModeEndedShown).toHaveBeenCalledTimes(1);
+      expect(mockReportModeEndedShown).toHaveBeenCalledWith('user-me-1', [CHAR_MARKER]);
+    });
+
+    it('releases claim and skips ack on first-chunk failure and PartialDeliveryError', async () => {
+      const mockChannel = createMockTextChannel('channel-me-fail');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-me-fail' });
+      const notice = makeNotice();
+
+      mockWebhookManager.sendAsPersonality
+        .mockRejectedValueOnce(new Error('discord 503'))
+        .mockResolvedValueOnce({ id: 'me-p-1' })
+        .mockRejectedValueOnce(new Error('chunk 2 failed'))
+        .mockResolvedValueOnce({ id: 'me-ok' });
+
+      await expect(
+        sender.sendResponse({
+          content: 'first fail',
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          recipientUserId: 'user-me-fail',
+          endedMode: notice,
+        })
+      ).rejects.toThrow('discord 503');
+      expect(mockReportModeEndedShown).not.toHaveBeenCalled();
+
+      await expect(
+        sender.sendResponse({
+          content: 'a'.repeat(2500),
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          recipientUserId: 'user-me-fail',
+          endedMode: notice,
+        })
+      ).rejects.toBeInstanceOf(PartialDeliveryError);
+      expect(mockReportModeEndedShown).not.toHaveBeenCalled();
+
+      await sender.sendResponse({
+        content: 'recovered',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        recipientUserId: 'user-me-fail',
+        endedMode: notice,
+      });
+
+      expect(mockWebhookManager.sendAsPersonality.mock.calls[3][2] as string).toContain(
+        'Incognito for Test Bot ended'
+      );
+      expect(mockReportModeEndedShown).toHaveBeenCalledTimes(1);
+      expect(mockReportModeEndedShown).toHaveBeenCalledWith('user-me-fail', [CHAR_MARKER]);
+    });
+
+    it('claims shared all-scope markers once across concurrent replies while claiming distinct char markers independently', async () => {
+      const mockChannel = createMockTextChannel('channel-me-conc');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-me-conc' });
+      const allNotice = makeNotice({ scope: 'all', ackMarkers: [ALL_MARKER] });
+      const otherCharMarker = {
+        target: '660e8400-e29b-41d4-a716-446655440099',
+        switchName: 'incognito' as const,
+        endsAt: ENDED_AT,
+      };
+      mockWebhookManager.sendAsPersonality.mockResolvedValue({ id: 'me-c' });
+
+      await Promise.all([
+        sender.sendResponse({
+          content: 'Reply A',
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          recipientUserId: 'user-me-conc',
+          endedMode: allNotice,
+        }),
+        sender.sendResponse({
+          content: 'Reply B',
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          recipientUserId: 'user-me-conc',
+          endedMode: allNotice,
+        }),
+        sender.sendResponse({
+          content: 'Reply C (distinct char)',
+          personality: mockPersonality,
+          ...senderTargetFrom(mockMessage),
+          recipientUserId: 'user-me-conc',
+          endedMode: makeNotice({ scope: 'character', ackMarkers: [otherCharMarker] }),
+        }),
+      ]);
+
+      const sent = mockWebhookManager.sendAsPersonality.mock.calls.map(call => call[2] as string);
+      expect(sent.filter(text => text.includes('Incognito for all characters ended'))).toHaveLength(
+        1
+      );
+      expect(sent.filter(text => text.includes('Incognito for Test Bot ended'))).toHaveLength(1);
+      expect(mockReportModeEndedShown).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips rendering and acking when recipientUserId is missing or empty', async () => {
+      const mockChannel = createMockTextChannel('channel-me-nouser');
+      const mockMessage = createMockMessage(mockChannel, { id: 'guild-me-nouser' });
+      mockWebhookManager.sendAsPersonality.mockResolvedValue({ id: 'me-nu' });
+
+      await sender.sendResponse({
+        content: 'No recipient',
+        personality: mockPersonality,
+        ...senderTargetFrom(mockMessage),
+        recipientUserId: '',
+        endedMode: makeNotice(),
+      });
+
+      expect(mockWebhookManager.sendAsPersonality.mock.calls[0][2] as string).not.toContain(
+        'Incognito for'
+      );
+      expect(mockReportModeEndedShown).not.toHaveBeenCalled();
     });
   });
 });

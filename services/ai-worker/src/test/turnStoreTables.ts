@@ -157,6 +157,7 @@ export const CACHED: Record<keyof typeof REDIS_KEY_PREFIXES, StoreRule> = {
   RATE_LIMIT: { keeps: 'ids' },
   INCOGNITO: { keeps: 'ids' },
   FRESH: { keeps: 'ids' },
+  MODE_ENDED: { keeps: 'ids' },
   SESSION_MSG_INDEX: { keeps: 'ids' },
   PROCESSED_MESSAGE: { keeps: 'ids' },
   MULTI_TAG_JOB_INDEX: { keeps: 'ids' },

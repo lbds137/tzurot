@@ -22,6 +22,10 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import {
+  ModeEndedNoticeSchema,
+  type ModeEndedNotice,
+} from '@tzurot/common-types/types/memory-modes';
 import { turnModeOrAllOffSchema, type TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { scanJsonEntries } from '../utils/scanJsonEntries.js';
@@ -140,6 +144,8 @@ export interface SlotSnapshot {
    * malformed value is normalised to all-off on read, never dropping the snapshot.
    */
   turnMode?: TurnMode;
+  /** One-time timed privacy-mode ended notice; malformed values are dropped on read. */
+  endedMode?: ModeEndedNotice;
   source: SlotSource;
   isAutoResponse: boolean;
   jobId: string;
@@ -528,6 +534,10 @@ function normalizeSnapshotSlot(slot: SlotSnapshot): void {
   // malformed value becomes all-off rather than dropping the snapshot.
   if (slot.turnMode !== undefined) {
     slot.turnMode = turnModeOrAllOffSchema.parse(slot.turnMode);
+  }
+  if (slot.endedMode !== undefined) {
+    const parsedEndedMode = ModeEndedNoticeSchema.safeParse(slot.endedMode);
+    slot.endedMode = parsedEndedMode.success ? parsedEndedMode.data : undefined;
   }
 }
 

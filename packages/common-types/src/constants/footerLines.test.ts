@@ -21,6 +21,8 @@ import {
   PRESET_NOTICE_KINDS,
   type FooterModeTag,
   type FooterStyle,
+  type ModeEndedFooterNotice,
+  type ModeEndedTransition,
   type PresetNotice,
 } from './footerVocabulary.js';
 import { ApiErrorCategory, GUEST_MODE_CATEGORY, QUOTA_FALLBACK_CATEGORIES } from './error.js';
@@ -728,6 +730,143 @@ describe('round trip: stripBotFooters(content + footer) === content', () => {
         .map(line => `\n-# ${line}`)
         .join('');
       expect(stripBotFooters(BODY + footer)).toBe(BODY);
+    });
+  });
+
+  describe('mode-ended notices', () => {
+    const ENDED_AT = '2026-12-27T15:00:00.000Z';
+    const UNIX = 1798383600;
+    const ALL_TRANSITIONS: readonly (ModeEndedTransition & {
+      expectedSuffix: string;
+      expectedPrefix: string;
+    })[] = [
+      {
+        endedMode: 'incognito',
+        remainingMode: 'normal',
+        expectedPrefix: '👻 Incognito for ',
+        expectedSuffix: 'From this reply on, chats are remembered again.',
+      },
+      {
+        endedMode: 'offRecord',
+        remainingMode: 'normal',
+        expectedPrefix: '🤫 Off the record with ',
+        expectedSuffix: 'From this reply on, chats are remembered again.',
+      },
+      {
+        endedMode: 'fresh',
+        remainingMode: 'normal',
+        expectedPrefix: '🌱 Fresh mode for ',
+        expectedSuffix: 'From this reply on, it uses what it remembers about you.',
+      },
+      {
+        endedMode: 'incognito',
+        remainingMode: 'offRecord',
+        expectedPrefix: '👻 Incognito for ',
+        expectedSuffix: "You're still off the record.",
+      },
+      {
+        endedMode: 'incognito',
+        remainingMode: 'fresh',
+        expectedPrefix: '👻 Incognito for ',
+        expectedSuffix: 'Fresh mode is still on; chats are remembered again.',
+      },
+    ];
+
+    it.each(ALL_TRANSITIONS)(
+      'renders exact approved line for $endedMode -> $remainingMode',
+      ({ endedMode, remainingMode, expectedPrefix, expectedSuffix }) => {
+        const notice = {
+          endedMode,
+          remainingMode,
+          characterName: 'Lilith',
+          scope: 'character',
+          endedAt: ENDED_AT,
+        } as ModeEndedFooterNotice;
+        expect(buildFooterLines({ style: 'off', modeEnded: notice })).toEqual([
+          `${expectedPrefix}Lilith ended <t:${UNIX}:R>. ${expectedSuffix}`,
+        ]);
+      }
+    );
+
+    it('renders "all characters" when scope is all', () => {
+      expect(
+        buildFooterLines({
+          style: 'off',
+          modeEnded: {
+            endedMode: 'incognito',
+            remainingMode: 'normal',
+            characterName: 'Ignored Name',
+            scope: 'all',
+            endedAt: ENDED_AT,
+          },
+        })
+      ).toEqual([
+        `👻 Incognito for all characters ended <t:${UNIX}:R>. From this reply on, chats are remembered again.`,
+      ]);
+    });
+
+    it('orders modeEnded after model/fallback and before presetNotices in every style', () => {
+      const modeEnded: ModeEndedFooterNotice = {
+        endedMode: 'fresh',
+        remainingMode: 'normal',
+        characterName: 'Lilith',
+        scope: 'character',
+        endedAt: ENDED_AT,
+      };
+      for (const style of FOOTER_STYLES) {
+        const lines = buildFooterLines({
+          style,
+          modelUsed: HAIKU,
+          quotaFallback: { fromModel: HAIKU, category: 'rate_limit' },
+          modeEnded,
+          presetNotices: [{ presetName: 'Storyteller', changeKind: 'updated' }],
+        });
+        const endedLine = `🌱 Fresh mode for Lilith ended <t:${UNIX}:R>. From this reply on, it uses what it remembers about you.`;
+        const presetLine =
+          'Preset Storyteller was updated — your replies now use the new settings.';
+        expect(lines.at(-2)).toBe(endedLine);
+        expect(lines.at(-1)).toBe(presetLine);
+      }
+    });
+
+    it.each(
+      ALL_TRANSITIONS.flatMap(transition =>
+        HOSTILE_NAMES.map(characterName => ({ transition, characterName }))
+      )
+    )(
+      'round-trips $transition.endedMode -> $transition.remainingMode with hostile name $characterName through stripBotFooters',
+      ({ transition, characterName }) => {
+        const notice = {
+          endedMode: transition.endedMode,
+          remainingMode: transition.remainingMode,
+          characterName,
+          scope: 'character',
+          endedAt: ENDED_AT,
+        } as ModeEndedFooterNotice;
+        for (const style of FOOTER_STYLES) {
+          const footer = buildFooterLines({ style, modelUsed: HAIKU, modeEnded: notice })
+            .map(line => `\n-# ${line}`)
+            .join('');
+          expect(stripBotFooters(BODY + footer)).toBe(BODY);
+        }
+      }
+    );
+
+    it('omits the line when endedAt is invalid or before epoch', () => {
+      for (const endedAt of ['not-a-date', '1969-12-31T23:59:59.000Z']) {
+        expect(
+          buildFooterLines({
+            style: 'off',
+            modeEnded: {
+              endedMode: 'fresh',
+              remainingMode: 'normal',
+              characterName: 'Lilith',
+              scope: 'character',
+              endedAt,
+            },
+          })
+        ).toEqual([]);
+      }
     });
   });
 });

@@ -17,6 +17,7 @@ import {
   type ApiErrorType,
 } from '@tzurot/common-types/constants/error';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -39,6 +40,8 @@ export interface RuntimeSlot {
    * can be per character, so two slots of one fan-out may differ.
    */
   turnMode?: TurnMode;
+  /** One-time timed privacy-mode ended notice for this slot. */
+  endedMode?: ModeEndedNotice;
   source: SlotSource;
   isAutoResponse: boolean;
   jobId: string;
@@ -126,6 +129,7 @@ export function buildSlotContext(entry: RuntimeEntry, slot: RuntimeSlot): SlotDe
     personality: slot.personality,
     personaId: slot.personaId,
     ...(slot.turnMode !== undefined && { turnMode: slot.turnMode }),
+    ...(slot.endedMode !== undefined && { endedMode: slot.endedMode }),
     userMessageContent: entry.userMessageContent,
     userMessageTime: entry.userMessageTime,
     isAutoResponse: slot.isAutoResponse,
@@ -190,6 +194,7 @@ export function toSnapshot(entry: RuntimeEntry): CoordinatorEntrySnapshot {
       // need Prisma + could attribute to a since-changed current persona).
       personaId: s.personaId,
       ...(s.turnMode !== undefined && { turnMode: s.turnMode }),
+      ...(s.endedMode !== undefined && { endedMode: s.endedMode }),
       source: s.source,
       isAutoResponse: s.isAutoResponse,
       jobId: s.jobId,
@@ -242,6 +247,8 @@ export type SlotOutcome =
       personaId: string;
       /** The slot's privacy mode, from the submitted job's tracking context. */
       turnMode?: TurnMode;
+      /** One-time timed privacy-mode ended notice, from the submitted job's tracking context. */
+      endedMode?: ModeEndedNotice;
       source: SlotSource;
       isAutoResponse: boolean;
     }
@@ -287,6 +294,24 @@ export interface ErroredSlotOutcome {
   spec: LLMGenerationResult;
 }
 
+/** Project a registered slot submission into its `SlotOutcome`. */
+export function buildSubmittedSlotOutcome(
+  submitted: Extract<SubmitChatJobResult, { kind: 'submitted' }>,
+  resolved: ResolvedSlot
+): Extract<SlotOutcome, { kind: 'submitted' }> {
+  const { personaId, turnMode, endedMode } = submitted.trackingContext;
+  return {
+    kind: 'submitted',
+    jobId: submitted.jobId,
+    personality: resolved.personality,
+    personaId,
+    ...(turnMode !== undefined && { turnMode }),
+    ...(endedMode !== undefined && { endedMode }),
+    source: resolved.source,
+    isAutoResponse: resolved.isAutoResponse,
+  };
+}
+
 /**
  * Partition slot submissions into the dense runtime slots (submitted, status
  * `'pending'`) and the errored outcomes still owed an in-character error line.
@@ -323,6 +348,7 @@ export function partitionSlotSubmissions(slotSubmissions: SlotOutcome[]): {
       personality: submission.personality,
       personaId: submission.personaId,
       ...(submission.turnMode !== undefined && { turnMode: submission.turnMode }),
+      ...(submission.endedMode !== undefined && { endedMode: submission.endedMode }),
       source: submission.source,
       isAutoResponse: submission.isAutoResponse,
       jobId: submission.jobId,
