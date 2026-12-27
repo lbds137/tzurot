@@ -550,12 +550,14 @@ async function attemptTier(options: AttemptTierOptions): Promise<TierAttempt> {
  * Build the placeholder result when the fallback chain finishes without a real description.
  *
  * Classifies transient vs permanent from `lastAttempt` alone — the final tier that
- * actually ran — so the retry decision matches the failure surfaced in the placeholder
- * and a permanent or slow `TIMEOUT` final tier is not overridden by an earlier tier's 429.
+ * actually ran — EXCEPT when any attempted tier hit `TIMEOUT` (`sawTimeout`), in which
+ * case the walk is classified `'permanent'` so a chain that already spent 90 s+ timing
+ * out never gets a second full walk even when a later fallback fails fast with 429.
  */
 function buildExhaustedResult(
   attachmentName: string | undefined,
-  lastAttempt: { category: ApiErrorCategory; source: 'user' | 'system' } | undefined
+  lastAttempt: { category: ApiErrorCategory; source: 'user' | 'system' } | undefined,
+  sawTimeout: boolean
 ): DescribeImageWithFallbackResult {
   if (lastAttempt === undefined) {
     return {
@@ -567,9 +569,10 @@ function buildExhaustedResult(
   return {
     description: buildFailureFallback(lastAttempt.category, lastAttempt.source, attachmentName),
     attribution: null,
-    failureKind: isTransientVisionFailure(lastAttempt.category, lastAttempt.source)
-      ? 'transient'
-      : 'permanent',
+    failureKind:
+      !sawTimeout && isTransientVisionFailure(lastAttempt.category, lastAttempt.source)
+        ? 'transient'
+        : 'permanent',
   };
 }
 
@@ -615,6 +618,7 @@ async function walkFallbackChain(
   // failed before any response existed.
   let lastAttempt:
     { category: ApiErrorCategory; source: 'user' | 'system'; routedModel?: string } | undefined;
+  const attemptedCategories = new Set<ApiErrorCategory>();
 
   for (let tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
     if (tierIndex === primaryTierIndex + 1) {
@@ -668,6 +672,7 @@ async function walkFallbackChain(
       source: attempt.source,
       routedModel: attempt.routedModel,
     };
+    attemptedCategories.add(attempt.category);
   }
 
   logger.warn(
@@ -679,5 +684,9 @@ async function walkFallbackChain(
   // attempted failure honoring its key source — so a 401 on the SYSTEM key doesn't tell the
   // user to fix a key they don't own (buildFailureFallback maps system-source AUTH to a
   // non-blaming "temporarily unavailable" message).
-  return buildExhaustedResult(attachment.name, lastAttempt);
+  return buildExhaustedResult(
+    attachment.name,
+    lastAttempt,
+    attemptedCategories.has(ApiErrorCategory.TIMEOUT)
+  );
 }
