@@ -34,8 +34,8 @@ usage: cloud-guard --pre-tool-use | --user-prompt-submit | --session-start | --s
                         (every allowed tool call touches its record, so this is the calling session's); exit 0 if
                         it is allow, 1 otherwise (deny, needs-judgment, none, stale, or a pending /clear). The launcher prompt runs this so a session
                         booted on a tree without the guard registered takes the stop protocol.
-  CLOUD_GUARD_STATE (default /tmp/cloud-guard) holds the records. CLOUD_GUARD_GATE_S (default 60) bounds the
-  gate run (a timeout is a deny). CLOUD_GUARD_GATE_CMD replaces the gate command (tests).
+  CLOUD_GUARD_STATE (default /tmp/cloud-guard) holds the records. CLOUD_GUARD_GATE_S (default 60, at most 95) bounds
+  the gate run (a timeout is a deny). CLOUD_GUARD_GATE_CMD replaces the gate command (tests).
 EOF
 }
 
@@ -54,10 +54,13 @@ case $state in /*) ;; *) state=$PWD/$state ;; esac   # absolute: the gate runs a
 fresh=${CLOUD_GUARD_FRESH_S-60}
 case $fresh in '' | *[!0-9]*) die2 "CLOUD_GUARD_FRESH_S must be an integer" ;; esac
 fresh=$((10#$fresh))   # base 10: a leading zero (08) is not octal
-# The judging call runs the gate, then may push a refusal marker (up to 25 s, push_marker): together they must stay
-# inside the hook's 120 s, with room for the 80 s lock wait's tail. Past it the call is still blocked, but the marker is lost.
+# The judging call runs the gate, then may push a refusal marker (up to 25 s, push_marker): gate_s + push
+# must fit inside the hook's 120 s budget, hence the 95 cap. The flock -w 80 wait at the --pre-tool-use
+# judging call (below) is a wait for ANOTHER call's judgment, not part of that budget — but it can carry
+# a judging call past 120 s, and the harness then blocks the call (fail closed). Past the budget the call
+# is still blocked, but the marker is lost.
 gate_s=${CLOUD_GUARD_GATE_S-60}
-case $gate_s in [1-9] | [1-9][0-9]) ;; *) die2 "CLOUD_GUARD_GATE_S must be 1 to 99 (seconds)" ;; esac
+case $gate_s in [1-9] | [1-8][0-9] | 9[0-5]) ;; *) die2 "CLOUD_GUARD_GATE_S must be 1 to 95 (seconds)" ;; esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || die2 "can't resolve the script directory"
 # deck-platform keeps the pair as bin/cloud-gate + bin/cloud-guard; vendors keep .claude/hooks/cloud-gate.sh +
 # cloud-guard.sh. Either layout resolves here, and the state bundle always holds the unsuffixed names.
@@ -66,6 +69,33 @@ self=$here/${BASH_SOURCE[0]##*/}
 gate=
 names=(cloud-gate cloud-gate.sh); [ "${self##*.}" = sh ] && names=(cloud-gate.sh cloud-gate)
 for g in "${names[@]}"; do [ -f "$here/$g" ] && [ -r "$here/$g" ] && { gate=$here/$g; break; }; done
+
+# Credentials never reach the pushed refused.txt or a push failure's quoted stderr: strip_creds is the
+# shared refusal-store list (lib/cloud-refusal-store.sh — the same list cloud-test applies to the marker
+# it reads back, and bin/cloud-launch to its refusal details). Sourced only for the real bin/ layout:
+# the vendor layout (.claude/hooks/) and the state-bundle copy recorded below carry no lib/, and the
+# copy's $here/../lib is its state dir's PARENT — world-writable ground any process can write, so a
+# lib/ planted there must never be sourced. An inherited exported function (BASH_FUNC_strip_creds%%)
+# is dropped too: only this tree's lib or the in-step fallback below defines strip_creds. The lib is
+# the source of truth.
+unset -f strip_creds 2>/dev/null || true
+if [ "${here##*/}" = bin ] && [ "$here" != "$state" ] && [ -r "$here/../lib/cloud-refusal-store.sh" ]; then
+	# shellcheck source=../lib/cloud-refusal-store.sh
+	. "$here/../lib/cloud-refusal-store.sh"
+fi
+if ! command -v strip_creds >/dev/null 2>&1; then
+	strip_creds() { # the same list as lib/cloud-refusal-store.sh's strip_creds — keep the two in step
+		sed -E \
+			-e 's#(https?|ssh|git)://[^/@[:space:]]+:[^/@[:space:]]+@#\1://#g' \
+			-e 's#([Aa]uthorization: *).*#\1[stripped]#g' \
+			-e 's#[Bb]earer +[A-Za-z0-9._=-]+#Bearer [stripped]#g' \
+			-e 's#gh[a-z]_[A-Za-z0-9_]{10,}#[stripped]#g' \
+			-e 's#github_pat_[A-Za-z0-9_]{10,}#[stripped]#g' \
+			-e 's#sk-ant-[A-Za-z0-9_-]{10,}#[stripped]#g' \
+			-e 's#glpat-[A-Za-z0-9_-]{10,}#[stripped]#g' \
+			-e 's#xox[baprs]-[A-Za-z0-9-]{10,}#[stripped]#g'
+	}
+fi
 
 if [ "$mode" = --status ]; then
 	[ -d "$state" ] || { echo "cloud-guard: no decision record (the guard did not run in this session: is it registered on the tree the session booted?)"; exit 1; }
@@ -171,9 +201,16 @@ case $mode in
 		tmpk=$(mktemp "$state/.cls.XXXXXX") && printf '%s\n' "$pcls" >"$tmpk" && mv -f "$tmpk" "$clsf" \
 			|| { rm -f "${tmpk:-}"; exit 0; }
 		# Only once the class is in place, and written the same way: the marker belongs to the prompt that set it.
+		# The branch part is validated with git check-ref-format first: the recording regex accepts names git
+		# itself refuses (a..b, a.lock, a trailing dot), the push would then fail, and the launcher would see
+		# no marker — so an invalid branch is not recorded, with why on stderr, and the prompt still never blocks.
 		if [ -n "$pmk" ]; then
-			tmpk=$(mktemp "$state/.mk.XXXXXX") && printf '%s\n' "$pmk" >"$tmpk" && mv -f "$tmpk" "$mkf" \
-				|| rm -f "${tmpk:-}"
+			if git check-ref-format "refs/heads/${pmk% *}" 2>/dev/null; then
+				tmpk=$(mktemp "$state/.mk.XXXXXX") && printf '%s\n' "$pmk" >"$tmpk" && mv -f "$tmpk" "$mkf" \
+					|| rm -f "${tmpk:-}"
+			else
+				echo "cloud-guard: refusal marker branch '${pmk% *}' is not a valid git branch name; not recorded" >&2
+			fi
 		fi
 	fi
 	exit 0 ;;
@@ -205,12 +242,15 @@ case $mode in
 		# The mark first — always rewritten, never left in place: each /clear's mark is a fresh file, so
 		# a judgment can tell (by inode+mtime identity, captured below) which clear it started with and
 		# consume only that one; a mark merely kept would let a judgment that started under an OLDER
-		# clear's mark consume a later clear's re-judgment right. And the launch class reset with the
+		# clear's mark consume a later clear's re-judgment right. Built mktemp + mv -f, the same atomic
+		# shape record() uses: a failed build (disk full) leaves any standing mark standing and the die2
+		# below reports — an rm-then-recreate would leave NOTHING, and the standing allow would survive
+		# the /clear. And the launch class reset with the
 		# unit: the new unit's own prompt line registers, else it judges implementation, the strict
 		# class — a stale test-only class must not loosen the new unit's judgment (the TASK-514
 		# motivating failure ran on the wrong class's gate).
-		rm -f "$pend" 2>/dev/null
-		: >"$pend" 2>/dev/null || die2 "can't write the re-judgment mark $pend"
+		tmpk=$(mktemp "$state/.pend.XXXXXX") || die2 "can't write the re-judgment mark $pend"
+		mv -f "$tmpk" "$pend" 2>/dev/null || { rm -f "$tmpk"; die2 "can't write the re-judgment mark $pend"; }
 		rm -f "$clsf" "$mkf" 2>/dev/null
 		exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
 		flock -w 5 9 || die2 "can't take the session lock: the re-judgment mark stands, the session's next tool call judges"
@@ -238,9 +278,14 @@ push_marker() { # $1 the refusing line, $2 "BRANCH SHA" as recorded at the judgm
 	run=${b#cloud-test/}
 	cd "$dir" 2>/dev/null || return 1
 	idx=$(mktemp -u "$state/.idx.XXXXXX")
+	# Both paths strip credentials (the blob's refused.txt content and the push's quoted stderr): the
+	# guard's own userinfo rule (any user[:pass]@ — broader than the shared list's user:pass-only rule,
+	# kept from the pre-TASK-1073 guard) then strip_creds, the shared refusal-store list sourced above
+	# (its in-step fallback in the vendor and state-bundle layouts).
 	e=$( {
 		blob=$(printf 'cloud-guard: the usage gate\n%s\n' "$1" \
-			| sed -E -e 's#://[^/@[:space:]]+@#://#g' -e 's#(gh[a-z]_|github_pat_|sk-ant-)[A-Za-z0-9_-]{10,}#[stripped]#g' \
+			| sed -E -e 's#://[^/@[:space:]]+@#://#g' \
+			| strip_creds \
 			| git hash-object -w --stdin) \
 		&& GIT_INDEX_FILE=$idx git read-tree "$sha" \
 		&& GIT_INDEX_FILE=$idx git update-index --add --cacheinfo "100644,$blob,cloud-results/$run/refused.txt" \
@@ -251,7 +296,7 @@ push_marker() { # $1 the refusing line, $2 "BRANCH SHA" as recorded at the judgm
 	} 2>&1 >/dev/null </dev/null ); local rc=$?
 	rm -f "$idx" "$idx.lock"
 	if [ $rc -eq 0 ]; then printf 'refusal marker pushed to %s' "$b"
-	else printf 'refusal marker NOT pushed (exit %s): %s' "$rc" "$(printf '%s' "$e" | tr '\n\t' '  ' | sed -E 's#://[^/@[:space:]]+@#://#g' | cut -c1-200)"; fi
+	else printf 'refusal marker NOT pushed (exit %s): %s' "$rc" "$(printf '%s' "$e" | tr '\n\t' '  ' | sed -E 's#://[^/@[:space:]]+@#://#g' | strip_creds | cut -c1-200)"; fi
 }
 
 refused_now=
@@ -272,6 +317,13 @@ if needs_judging; then
 			IFS= read -r c <"$clsf" || c=
 			case $c in test-only | implementation) cls=$c ;; *) die2 "unreadable class record $clsf" ;; esac
 		fi
+		# The refusal marker is captured here too, at judgment start under the lock, and the deny path uses
+		# this variable: a /clear that lands while the gate is in flight rm -f's this session's marker (the
+		# clear branch does it before its lock attempt) and the NEW unit's prompt hook may then record a
+		# fresh one for its own run branch — reading the file after the gate instead would push THIS unit's
+		# refusal line onto the NEW unit's branch. An empty capture (no marker yet) pushes nothing.
+		refused_now=
+		[ "$cls" = test-only ] && [ -s "$mkf" ] && IFS= read -r refused_now <"$mkf"
 		# The gate fetches origin's usage-meter branch in the project repo.
 		dir=${CLAUDE_PROJECT_DIR:-}
 		[ -n "$dir" ] && [ -d "$dir" ] || die2 "CLAUDE_PROJECT_DIR is unset or missing"
@@ -294,8 +346,8 @@ if needs_judging; then
 			record allow "$line" || die2 "can't write $rec"
 		else
 			record deny "${line:-cloud-gate printed nothing}${err:+ [stderr: $err]} (exit $rc)" || die2 "can't write $rec"
-			# Read under the lock: a /clear after it can't swap another unit's marker in.
-			[ "$cls" = test-only ] && [ -s "$mkf" ] && IFS= read -r refused_now <"$mkf"
+			# The marker ($refused_now) was captured at judgment start, under the lock: a /clear after the
+			# gate started can't swap another unit's marker into what this judgment reports on.
 		fi
 		# Only the exact mark the judgment started with is consumed (the capture above): one rewritten
 		# mid-flight — a second /clear — survives for the next call. A vanished mark reads as empty and
