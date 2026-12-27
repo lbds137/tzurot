@@ -36,6 +36,14 @@ function expiryFrom(args: unknown[]): number | null {
   return args[0] === 'PXAT' ? Number(args[1]) : null;
 }
 
+/** Delete each key from the backing map, returning how many existed. */
+function deleteKeys(
+  store: Map<string, { value: string; expiresAtMs: number | null }>,
+  keys: string[]
+): number {
+  return keys.reduce((count, key) => (store.delete(key) ? count + 1 : count), 0);
+}
+
 export function createMemoryModeRedisDouble(): MemoryModeRedisDouble {
   const store = new Map<string, { value: string; expiresAtMs: number | null }>();
   const calls = { mget: 0, get: 0 };
@@ -62,8 +70,7 @@ export function createMemoryModeRedisDouble(): MemoryModeRedisDouble {
     store.set(key, { value, expiresAtMs });
   };
 
-  const removeAll = (keys: string[]): number =>
-    keys.reduce((count, key) => (store.delete(key) ? count + 1 : count), 0);
+  const removeAll = (keys: string[]): number => deleteKeys(store, keys);
 
   const multi = (): FakeMulti => {
     const ops: (() => unknown)[] = [];
@@ -125,6 +132,9 @@ export function createMemoryModeRedisDouble(): MemoryModeRedisDouble {
       const prefix = pattern.replace(/\*$/, '');
       const keys = [...store.keys()].filter(key => key.startsWith(prefix) && live(key) !== null);
       return Promise.resolve(['0', keys]);
+    },
+    eval(_script: string, _numKeys: number, key: string, expectedValue: string): Promise<number> {
+      return Promise.resolve(live(key) === expectedValue && store.delete(key) ? 1 : 0);
     },
     multi,
   } as unknown as Redis;

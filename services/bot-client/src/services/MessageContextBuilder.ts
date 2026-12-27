@@ -8,6 +8,7 @@
 import { MESSAGE_LIMITS } from '@tzurot/common-types/constants/message';
 import { type ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
 import { isTypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { Message } from 'discord.js';
@@ -89,6 +90,25 @@ function turnModeSlice(
   return turnMode !== undefined ? { turnMode } : {};
 }
 
+/** Assemble and log the final `ContextBuildResult`, forwarding `endedMode` only when present. */
+function buildContextResult(
+  base: Omit<ContextBuildResult, 'endedMode'>,
+  historyLength: number,
+  referencedMessagesCount: number,
+  endedMode: ModeEndedNotice | undefined
+): ContextBuildResult {
+  logger.debug(
+    {
+      activePersonaId: base.context.activePersonaId,
+      activePersonaName: base.context.activePersonaName,
+      historyLength,
+      referencedMessagesCount,
+    },
+    'Context built successfully'
+  );
+  return endedMode !== undefined ? { ...base, endedMode } : base;
+}
+
 /**
  * Result of building message context
  */
@@ -113,6 +133,8 @@ interface ContextBuildResult {
    * `buildMessageContent` call produced any (including weigh-in).
    */
   triggerEmbedsXml?: string[];
+  /** One-time ended notice when a timed privacy mode expired before this turn. */
+  endedMode?: ModeEndedNotice;
 }
 
 /** Result of fetching extended context from Discord */
@@ -527,24 +549,19 @@ export class MessageContextBuilder {
       ...turnModeSlice(options.turnMode, userContext.turnMode),
     };
 
-    logger.debug(
+    return buildContextResult(
       {
-        activePersonaId: context.activePersonaId,
-        activePersonaName: context.activePersonaName,
-        historyLength: history.length,
-        referencedMessagesCount: refsAndMentions.rawReferencedMessages?.length ?? 0,
+        context,
+        userId: internalUserId,
+        personaId,
+        personaName,
+        messageContent,
+        triggerMessage,
+        triggerEmbedsXml,
       },
-      'Context built successfully'
+      history.length,
+      refsAndMentions.rawReferencedMessages?.length ?? 0,
+      userContext.endedMode
     );
-
-    return {
-      context,
-      userId: internalUserId, // Internal UUID for database operations
-      personaId,
-      personaName,
-      messageContent,
-      triggerMessage,
-      triggerEmbedsXml,
-    };
   }
 }

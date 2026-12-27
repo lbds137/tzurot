@@ -8,6 +8,7 @@ import {
   DISCORD_SNOWFLAKE,
   isValidDiscordId,
   filterValidDiscordIds,
+  sanitizeCharacterNameForDisplay,
   sanitizeModelIdForDisplay,
   sanitizePresetNameForDisplay,
   stripMarkdownDelimiters,
@@ -433,6 +434,25 @@ describe('footer text sanitizers', () => {
       expect(sanitizePresetNameForDisplay('   \n\t\u0000  ')).toBe('unnamed');
       expect(sanitizePresetNameForDisplay('[]()<>')).toBe('unnamed');
       expect(sanitizePresetNameForDisplay('discord.gg/')).toBe('unnamed');
+    });
+  });
+
+  describe('sanitizeCharacterNameForDisplay', () => {
+    it('keeps ordinary names, non-ASCII letters, and emoji intact', () => {
+      expect(sanitizeCharacterNameForDisplay('Lunar Fox, Esq. 🦊')).toBe('Lunar Fox, Esq. 🦊');
+    });
+
+    it('collapses newlines/control chars, strips links/invites, and escapes markdown', () => {
+      expect(sanitizeCharacterNameForDisplay('Lilith\n[x](http://y) discord.gg/free *hi*')).toBe(
+        'Lilith xhttp:y free \\*hi\\*'
+      );
+    });
+
+    it('falls back to this character when sanitization leaves nothing', () => {
+      expect(sanitizeCharacterNameForDisplay('')).toBe('this character');
+      expect(sanitizeCharacterNameForDisplay('   \n\t\u0000  ')).toBe('this character');
+      expect(sanitizeCharacterNameForDisplay('[]()<>')).toBe('this character');
+      expect(sanitizeCharacterNameForDisplay('discord.gg/')).toBe('this character');
     });
   });
 

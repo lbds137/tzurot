@@ -4,9 +4,15 @@
  */
 
 import type { Redis } from 'ioredis';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { effectiveSwitches, readSwitches } from './sessionModeStore.js';
+import { evaluateEndedMode } from './modeEndedStore.js';
+import {
+  effectiveSwitches,
+  readSwitches,
+  readSwitchesAndEndedMarkers,
+} from './sessionModeStore.js';
 
 const logger = createLogger('turnModeResolver');
 
@@ -15,6 +21,25 @@ export class TurnModeUnavailableError extends Error {
   constructor(cause: unknown) {
     super('Turn mode store unavailable', { cause });
     this.name = 'TurnModeUnavailableError';
+  }
+}
+
+async function withSingleRetry<T>(
+  read: () => Promise<T>,
+  discordUserId: string,
+  personalityId: string
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    logger.warn({ err: error, discordUserId, personalityId }, 'Turn mode read failed, retrying');
+  }
+
+  try {
+    return await read();
+  } catch (error) {
+    logger.error({ err: error, discordUserId, personalityId }, 'Turn mode read failed twice');
+    throw new TurnModeUnavailableError(error);
   }
 }
 
@@ -36,16 +61,37 @@ export async function resolveTurnMode(
     return { usesPast: !switches.fresh, leavesTrace: !switches.incognito, knowsYou: true };
   };
 
-  try {
-    return await read();
-  } catch (error) {
-    logger.warn({ err: error, discordUserId, personalityId }, 'Turn mode read failed, retrying');
-  }
+  return withSingleRetry(read, discordUserId, personalityId);
+}
 
-  try {
-    return await read();
-  } catch (error) {
-    logger.error({ err: error, discordUserId, personalityId }, 'Turn mode read failed twice');
-    throw new TurnModeUnavailableError(error);
-  }
+/**
+ * Resolve the live privacy mode and any expired timed-mode ended notice in one
+ * MGET. Retries once on failure and throws {@link TurnModeUnavailableError} if
+ * both reads fail.
+ */
+export async function resolveTurnModeWithEnded(
+  redis: Redis,
+  discordUserId: string,
+  personalityId: string
+): Promise<{ turnMode: TurnMode; endedMode?: ModeEndedNotice }> {
+  const read = async (): Promise<{ turnMode: TurnMode; endedMode?: ModeEndedNotice }> => {
+    const { live, markers } = await readSwitchesAndEndedMarkers(
+      redis,
+      discordUserId,
+      personalityId
+    );
+    const switches = effectiveSwitches(live);
+    const endedMode = evaluateEndedMode({
+      live,
+      markers,
+      personalityId,
+      nowMs: Date.now(),
+    });
+    return {
+      turnMode: { usesPast: !switches.fresh, leavesTrace: !switches.incognito, knowsYou: true },
+      ...(endedMode !== undefined && { endedMode }),
+    };
+  };
+
+  return withSingleRetry(read, discordUserId, personalityId);
 }

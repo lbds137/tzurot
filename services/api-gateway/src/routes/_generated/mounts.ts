@@ -64,6 +64,7 @@ import { handleRetentionRunBegin, handleRetentionRunEnd } from '../internal/rete
 import { handleRetentionPurge } from '../internal/retentionPurge.js';
 import { handleRetentionReconcileOffDb } from '../internal/retentionReconcileOffDb.js';
 import { handleRetentionNotify, handleRetentionNotifyFilter, handleRetentionNotifyReport } from '../internal/retentionNotify.js';
+import { handleAckModeEndedNotices } from '../internal/modeEndedAck.js';
 import { handleDbSync } from '../admin/dbSync.js';
 import { handleBroadcast } from '../admin/broadcast.js';
 import { handleCleanup } from '../admin/cleanup.js';
@@ -164,6 +165,7 @@ export function mountInternalRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/internal/retention/notify', handleRetentionNotify(deps));
   app.post('/api/internal/retention/notify/filter', handleRetentionNotifyFilter(deps));
   app.post('/api/internal/retention/notify/report', handleRetentionNotifyReport(deps));
+  app.post('/api/internal/mode-ended/ack', handleAckModeEndedNotices(deps));
   app.get('/api/internal/ai/job/:jobId', handleAiJobStatus(deps));
   app.post('/api/internal/ai/job/:jobId/confirm-delivery', handleAiConfirmDelivery(deps));
   app.post('/api/internal/release-broadcast/:releaseId/pending', handleReleaseBroadcastPending(deps));
