@@ -1,9 +1,10 @@
 ---
 id: TASK-1843
 title: Tell the user when restart recovery discards a single-reply job
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-22T01:11:14Z'
+updated_date: '2026-12-27T02:04:06Z'
 labels:
   - area:bot-client
   - size:M
@@ -24,3 +25,9 @@ Related: TASK-1798 (live timeouts, merged in PR 3015), TASK-1821 (rerolls after 
 
 Acceptance: a test per discard reason pins either the notice or the recorded reason for silence, and a recovery scan with many expired contexts stays inside the chosen fetch bound.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Silence cutoff: 2h (EXPIRED_NOTICE_MAX_AGE_MS; SINGLE_JOB_CONTEXT_TTL_SEC=7200s so 40m-2h outages survive in Redis while re-adoption stays gated at 40m). Fetch bound: 10 expired-context channel fetches per boot (MAX_EXPIRED_DISCARD_NOTICES=10, keeping boot REST calls under Discord rate limits and RECOVERY_TIMEOUT_MS=30s; entries >2h skip before consuming budget).
+<!-- SECTION:NOTES:END -->
