@@ -29,5 +29,5 @@ Blocked by: the release that carries the TASK-1839 reader pattern.
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Shipped in PR #3140 (8eb700ac8, 2e68a5fbc; green cloud-test tzb-mode-ended-r2-106be2090a-20261227T184307Z; claude[bot] R2 PASS). Carried lows logged in docs/local/next-pr-lows.md (R1 #2 / R2 #1 MemoryModeSessionManager.enable MULTI, R2 #2 resolveTurnMode no prod caller + all branch, R2 #3 stale wording on re-enable between arrival and delivery).
+Shipped in PR #3140 (8eb700ac8, 2e68a5fbc; green cloud-test tzb-mode-ended-r2-106be2090a-20261227T184307Z; claude[bot] R2 PASS). Carried lows are on TASK-1983 (R1 #2 / R2 #1 MemoryModeSessionManager.enable MULTI, R2 #2 resolveTurnMode no prod caller + all branch, R2 #3 stale wording on re-enable between arrival and delivery).
 <!-- SECTION:NOTES:END -->
