@@ -22,7 +22,10 @@ import type { SystemModelResult } from '../systemModel/systemModelCall.js';
 import { invokeSystemModel } from '../systemModel/systemModelCall.js';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 
-const { mockLoggerWarn } = vi.hoisted(() => ({ mockLoggerWarn: vi.fn() }));
+const { mockLoggerWarn, mockLoggerInfo } = vi.hoisted(() => ({
+  mockLoggerWarn: vi.fn(),
+  mockLoggerInfo: vi.fn(),
+}));
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
@@ -30,7 +33,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   return {
     ...actual,
     createLogger: () => ({
-      info: vi.fn(),
+      info: mockLoggerInfo,
       warn: mockLoggerWarn,
       error: vi.fn(),
       debug: vi.fn(),
@@ -631,6 +634,139 @@ describe('FactExtractionService', () => {
       .mockRejectedValueOnce(new Error('embedding failed'));
 
     await expect(s.service.processBatch(job)).rejects.toThrow('embedding failed');
+    expect(s.commitMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('referenced content stays out of the extraction prompt', () => {
+  const UNSPLITTABLE =
+    '{user}: first\n\n[Referenced content: inner block]\n{assistant}: second\n\n[Referenced content: outer block]';
+  const episode = (id: string, content: string) => ({
+    id,
+    content,
+    personaId: PERSONA_A,
+    isFiction: false,
+    createdAt: new Date('2026-01-10T00:00:00Z'),
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('a quote at the end of the user part is dropped from the prompt, the turns kept', async () => {
+    const s = makeSetup({
+      episodes: [
+        episode(
+          MEM(1),
+          '{user}: look at this\n\n[Referenced content: SECRET QUOTE]\n{assistant}: neat find'
+        ),
+      ],
+    });
+
+    await s.service.processBatch(job);
+
+    const prompt = s.invokeModel.mock.calls[0][0] as string;
+    expect(prompt).toContain('---\n{user}: look at this\n{assistant}: neat find');
+    expect(prompt).not.toContain('SECRET QUOTE');
+  });
+
+  it('a legacy quote at the end of the whole content is dropped from the prompt', async () => {
+    const s = makeSetup({
+      episodes: [episode(MEM(1), '{user}: hi\n{assistant}: reply\n\n[Referenced content: LEGACY]')],
+    });
+
+    await s.service.processBatch(job);
+
+    const prompt = s.invokeModel.mock.calls[0][0] as string;
+    expect(prompt).toContain('---\n{user}: hi\n{assistant}: reply');
+    expect(prompt).not.toContain('LEGACY');
+  });
+
+  it('an off-template episode without a marker reaches the prompt unchanged', async () => {
+    const s = makeSetup({ episodes: [episode(MEM(1), 'just a free-form note')] });
+
+    await s.service.processBatch(job);
+
+    const prompt = s.invokeModel.mock.calls[0][0] as string;
+    expect(prompt).toContain('---\njust a free-form note');
+    expect(s.commitMock).toHaveBeenCalledWith(expect.objectContaining({ memoryIds: [MEM(1)] }));
+  });
+
+  it('a block that cannot be split is left out of the prompt, its id still stamped (normal mode)', async () => {
+    const s = makeSetup({
+      episodes: [episode(MEM(1), UNSPLITTABLE), episode(MEM(2), '{user}: I love tea')],
+    });
+
+    await s.service.processBatch(job);
+
+    const prompt = s.invokeModel.mock.calls[0][0] as string;
+    expect(prompt).not.toContain('inner block');
+    expect(prompt).not.toContain('outer block');
+    expect(prompt).toContain('---\n{user}: I love tea');
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ memoryIds: [MEM(1), MEM(2)], forceReextract: false })
+    );
+  });
+
+  it('counts omitted episodes in the info log by count and personality, never content', async () => {
+    mockLoggerInfo.mockClear();
+    const s = makeSetup({
+      episodes: [episode(MEM(1), UNSPLITTABLE), episode(MEM(2), '{user}: I love tea')],
+    });
+
+    await s.service.processBatch(job);
+
+    expect(mockLoggerInfo).toHaveBeenCalledWith(
+      { omittedCount: 1, personalityId: PERSONALITY },
+      expect.any(String)
+    );
+    expect(JSON.stringify(mockLoggerInfo.mock.calls)).not.toContain('inner block');
+  });
+
+  it('a normal-mode group where every episode is left out makes no model call and no budget use, but stamps its rows', async () => {
+    const s = makeSetup({
+      episodes: [episode(MEM(1), UNSPLITTABLE), episode(MEM(2), UNSPLITTABLE)],
+    });
+
+    const written = await s.service.processBatch(job);
+
+    expect(written).toBe(0);
+    expect(s.invokeModel).not.toHaveBeenCalled();
+    expect(s.budget.tryConsume).not.toHaveBeenCalled();
+    expect(s.usageCreateMock).not.toHaveBeenCalled();
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ memoryIds: [MEM(1), MEM(2)], facts: [] })
+    );
+  });
+
+  it('forced mode: a mixed group commits only the readable ids', async () => {
+    const s = makeSetup({
+      episodes: [episode(MEM(1), UNSPLITTABLE), episode(MEM(2), '{user}: I love tea')],
+    });
+
+    await s.service.processBatch({ ...job, forceReextract: true });
+
+    expect(s.invokeModel).toHaveBeenCalledTimes(1);
+    expect(s.commitMock).toHaveBeenCalledTimes(1);
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({ memoryIds: [MEM(2)], forceReextract: true })
+    );
+  });
+
+  it('forced mode: an all-omitted batch makes no model call and no commit', async () => {
+    const s = makeSetup({
+      episodes: [episode(MEM(1), UNSPLITTABLE), episode(MEM(2), UNSPLITTABLE)],
+    });
+
+    const written = await s.service.processBatch({ ...job, forceReextract: true });
+
+    expect(written).toBe(0);
+    expect(s.invokeModel).not.toHaveBeenCalled();
     expect(s.commitMock).not.toHaveBeenCalled();
   });
 });
