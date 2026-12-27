@@ -783,26 +783,33 @@ describe('vision fallback chain (wiring / seam test)', () => {
     });
 
     it('does NOT retry a permanent MEDIA_NOT_FOUND termination', async () => {
-      mockParseApiError.mockReturnValue({
-        category: ApiErrorCategory.MEDIA_NOT_FOUND,
-        shouldRetry: false,
-      });
-      mockCreateChatModel.mockImplementation(({ modelName }: { modelName: string }) => ({
-        model: {
-          generate: (): Promise<never> => Promise.reject(new Error('404 not found')),
-        },
-        modelName,
-      }));
+      vi.useFakeTimers();
+      try {
+        mockParseApiError.mockReturnValue({
+          category: ApiErrorCategory.MEDIA_NOT_FOUND,
+          shouldRetry: false,
+        });
+        mockCreateChatModel.mockImplementation(({ modelName }: { modelName: string }) => ({
+          model: {
+            generate: (): Promise<never> => Promise.reject(new Error('404 not found')),
+          },
+          modelName,
+        }));
 
-      const results = await processAttachments([imageAttachment], personality, {
-        isGuestMode: false,
-        visionAuth: buildVisionAuth(),
-      });
+        const pending = processAttachments([imageAttachment], personality, {
+          isGuestMode: false,
+          visionAuth: buildVisionAuth(),
+        });
+        await vi.runAllTimersAsync();
+        const results = await pending;
 
-      expect(results).toHaveLength(1);
-      expect(results[0].description.startsWith('[Image')).toBe(true);
-      expect(results[0].attribution).toBeNull();
-      expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
+        expect(results).toHaveLength(1);
+        expect(results[0].description.startsWith('[Image')).toBe(true);
+        expect(results[0].attribution).toBeNull();
+        expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

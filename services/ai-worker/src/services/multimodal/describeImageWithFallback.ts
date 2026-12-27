@@ -546,7 +546,13 @@ async function attemptTier(options: AttemptTierOptions): Promise<TierAttempt> {
   };
 }
 
-/** Build the placeholder result when the fallback chain finishes without a real description. */
+/**
+ * Build the placeholder result when the fallback chain finishes without a real description.
+ *
+ * Classifies transient vs permanent from `lastAttempt` alone — the final tier that
+ * actually ran — so the retry decision matches the failure surfaced in the placeholder
+ * and a permanent or slow `TIMEOUT` final tier is not overridden by an earlier tier's 429.
+ */
 function buildExhaustedResult(
   attachmentName: string | undefined,
   lastAttempt: { category: ApiErrorCategory; source: 'user' | 'system' } | undefined

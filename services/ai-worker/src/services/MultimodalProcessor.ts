@@ -490,6 +490,12 @@ export async function processAttachments(
   // count as failed immediately without retrying. Thrown errors (audio/STT,
   // legacy single-model `describeImage`) keep up to `maxAttempts` via `shouldRetry`,
   // excluding deterministic STT rejections.
+  //
+  // Second-walk side effects: `zaiFreeTierAdmission.admit(userId, requestId)` is
+  // idempotent per `(userId, requestId)` because `visionAuth.requestId` is passed
+  // unchanged across both attempts; `visionFallbackQuota` meters per walk (a
+  // system-key downgrade spends a second unit on attempt 2, capped at 2 total by
+  // `attempt === 1`).
   const results = await withParallelRetry(
     attachments,
     attachment =>

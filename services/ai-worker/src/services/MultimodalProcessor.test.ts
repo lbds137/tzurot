@@ -479,46 +479,52 @@ describe('MultimodalProcessor', () => {
     });
 
     it('does not retry a permanently failed vision placeholder and preserves it with processingFailed', async () => {
-      vi.useRealTimers();
-      const attachments: AttachmentMetadata[] = [
-        {
-          url: 'https://cdn.discordapp.com/image1.png',
-          name: 'image1.png',
-          contentType: CONTENT_TYPES.IMAGE_PNG,
-          size: 1024,
-        },
-      ];
-      const visionAuth: ResolveVisionConfigOptions = {
-        personality: mockPersonality,
-        mainProvider: undefined,
-        mainApiKey: undefined,
-        isGuestMode: false,
-        userId: 'user-1',
-        apiKeyResolver: {
-          resolveApiKey: vi.fn(),
-          tryResolveUserKey: vi.fn(),
-        } as unknown as ApiKeyResolver,
-      };
+      vi.useFakeTimers();
+      try {
+        const attachments: AttachmentMetadata[] = [
+          {
+            url: 'https://cdn.discordapp.com/image1.png',
+            name: 'image1.png',
+            contentType: CONTENT_TYPES.IMAGE_PNG,
+            size: 1024,
+          },
+        ];
+        const visionAuth: ResolveVisionConfigOptions = {
+          personality: mockPersonality,
+          mainProvider: undefined,
+          mainApiKey: undefined,
+          isGuestMode: false,
+          userId: 'user-1',
+          apiKeyResolver: {
+            resolveApiKey: vi.fn(),
+            tryResolveUserKey: vi.fn(),
+          } as unknown as ApiKeyResolver,
+        };
 
-      const placeholder = '[Image "image1.png" was shared but couldn\'t be processed]';
-      mockDescribeImageWithFallback.mockResolvedValue({
-        description: placeholder,
-        attribution: null,
-        failureKind: 'permanent',
-      });
+        const placeholder = '[Image "image1.png" was shared but couldn\'t be processed]';
+        mockDescribeImageWithFallback.mockResolvedValue({
+          description: placeholder,
+          attribution: null,
+          failureKind: 'permanent',
+        });
 
-      const results = await processAttachments(attachments, mockPersonality, {
-        isGuestMode: false,
-        visionAuth,
-      });
+        const pending = processAttachments(attachments, mockPersonality, {
+          isGuestMode: false,
+          visionAuth,
+        });
+        await vi.runAllTimersAsync();
+        const results = await pending;
 
-      expect(mockDescribeImageWithFallback).toHaveBeenCalledTimes(1);
-      expect(results[0]).toMatchObject({
-        type: AttachmentType.Image,
-        description: placeholder,
-        attribution: null,
-        processingFailed: true,
-      });
+        expect(mockDescribeImageWithFallback).toHaveBeenCalledTimes(1);
+        expect(results[0]).toMatchObject({
+          type: AttachmentType.Image,
+          description: placeholder,
+          attribution: null,
+          processingFailed: true,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('attributes a single-model describe when no visionAuth bundle is supplied', async () => {
