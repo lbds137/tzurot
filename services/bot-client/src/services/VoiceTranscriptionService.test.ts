@@ -382,7 +382,7 @@ describe('VoiceTranscriptionService', () => {
       // Should send typing indicator
       expect((message.channel as { sendTyping?: unknown }).sendTyping).toHaveBeenCalledOnce();
 
-      // Should call gateway transcribe with attachment metadata and userId
+      // Should call gateway transcribe with attachment metadata, userId, and channelId
       expect(vi.mocked(transcribe)).toHaveBeenCalledWith(
         [
           {
@@ -396,7 +396,8 @@ describe('VoiceTranscriptionService', () => {
             waveform: 'base64data',
           },
         ],
-        'test-user-123'
+        'test-user-123',
+        'test-channel-456'
       );
 
       // Should reply with transcript (without pinging user)
@@ -441,7 +442,8 @@ describe('VoiceTranscriptionService', () => {
             isVoiceMessage: true,
           }),
         ],
-        'test-user-123'
+        'test-user-123',
+        'test-channel-456'
       );
     });
 
@@ -1220,7 +1222,7 @@ describe('VoiceTranscriptionService', () => {
         continueToPersonalityHandler: false,
       });
 
-      // Should call gateway transcribe with forwarded attachment metadata and userId
+      // Should call gateway transcribe with forwarded attachment metadata, userId, and channelId
       expect(vi.mocked(transcribe)).toHaveBeenCalledWith(
         [
           {
@@ -1234,7 +1236,8 @@ describe('VoiceTranscriptionService', () => {
             waveform: 'forwardedWaveformData',
           },
         ],
-        'test-user-123'
+        'test-user-123',
+        'test-channel-456'
       );
 
       // Should cache in Redis with forwarded attachment URL
@@ -1716,6 +1719,7 @@ function createMockMessage(options: MockMessageOptions = {}): Message {
     reference,
     flags: options.flags,
     channel,
+    channelId: 'test-channel-456',
     author: { id: options.authorId ?? 'test-user-123' },
     client: { user: { id: 'bot-user-999' } },
     reply: vi.fn().mockResolvedValue({ id: 'reply-123' }),

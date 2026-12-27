@@ -19,4 +19,5 @@ const TranscribeAttachmentSchema = z.object({
 export const TranscribeRequestSchema = z.object({
   attachments: z.array(TranscribeAttachmentSchema).min(1, 'At least one attachment is required'),
   userId: z.string().min(1).optional(),
+  channelId: z.string().min(1).optional(),
 });
