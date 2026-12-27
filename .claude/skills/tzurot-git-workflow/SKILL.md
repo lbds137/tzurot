@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-12-23'
+lastUpdated: '2026-12-26'
 ---
 
 # Git Workflow Procedures
@@ -451,7 +451,7 @@ gh pr create --base main --head develop --title "Release vX.Y.Z: Description" --
 Run migrations **before** merging — Railway auto-deploys every service the moment the release PR merges to `main`, so migrating _after_ leaves new code on the old schema for the deploy window (the beta.140 `column ... does not exist` incident). Migrate first, while prod still runs the old code:
 
 ```bash
-pnpm ops release:premigrate --dry-run   # preview the new migrations in the release range
+pnpm ops release:migration-preview      # preview the new migrations in the release range (always dry-run)
 pnpm ops release:premigrate             # apply to prod, THEN proceed to merge
 ```
 
