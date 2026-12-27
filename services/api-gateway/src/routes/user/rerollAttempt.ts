@@ -215,9 +215,13 @@ export interface AbortArgs {
  *
  * The row's other job results are read BEFORE the lock (an unindexed JSON-path
  * scan whose fields never change once written; a commit waiting on this lock
- * would otherwise sit behind it). Only the lookup of which successor row is
- * live runs under the lock. The read happens on every abort, though only a
- * late one uses it, because the lock is what says whether the abort is late.
+ * would otherwise sit behind it). When the old row is not live,
+ * `liveSuccessorMemory` checks those candidates first and, if none committed,
+ * re-reads `job_results` inside the transaction (catching a winner whose result
+ * landed between the pre-lock read and the lock), following soft-deleted
+ * committed successors along the reroll lineage to the live descendant. The
+ * pre-read happens on every abort, though only a late one uses it, because the
+ * lock is what says whether the abort is late.
  */
 export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome> {
   const { prisma, rowId, attemptId, ownerScope, row } = args;
@@ -232,6 +236,7 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
       where: { id: rowId },
       select: { messageMetadata: true, content: true, deletedAt: true },
     });
+    // A missing row gives `undefined`, so it reads as not live.
     const oldRowLive = current?.deletedAt === null;
     // Merged server-side (the only sanctioned write of an existing row's
     // metadata); the row lock held here keeps the list read above current.
@@ -249,7 +254,11 @@ export async function abortRerollAttempt(args: AbortArgs): Promise<AbortOutcome>
     if (!oldRowLive) {
       // A late abort: the row was replaced by another attempt's commit. Ids are
       // content-addressed, so this attempt may list a memory that attempt owns.
-      const owned = await liveSuccessorMemory(tx, successorCandidates);
+      const owned = await liveSuccessorMemory(tx, {
+        rowId,
+        attemptId,
+        candidates: successorCandidates,
+      });
       owned.memoryIds.forEach(id => keep.add(id));
       owned.pendingIds.forEach(id => keepPending.add(id));
     }

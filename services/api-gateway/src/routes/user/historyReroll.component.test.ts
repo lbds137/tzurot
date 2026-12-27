@@ -1320,6 +1320,25 @@ describe('reroll assistant reply (component, PGLite)', () => {
     const chunkId = (i: number) => `7c1e9b55-0000-4000-8000-00000000a51${i}`;
     const SIBLING_MEMORY = '7c1e9b55-0000-4000-8000-00000000a209';
 
+    type TransactionFn = (fn: unknown, options?: unknown) => Promise<unknown>;
+
+    /** Runs `write` after the route planned, before its transaction opens. */
+    async function afterPlanning<T>(
+      write: () => Promise<unknown>,
+      run: () => Promise<T>
+    ): Promise<T> {
+      const realTransaction = prisma.$transaction.bind(prisma) as unknown as TransactionFn;
+      const spy = vi
+        .spyOn(prisma, '$transaction')
+        .mockImplementationOnce(((fn: unknown) =>
+          write().then(() => realTransaction(fn))) as unknown as typeof prisma.$transaction);
+      try {
+        return await run();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
     async function seedNewMemory(id = NEW_MEMORY) {
       await prisma.memory.create({
         data: {
@@ -1394,7 +1413,6 @@ describe('reroll assistant reply (component, PGLite)', () => {
       const RETRIED_PENDING = '7c1e9b55-0000-4000-8000-00000000a702';
       const RETRIED_MEMORY = '7c1e9b55-0000-4000-8000-00000000a20a';
       const OLD_TEXT = '{user}: hi\n{assistant}: OLD-A';
-      type TransactionFn = (fn: unknown, options?: unknown) => Promise<unknown>;
       type HookClient = Pick<typeof prisma, 'memory' | 'pendingMemory'>;
 
       const seedPending = (
@@ -1429,23 +1447,6 @@ describe('reroll assistant reply (component, PGLite)', () => {
             ...over,
           },
         });
-
-      /** Runs `write` after the route planned, before its transaction opens. */
-      async function afterPlanning<T>(
-        write: () => Promise<unknown>,
-        run: () => Promise<T>
-      ): Promise<T> {
-        const realTransaction = prisma.$transaction.bind(prisma) as unknown as TransactionFn;
-        const spy = vi
-          .spyOn(prisma, '$transaction')
-          .mockImplementationOnce(((fn: unknown) =>
-            write().then(() => realTransaction(fn))) as unknown as typeof prisma.$transaction);
-        try {
-          return await run();
-        } finally {
-          spy.mockRestore();
-        }
-      }
 
       /**
        * Runs `write` once, inside the route's transaction, just before the delete
@@ -2171,6 +2172,78 @@ describe('reroll assistant reply (component, PGLite)', () => {
           expect.objectContaining({ committed: false, removedMemories: 0, oldRowLive: false })
         );
         expect(await visibility(NEW_MEMORY)).toBe('normal');
+      });
+
+      it('leaves the live successor memory when the winner job result lands between the pre-lock read and the lock', async () => {
+        await seedNewMemory();
+        const listed = { memoryIds: [NEW_MEMORY], pendingIds: [] };
+        await seedJobResult(listed, { jobId: 'job-x', attemptId: 'attempt-x' });
+
+        const { json } = await afterPlanning(
+          async () => {
+            await seedJobResult(listed, { jobId: 'job-y', attemptId: 'attempt-y' });
+            await commit(commitBody({ attemptId: 'attempt-y', jobId: 'job-y' }));
+          },
+          () => abort(abortBody({ attemptId: 'attempt-x', jobId: 'job-x' }))
+        );
+
+        expect(json).toHaveBeenCalledWith(
+          expect.objectContaining({ committed: false, removedMemories: 0, oldRowLive: false })
+        );
+        expect(await visibility(NEW_MEMORY)).toBe('normal');
+      });
+
+      it('leaves the live descendant memory when the immediate successor was rerolled again', async () => {
+        const MID_MEMORY = '7c1e9b55-0000-4000-8000-00000000a20c';
+        await seedNewMemory();
+        await prisma.memory.create({
+          data: {
+            id: MID_MEMORY,
+            personaId: OWNER_PERSONA,
+            personalityId: PERSONALITY_A,
+            content: '{user}: hi\n{assistant}: MID-A',
+            messageIds: [TRIGGER_DISCORD_ID],
+            senders: ['rerolluser'],
+          },
+        });
+        await seedJobResult(
+          { memoryIds: [NEW_MEMORY], pendingIds: [] },
+          { jobId: 'job-x', attemptId: 'attempt-x' }
+        );
+        await seedJobResult(
+          { memoryIds: [MID_MEMORY], pendingIds: [] },
+          { jobId: 'job-y', attemptId: 'attempt-y' }
+        );
+        await commit(
+          commitBody({
+            attemptId: 'attempt-y',
+            jobId: 'job-y',
+            content: 'MID-A',
+            newMemoryIds: [MID_MEMORY],
+          })
+        );
+        const rowB = generateRerolledConversationHistoryUuid(REPLY_A_ROW, 'attempt-y');
+        await seedJobResult(
+          { memoryIds: [NEW_MEMORY], pendingIds: [] },
+          { jobId: 'job-z', rowId: rowB, attemptId: 'attempt-z' }
+        );
+        await commit(
+          commitBody({
+            rowId: rowB,
+            attemptId: 'attempt-z',
+            jobId: 'job-z',
+            content: 'NEW-A',
+            newMemoryIds: [NEW_MEMORY],
+          })
+        );
+
+        const { json } = await abort(abortBody({ attemptId: 'attempt-x', jobId: 'job-x' }));
+
+        expect(json).toHaveBeenCalledWith(
+          expect.objectContaining({ committed: false, removedMemories: 0, oldRowLive: false })
+        );
+        expect(await visibility(NEW_MEMORY)).toBe('normal');
+        expect(await visibility(MID_MEMORY)).toBe('deleted');
       });
     });
 

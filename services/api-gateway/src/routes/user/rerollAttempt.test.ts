@@ -181,6 +181,7 @@ function abortFixture(storedResult: unknown = null) {
     $executeRaw: executeRaw,
     conversationHistory: {
       findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi
         .fn()
         .mockResolvedValue({ messageMetadata: {}, content: 'OLD', deletedAt: null }),
@@ -259,6 +260,16 @@ describe('abortRerollAttempt', () => {
     expect(executeRaw).toHaveBeenCalledTimes(1);
     const [, ...values] = executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
     expect(values).toEqual([['p1'], 'personality-1', 'owner-1']);
+  });
+
+  it('reports oldRowLive false when the old row lookup returns null', async () => {
+    const { tx, run } = abortFixture();
+    tx.conversationHistory.findUnique.mockResolvedValue(null);
+
+    const outcome = await run([]);
+
+    expect(outcome.oldRowLive).toBe(false);
+    expect(outcome.oldRowContentDigest).toBeNull();
   });
 });
 
