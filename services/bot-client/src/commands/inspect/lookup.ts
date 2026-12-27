@@ -19,7 +19,10 @@ import { type DiagnosticPayload } from '@tzurot/common-types/types/diagnostic';
 import { normalizeDateTime } from '@tzurot/common-types/utils/dateFormatting';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getConfig } from '@tzurot/common-types/config/config';
-import { instanceMessageLinkPattern } from '@tzurot/common-types/utils/discordInstanceOrigin';
+import {
+  MESSAGE_LINK_PATH_PATTERN,
+  instanceMessageLinkPattern,
+} from '@tzurot/common-types/utils/discordInstanceOrigin';
 import { type UserClient } from '@tzurot/clients';
 import type { LookupResult, DiagnosticLog } from './types.js';
 
@@ -31,8 +34,12 @@ const RETENTION_HINT = '• The log may have expired (7d retention)';
 /** Common "not found" message used for 404s */
 const NOT_FOUND_MESSAGE = 'Diagnostic log not found.\n';
 
-/** Discord message link regex - captures channel and message IDs */
-const MESSAGE_LINK_REGEX = /discord\.com\/channels\/(?:@me|\d+)\/(\d+)\/(\d+)/;
+/**
+ * Discord message link regex — captures guild-or-`@me`, channel, and message IDs
+ * via `MESSAGE_LINK_PATH_PATTERN` (group 3 is the message ID).
+ * The scheme stays unmatched on purpose so bare pasted links match too.
+ */
+const MESSAGE_LINK_REGEX = new RegExp(`discord(?:app)?\\.com${MESSAGE_LINK_PATH_PATTERN}`);
 
 /** UUID v4 regex for request IDs */
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,13 +93,12 @@ export function parseIdentifier(
 } {
   const linkMatch = MESSAGE_LINK_REGEX.exec(identifier);
   if (linkMatch !== null) {
-    return { type: 'messageId', value: linkMatch[2] };
+    return { type: 'messageId', value: linkMatch[3] };
   }
 
   if (instanceOrigin !== undefined) {
-    // instanceMessageLinkPattern's three capture groups are guild-or-@me,
-    // channel, message — group 3 is the message id, matching MESSAGE_LINK_REGEX's
-    // messageId semantics above.
+    // Both patterns compose MESSAGE_LINK_PATH_PATTERN, whose three capture
+    // groups are guild-or-@me, channel, message — group 3 is the message id.
     const instanceLinkMatch = new RegExp(instanceMessageLinkPattern(instanceOrigin)).exec(
       identifier
     );

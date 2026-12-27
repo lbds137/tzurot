@@ -11,8 +11,12 @@ import {
 } from '@tzurot/common-types/constants/discord';
 import { FINISH_REASONS } from '@tzurot/common-types/constants/finishReasons';
 import { isAnthropicFamilyModelId, isRouterAliasModel } from '@tzurot/common-types/constants/ai';
-import { type DiagnosticPayload } from '@tzurot/common-types/types/diagnostic';
+import {
+  type DiagnosticPayload,
+  type DiagnosticTokenBudget,
+} from '@tzurot/common-types/types/diagnostic';
 import type { EstimatedCost } from '@tzurot/common-types/schemas/api/diagnostic';
+import { knownContextWindow } from './contextWindow.js';
 import { formatEstimatedCost } from './costLine.js';
 import { formatTurnModeLine, memoriesSkipped } from './turnModeLine.js';
 
@@ -332,6 +336,30 @@ function buildResponseField(
 }
 
 /**
+ * Format the summary embed's Token Budget field value.
+ * Known windows render percentage shares plus a >70% history sycophancy
+ * warning; unknown windows render absolute counts with no percentages or warning.
+ */
+function formatTokenBudgetFieldValue(tokenBudget: DiagnosticTokenBudget): string {
+  const windowSize = knownContextWindow(tokenBudget);
+  if (windowSize === undefined) {
+    return (
+      `\`System: ${tokenBudget.systemPromptTokens.toLocaleString()}` +
+      ` | Memory: ${tokenBudget.memoryTokensUsed.toLocaleString()}` +
+      ` | History: ${tokenBudget.historyTokensUsed.toLocaleString()} tokens (window unknown)\``
+    );
+  }
+
+  const historyPercent = Math.round((tokenBudget.historyTokensUsed / windowSize) * 100);
+  const memoryPercent = Math.round((tokenBudget.memoryTokensUsed / windowSize) * 100);
+  const systemPercent = Math.round((tokenBudget.systemPromptTokens / windowSize) * 100);
+
+  const tokenBar = `System: ${systemPercent}% | Memory: ${memoryPercent}% | History: ${historyPercent}%`;
+  const dangerWarning = historyPercent > 70 ? '\n⚠️ **History > 70%** - Sycophancy risk!' : '';
+  return `\`${tokenBar}\`${dangerWarning}`;
+}
+
+/**
  * Build a summary embed with key diagnostic stats
  */
 export function buildDiagnosticEmbed(
@@ -339,14 +367,6 @@ export function buildDiagnosticEmbed(
   estimatedCost?: EstimatedCost | null
 ): EmbedBuilder {
   const { meta, memoryRetrieval, tokenBudget, llmConfig, llmResponse, timing, error } = payload;
-
-  const totalTokens = tokenBudget.contextWindowSize || 1;
-  const historyPercent = Math.round((tokenBudget.historyTokensUsed / totalTokens) * 100);
-  const memoryPercent = Math.round((tokenBudget.memoryTokensUsed / totalTokens) * 100);
-  const systemPercent = Math.round((tokenBudget.systemPromptTokens / totalTokens) * 100);
-
-  const tokenBar = `System: ${systemPercent}% | Memory: ${memoryPercent}% | History: ${historyPercent}%`;
-  const dangerWarning = historyPercent > 70 ? '\n⚠️ **History > 70%** - Sycophancy risk!' : '';
 
   const title = error ? '❌ LLM Diagnostic (FAILED)' : '🔍 LLM Diagnostic Summary';
 
@@ -408,7 +428,7 @@ export function buildDiagnosticEmbed(
   embed.addFields(
     {
       name: '📊 Token Budget',
-      value: `\`${tokenBar}\`${dangerWarning}`,
+      value: formatTokenBudgetFieldValue(tokenBudget),
       inline: false,
     },
     buildResponseField(llmResponse, estimatedCost),
