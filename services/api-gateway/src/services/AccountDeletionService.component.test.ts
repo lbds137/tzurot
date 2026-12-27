@@ -794,3 +794,720 @@ describe('AccountDeletionService retention mode (component, PGLite)', () => {
     expect(await prisma.retentionPurgeLog.count()).toBe(1);
   });
 });
+
+describe('AccountDeletionService namesake fact sweep (component, PGLite)', () => {
+  const NS_USER_A = 'de1e0000-0000-4000-8000-0000000003a1';
+  const NS_PERSONA_A1 = 'de1e0000-0000-4000-8000-0000000003a2';
+  const NS_PERSONA_A2 = 'de1e0000-0000-4000-8000-0000000003a3';
+  const NS_USER_B_PREF = 'de1e0000-0000-4000-8000-0000000003b1';
+  const NS_PERSONA_B_PREF = 'de1e0000-0000-4000-8000-0000000003b2';
+  const NS_USER_B_USERNAME = 'de1e0000-0000-4000-8000-0000000003b3';
+  const NS_PERSONA_B_USERNAME = 'de1e0000-0000-4000-8000-0000000003b4';
+  const NS_USER_B_SECOND = 'de1e0000-0000-4000-8000-0000000003b5';
+  const NS_PERSONA_B_SECOND_HOLDER = 'de1e0000-0000-4000-8000-0000000003b6';
+  const NS_PERSONA_B_SECOND_OTHER = 'de1e0000-0000-4000-8000-0000000003b7';
+  const NS_USER_C = 'de1e0000-0000-4000-8000-0000000003c1';
+  const NS_PERSONA_C = 'de1e0000-0000-4000-8000-0000000003c2';
+  const NS_PERSONALITY_C = 'de1e0000-0000-4000-8000-0000000003c3';
+
+  const NS_DISCORD_A = '900000000000000301';
+  const NS_DISCORD_B_PREF = '900000000000000302';
+  const NS_DISCORD_B_USERNAME = '900000000000000303';
+  const NS_DISCORD_B_SECOND = '900000000000000304';
+  const NS_DISCORD_C = '900000000000000305';
+
+  let nsSeq = 0;
+  const nsId = (): string =>
+    `de1e0000-0000-4000-8000-00000003${(nsSeq++).toString(16).padStart(4, '0')}`;
+
+  interface NamesakeCase {
+    label: string;
+    statement: string;
+    personaId: string | null;
+    entityTags: string[];
+    expected: 'stays' | 'goes';
+  }
+
+  const cases: NamesakeCase[] = [
+    {
+      label: 'B persona, shared preferred name -> stays',
+      statement: 'ns-b-pref-stays',
+      personaId: NS_PERSONA_B_PREF,
+      entityTags: ['user:alexpref'],
+      expected: 'stays',
+    },
+    {
+      label: 'B persona, mixed-case tag matching mixed-case stored preferred name -> stays',
+      statement: 'ns-b-mixed-case-stays',
+      personaId: NS_PERSONA_B_PREF,
+      entityTags: ['User:aLeXpReF'],
+      expected: 'stays',
+    },
+    {
+      label: 'B persona, shared username -> stays',
+      statement: 'ns-b-username-stays',
+      personaId: NS_PERSONA_B_USERNAME,
+      entityTags: ['user:samhandle'],
+      expected: 'stays',
+    },
+    {
+      label: 'B persona, name shared via a second persona owned by B -> stays',
+      statement: 'ns-b-second-persona-stays',
+      personaId: NS_PERSONA_B_SECOND_HOLDER,
+      entityTags: ['user:jordanalt'],
+      expected: 'stays',
+    },
+    {
+      label: 'B persona, tag only A goes by -> goes',
+      statement: 'ns-b-a-only-goes',
+      personaId: NS_PERSONA_B_PREF,
+      entityTags: ['user:alphaonly'],
+      expected: 'goes',
+    },
+    {
+      label: 'B persona, shared tag plus A-only tag on one fact -> goes',
+      statement: 'ns-b-both-tags-goes',
+      personaId: NS_PERSONA_B_PREF,
+      entityTags: ['user:alexpref', 'user:alphaonly'],
+      expected: 'goes',
+    },
+    {
+      label: 'C persona (does not share name), shared tag -> goes',
+      statement: 'ns-c-shared-goes',
+      personaId: NS_PERSONA_C,
+      entityTags: ['user:alexpref'],
+      expected: 'goes',
+    },
+    {
+      label: 'no persona, shared tag -> goes',
+      statement: 'ns-null-persona-goes',
+      personaId: null,
+      entityTags: ['user:alexpref'],
+      expected: 'goes',
+    },
+    {
+      label: 'A persona, shared tag -> goes',
+      statement: 'ns-a-persona-goes',
+      personaId: NS_PERSONA_A1,
+      entityTags: ['user:alexpref'],
+      expected: 'goes',
+    },
+  ];
+
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+    const service = new AccountDeletionService(prisma);
+
+    // User A (deleted): goes by 'alphaonly' (A-only), 'SamHandle', 'AlexPref', 'JordanAlt'.
+    await seedUserWithPersona(prisma, {
+      userId: NS_USER_A,
+      personaId: NS_PERSONA_A1,
+      discordId: NS_DISCORD_A,
+      username: 'alphaonly',
+      personaName: 'SamHandle',
+      personaPreferredName: 'AlexPref',
+      personaContent: 'A primary persona',
+    });
+    await prisma.persona.create({
+      data: {
+        id: NS_PERSONA_A2,
+        name: 'JordanAlt',
+        content: 'A second persona',
+        ownerId: NS_USER_A,
+      },
+    });
+
+    // B_PREF shares 'AlexPref' via mixed-case preferredName.
+    await seedUserWithPersona(prisma, {
+      userId: NS_USER_B_PREF,
+      personaId: NS_PERSONA_B_PREF,
+      discordId: NS_DISCORD_B_PREF,
+      username: 'bprefuser',
+      personaName: 'BPrefPersona',
+      personaPreferredName: 'AlExPrEf',
+      personaContent: 'B pref persona',
+    });
+
+    // B_USERNAME shares 'SamHandle' via username.
+    await seedUserWithPersona(prisma, {
+      userId: NS_USER_B_USERNAME,
+      personaId: NS_PERSONA_B_USERNAME,
+      discordId: NS_DISCORD_B_USERNAME,
+      username: 'SamHandle',
+      personaName: 'BUsernamePersona',
+      personaPreferredName: 'BUserNick',
+      personaContent: 'B username persona',
+    });
+
+    // B_SECOND holds facts on HolderPersona and shares 'JordanAlt' on a SECOND persona.
+    await seedUserWithPersona(prisma, {
+      userId: NS_USER_B_SECOND,
+      personaId: NS_PERSONA_B_SECOND_HOLDER,
+      discordId: NS_DISCORD_B_SECOND,
+      username: 'bseconduser',
+      personaName: 'HolderPersona',
+      personaPreferredName: 'HolderNick',
+      personaContent: 'B holder persona',
+    });
+    await prisma.persona.create({
+      data: {
+        id: NS_PERSONA_B_SECOND_OTHER,
+        name: 'JordanAlt',
+        content: 'B second persona',
+        ownerId: NS_USER_B_SECOND,
+      },
+    });
+
+    // User C does not share any of A's names, and owns the character holding all facts.
+    await seedUserWithPersona(prisma, {
+      userId: NS_USER_C,
+      personaId: NS_PERSONA_C,
+      discordId: NS_DISCORD_C,
+      username: 'charlieuser',
+      personaName: 'CharliePersona',
+      personaPreferredName: 'Chuck',
+      personaContent: 'C persona',
+    });
+    await prisma.personality.create({
+      data: {
+        id: NS_PERSONALITY_C,
+        name: 'NamesakeBot',
+        slug: 'namesake-bot',
+        ownerId: NS_USER_C,
+        characterInfo: 'Test character owned by C',
+        personalityTraits: 'Observant',
+      },
+    });
+
+    await prisma.memoryFact.createMany({
+      data: cases.map(row => ({
+        id: nsId(),
+        personalityId: NS_PERSONALITY_C,
+        personaId: row.personaId,
+        statement: row.statement,
+        entityTags: row.entityTags,
+      })),
+    });
+
+    await service.deleteAccount(NS_USER_A, NS_DISCORD_A, 'self-serve');
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  it.each(cases)('$label', async ({ statement, expected }) => {
+    const fact = await prisma.memoryFact.findFirst({ where: { statement } });
+    expect(fact === null ? 'goes' : 'stays').toBe(expected);
+  });
+});
+
+describe('AccountDeletionService per-table residue coverage (component, PGLite)', () => {
+  const ERASED = [
+    'users',
+    'personas',
+    'usage_logs',
+    'user_api_keys',
+    'user_credentials',
+    'llm_configs',
+    'tts_configs',
+    'preset_change_notices',
+    'personality_default_configs',
+    'personality_vision_default_configs',
+    'personality_default_tts_configs',
+    'personalities',
+    'personality_owners',
+    'personality_aliases',
+    'user_personality_configs',
+    'user_persona_history_configs',
+    'persona_personality_digests',
+    'conversation_history',
+    'pending_memories',
+    'channel_settings',
+    'admin_settings',
+    'memories',
+    'memory_facts',
+    'shapes_persona_mappings',
+    'job_results',
+    'llm_diagnostic_logs',
+    'command_events',
+    'import_jobs',
+    'export_jobs',
+    'release_delivery_log',
+    'user_feedback',
+    'user_guild_infos',
+  ] as const;
+
+  type ErasedTable = (typeof ERASED)[number];
+
+  const NOT_ERASED = {
+    system_prompts: 'written by the operator, no owner',
+    release_announcements: 'public notes',
+    secret_rotations: 'key names and dates',
+    sync_tombstones:
+      'row ids only, so the other environment deletes the row too; pruned on a schedule',
+    denylisted_entities: 'a block outlives the account it blocks',
+    retention_purge_log:
+      'the record that an inactive account was removed; not written by self-serve deletion',
+  } as const satisfies Record<string, string>;
+
+  type NotErasedTable = keyof typeof NOT_ERASED;
+  type KnownTable = ErasedTable | NotErasedTable;
+
+  interface ResidueAccount {
+    userId: string;
+    personaId: string;
+    personalityId: string;
+    discordId: string;
+    channelId: string;
+    guildId: string;
+    marker: string;
+    releaseId: string;
+  }
+
+  const RELEASE_ID = 'de1e0000-0000-4000-8000-000000000400';
+
+  const ACCOUNT_A: ResidueAccount = {
+    userId: 'de1e0000-0000-4000-8000-0000000004a1',
+    personaId: 'de1e0000-0000-4000-8000-0000000004a2',
+    personalityId: 'de1e0000-0000-4000-8000-0000000004a3',
+    discordId: '900000000000000401',
+    channelId: '910000000000000401',
+    guildId: '920000000000000401',
+    marker: 'residue-alpha',
+    releaseId: RELEASE_ID,
+  };
+
+  const ACCOUNT_B: ResidueAccount = {
+    userId: 'de1e0000-0000-4000-8000-0000000004b1',
+    personaId: 'de1e0000-0000-4000-8000-0000000004b2',
+    personalityId: 'de1e0000-0000-4000-8000-0000000004b3',
+    discordId: '900000000000000402',
+    channelId: '910000000000000402',
+    guildId: '920000000000000402',
+    marker: 'residue-beta',
+    releaseId: RELEASE_ID,
+  };
+
+  let resSeq = 0;
+  const resId = (): string =>
+    `de1e0000-0000-4000-8000-00000004${(resSeq++).toString(16).padStart(4, '0')}`;
+
+  function accountNeedles(who: ResidueAccount): readonly string[] {
+    return [who.userId, who.discordId, who.personaId, who.personalityId, who.marker];
+  }
+
+  async function seedAccount(db: PrismaClient, who: ResidueAccount): Promise<void> {
+    await seedUserWithPersona(db, {
+      userId: who.userId,
+      personaId: who.personaId,
+      discordId: who.discordId,
+      username: who.marker,
+      personaName: `${who.marker}-persona`,
+      personaPreferredName: `${who.marker}-pref`,
+      personaDescription: `${who.marker} desc`,
+      personaContent: `${who.marker} bio`,
+    });
+
+    const llmConfigId = resId();
+    await db.llmConfig.create({
+      data: {
+        id: llmConfigId,
+        name: `${who.marker}-llm`,
+        description: `${who.marker} llm desc`,
+        ownerId: who.userId,
+        model: 'test/model',
+      },
+    });
+
+    const ttsConfigId = resId();
+    await db.ttsConfig.create({
+      data: {
+        id: ttsConfigId,
+        name: `${who.marker}-tts`,
+        description: `${who.marker} tts desc`,
+        ownerId: who.userId,
+        provider: 'self-hosted',
+      },
+    });
+
+    await db.personality.create({
+      data: {
+        id: who.personalityId,
+        name: `${who.marker}-char`,
+        slug: `${who.marker}-slug`,
+        ownerId: who.userId,
+        characterInfo: `${who.marker} info`,
+        personalityTraits: `${who.marker} traits`,
+      },
+    });
+
+    await db.personalityOwner.create({
+      data: { personalityId: who.personalityId, userId: who.userId },
+    });
+
+    await db.personalityAlias.create({
+      data: {
+        id: resId(),
+        alias: `${who.marker}-alias`,
+        personalityId: who.personalityId,
+        userId: who.userId,
+      },
+    });
+
+    await db.personalityDefaultConfig.create({
+      data: { personalityId: who.personalityId, llmConfigId },
+    });
+
+    await db.personalityVisionDefaultConfig.create({
+      data: { personalityId: who.personalityId, llmConfigId },
+    });
+
+    await db.personalityDefaultTtsConfig.create({
+      data: { personalityId: who.personalityId, ttsConfigId },
+    });
+
+    await db.presetChangeNotice.create({
+      data: {
+        userId: who.userId,
+        llmConfigId,
+        presetName: `${who.marker}-preset`,
+        changeKind: 'updated',
+      },
+    });
+
+    await db.userPersonalityConfig.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        personalityId: who.personalityId,
+        personaId: who.personaId,
+        llmConfigId,
+        visionConfigId: llmConfigId,
+        ttsConfigId,
+      },
+    });
+
+    await db.userPersonaHistoryConfig.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        personalityId: who.personalityId,
+        personaId: who.personaId,
+      },
+    });
+
+    await db.personaPersonalityDigest.create({
+      data: {
+        id: resId(),
+        personaId: who.personaId,
+        personalityId: who.personalityId,
+        digestText: `${who.marker} digest`,
+        digestStatus: 'done',
+      },
+    });
+
+    await db.conversationHistory.create({
+      data: {
+        id: resId(),
+        channelId: who.channelId,
+        personalityId: who.personalityId,
+        personaId: who.personaId,
+        role: 'user',
+        content: `${who.marker} message`,
+      },
+    });
+
+    await db.pendingMemory.create({
+      data: {
+        id: resId(),
+        personaId: who.personaId,
+        personalityId: who.personalityId,
+        text: `${who.marker} pending`,
+        metadata: { note: who.marker },
+      },
+    });
+
+    // channel_settings and admin_settings keep their row and lose their FK
+    // references (ON DELETE SET NULL), so only the FK columns carry who's ids.
+    await db.channelSettings.create({
+      data: {
+        id: resId(),
+        channelId: who.channelId,
+        createdBy: who.userId,
+        activatedPersonalityId: who.personalityId,
+      },
+    });
+
+    await db.adminSettings.create({
+      data: {
+        id: resId(),
+        updatedBy: who.userId,
+      },
+    });
+
+    await db.memory.create({
+      data: {
+        id: resId(),
+        personaId: who.personaId,
+        personalityId: who.personalityId,
+        content: `${who.marker} memory`,
+        senders: [who.marker],
+      },
+    });
+
+    await db.memoryFact.create({
+      data: {
+        id: resId(),
+        personaId: who.personaId,
+        personalityId: who.personalityId,
+        statement: `${who.marker} fact`,
+        entityTags: [`user:${who.marker}`],
+      },
+    });
+
+    await db.shapesPersonaMapping.create({
+      data: {
+        id: resId(),
+        shapesUserId: resId(),
+        personaId: who.personaId,
+      },
+    });
+
+    await db.usageLog.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        personalityId: who.personalityId,
+        provider: 'openrouter',
+        model: `test/${who.marker}`,
+        tokensIn: 1,
+        tokensOut: 2,
+        requestType: 'chat',
+      },
+    });
+
+    await db.userApiKey.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        provider: 'openrouter',
+        iv: 'fake-iv-value',
+        content: `enc-${who.marker}`,
+        tag: 'fake-tag-value',
+      },
+    });
+
+    await db.userCredential.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        service: 'shapes_inc',
+        credentialType: 'session_cookie',
+        iv: 'fake-iv-value',
+        content: `cred-${who.marker}`,
+        tag: 'fake-tag-value',
+      },
+    });
+
+    await db.jobResult.create({
+      data: {
+        jobId: `job-${who.marker}`,
+        requestId: `req-job-${who.marker}`,
+        userId: who.userId,
+        result: { text: who.marker },
+        status: 'PENDING_DELIVERY',
+      },
+    });
+
+    await db.llmDiagnosticLog.create({
+      data: {
+        requestId: `req-diag-${who.marker}`,
+        userId: who.discordId,
+        personalityId: who.personalityId,
+        model: 'test/model',
+        provider: 'openrouter',
+        durationMs: 10,
+        data: { note: who.marker },
+      },
+    });
+
+    await db.commandEvent.create({
+      data: {
+        userId: who.discordId,
+        channelKind: 'dm',
+        command: 'chat',
+        characterId: who.personalityId,
+        outcome: 'ok',
+        latencyMs: 5,
+      },
+    });
+
+    await db.importJob.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        personalityId: who.personalityId,
+        sourceSlug: `${who.marker}-import`,
+        sourceService: 'shapes_inc',
+      },
+    });
+
+    await db.exportJob.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        sourceSlug: `${who.marker}-export`,
+        sourceService: 'account',
+        fileContent: `${who.marker} export`,
+        downloadToken: who.marker.padEnd(64, '0'),
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+
+    await db.releaseDeliveryLog.create({
+      data: {
+        id: resId(),
+        releaseId: who.releaseId,
+        userId: who.userId,
+      },
+    });
+
+    await db.userFeedback.create({
+      data: {
+        id: resId(),
+        userId: who.userId,
+        content: `${who.marker} feedback`,
+        contentHash: who.marker.padEnd(64, 'f'),
+      },
+    });
+
+    await db.userGuildInfo.create({
+      data: {
+        userId: who.userId,
+        guildId: who.guildId,
+        roles: [`${who.marker}-role`],
+      },
+    });
+  }
+
+  async function scanTable(
+    db: PGlite,
+    table: KnownTable,
+    needles: readonly string[]
+  ): Promise<number> {
+    const placeholders = needles.map((_, idx) => `$${idx + 1}::text`).join(', ');
+    const result = await db.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+       FROM "${table}" t
+       WHERE EXISTS (
+         SELECT 1 FROM unnest(ARRAY[${placeholders}]) AS n(needle)
+         WHERE strpos(lower(t::text), lower(n.needle)) > 0
+       )`,
+      [...needles]
+    );
+    return Number(result.rows[0]?.count ?? -1);
+  }
+
+  async function scanAllErased(
+    db: PGlite,
+    needles: readonly string[]
+  ): Promise<Record<ErasedTable, number>> {
+    const entries = await Promise.all(
+      ERASED.map(async table => [table, await scanTable(db, table, needles)] as const)
+    );
+    return Object.fromEntries(entries) as Record<ErasedTable, number>;
+  }
+
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+  let beforeA: Record<ErasedTable, number>;
+  let afterA: Record<ErasedTable, number>;
+  let beforeB: Record<ErasedTable, number>;
+  let afterB: Record<ErasedTable, number>;
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+    const service = new AccountDeletionService(prisma);
+
+    await prisma.releaseAnnouncement.create({
+      data: {
+        id: RELEASE_ID,
+        version: 'v0.0.0-residue',
+        level: 'patch',
+        githubReleaseId: '999',
+        body: 'public release notes',
+      },
+    });
+
+    await seedAccount(prisma, ACCOUNT_A);
+    await seedAccount(prisma, ACCOUNT_B);
+
+    await prisma.denylistedEntity.create({
+      data: {
+        type: 'USER',
+        discordId: ACCOUNT_A.discordId,
+        reason: 'block must outlive deleted account',
+        addedBy: '900000000000000001',
+      },
+    });
+
+    const needlesA = accountNeedles(ACCOUNT_A);
+    const needlesB = accountNeedles(ACCOUNT_B);
+
+    beforeA = await scanAllErased(pglite, needlesA);
+    beforeB = await scanAllErased(pglite, needlesB);
+
+    await service.deleteAccount(ACCOUNT_A.userId, ACCOUNT_A.discordId, 'self-serve');
+
+    afterA = await scanAllErased(pglite, needlesA);
+    afterB = await scanAllErased(pglite, needlesB);
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  it('classifies every public base table into ERASED or NOT_ERASED', async () => {
+    // If this fails after a schema addition: classify the new table into
+    // ERASED (and seed it in seedAccount if it holds personal content) or
+    // NOT_ERASED (with the reason it stays).
+    const result = await pglite.query<{ table_name: string }>(
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = 'public'
+         AND table_type = 'BASE TABLE'
+       ORDER BY table_name`
+    );
+    const actualTables = result.rows.map(row => row.table_name).sort();
+    const classifiedTables = [...ERASED, ...Object.keys(NOT_ERASED)].sort();
+
+    expect(
+      classifiedTables,
+      'Classify any new public base table in ERASED (and seed it in seedAccount) or NOT_ERASED'
+    ).toEqual(actualTables);
+  });
+
+  it.each(ERASED)('%s leaves zero residue for A and keeps B intact', table => {
+    expect(beforeA[table]).toBeGreaterThan(0);
+    expect(afterA[table]).toBe(0);
+    expect(beforeB[table]).toBeGreaterThan(0);
+    expect(afterB[table]).toBe(beforeB[table]);
+  });
+
+  it('preserves denylisted_entities for A after account deletion', async () => {
+    const denylistRow = await prisma.denylistedEntity.findFirst({
+      where: { type: 'USER', discordId: ACCOUNT_A.discordId },
+    });
+    expect(denylistRow).not.toBeNull();
+  });
+});

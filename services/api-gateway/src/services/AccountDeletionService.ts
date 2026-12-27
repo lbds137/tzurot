@@ -9,7 +9,10 @@
  * mappings). The service adds the sweeps the graph can't express:
  *
  *   - facts ABOUT the user living under other personas' scopes, matched
- *     case-insensitively by entity tag (model-produced free text)
+ *     case-insensitively by entity tag (model-produced free text), sparing
+ *     a matching tag when the fact sits under another user's persona and
+ *     that user goes by the same name (username, persona name, or preferred
+ *     name)
  *   - pending_memories (loose refs, no FK) in both arms: the user's
  *     personas AND their owned personalities
  *   - llm_diagnostic_logs keyed by the loose Discord-ID string
@@ -130,6 +133,7 @@ function blastRadiusFilter(
  * Case-insensitive `user:` tag vocabulary: username + persona names +
  * preferred names. entityTags are model-produced free text with no
  * normalization, so the sweep lowercases both sides.
+ * Keep this name list equal to the namesake check in `sweepLooseRefs`.
  */
 function buildTagVocabulary(
   username: string,
@@ -154,6 +158,7 @@ function buildTagVocabulary(
 async function sweepLooseRefs(
   tx: Prisma.TransactionClient,
   args: {
+    userId: string;
     username: string;
     personas: { name: string; preferredName: string | null }[];
     scope: ReturnType<typeof blastRadiusFilter>;
@@ -165,18 +170,33 @@ async function sweepLooseRefs(
   diagnosticLogs: number;
   commandEvents: number;
 }> {
-  const { username, personas, scope, discordUserId } = args;
+  const { userId, username, personas, scope, discordUserId } = args;
 
   // Facts ABOUT the user under any scope (other personas, other owners'
   // characters, NULL-persona world facts). Case-insensitive because the
-  // tags are model-produced free text. Accepted tradeoff: an unrelated
-  // user literally sharing a swept name loses those facts too.
+  // tags are model-produced free text. Per tag, a match does not count
+  // when the fact sits under another user's persona and that user goes by
+  // the same name (username, or any of their personas' name or preferred
+  // name); a fact is deleted when at least one matching tag still counts.
+  // Keep the SQL name list equal to `buildTagVocabulary`.
   const tagList = buildTagVocabulary(username, personas);
   const factsSweptByTag = await tx.$executeRaw`
     DELETE FROM memory_facts f
     WHERE EXISTS (
       SELECT 1 FROM unnest(f.entity_tags) AS t(tag)
       WHERE lower(t.tag) = ANY(${tagList}::text[])
+        AND NOT EXISTS (
+          SELECT 1
+          FROM personas holder
+          JOIN users u ON u.id = holder.owner_id AND u.id <> ${userId}::uuid
+          JOIN personas named ON named.owner_id = u.id
+          WHERE holder.id = f.persona_id
+            AND lower(t.tag) IN (
+              'user:' || lower(u.username),
+              'user:' || lower(named.name),
+              'user:' || lower(named.preferred_name)
+            )
+        )
     )
   `;
 
@@ -404,6 +424,7 @@ async function executeAccountDeletionTx(
   ]);
 
   const swept = await sweepLooseRefs(tx, {
+    userId,
     username: user.username,
     personas,
     scope,
