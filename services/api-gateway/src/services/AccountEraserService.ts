@@ -28,6 +28,7 @@ import {
 import { deleteAllAvatarVersions } from '../utils/avatarPaths.js';
 import { getOrCreateUserService } from './AuthMiddleware.js';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
+import { clearAllModeEndedMarkers } from './modeEndedStore.js';
 import {
   AccountDeletionService,
   RetentionIneligibleError,
@@ -168,14 +169,16 @@ export class AccountEraserService {
         if (redis === undefined) {
           return true;
         }
-        // Settle both sweeps independently — a transient failure on one mode
-        // must not skip the other (a 'forever' session has no TTL to fall back
-        // on, so a skipped sweep would orphan the key indefinitely).
-        const results = await Promise.allSettled(
-          (['incognito', 'fresh'] as const).map(mode =>
+        // Settle both live sweeps and the ended-marker sweep independently —
+        // a transient failure on one must not skip the others (a 'forever'
+        // session has no TTL to fall back on, and ended markers keep the
+        // user's id for 24h past expiry).
+        const results = await Promise.allSettled([
+          ...(['incognito', 'fresh'] as const).map(mode =>
             new MemoryModeSessionManager(redis, mode).disableAll(discordUserId)
-          )
-        );
+          ),
+          clearAllModeEndedMarkers(redis, discordUserId),
+        ]);
         let ok = true;
         for (const result of results) {
           if (result.status === 'rejected') {

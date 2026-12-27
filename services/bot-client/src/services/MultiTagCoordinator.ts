@@ -64,6 +64,7 @@ import {
 } from './multiTagAssemblyHelpers.js';
 import {
   buildRuntimeEntry,
+  buildSubmittedSlotOutcome,
   markTimedOutSlots,
   partitionSlotSubmissions,
   toSnapshot,
@@ -520,16 +521,7 @@ export class MultiTagCoordinator {
       if (registration !== 'registered') {
         return { kind: registration, jobId: result.jobId, personality: resolved.personality };
       }
-      const { personaId, turnMode } = result.trackingContext;
-      return {
-        kind: 'submitted',
-        jobId: result.jobId,
-        personality: resolved.personality,
-        personaId,
-        ...(turnMode !== undefined && { turnMode }),
-        source: resolved.source,
-        isAutoResponse: resolved.isAutoResponse,
-      };
+      return buildSubmittedSlotOutcome(result, resolved);
     } catch (err) {
       return buildSlotSubmissionErrorOutcome(input.message.id, resolved, err);
     }

@@ -546,4 +546,17 @@ export class ServiceClient {
       outputSchema: ROUTE_MANIFEST.retentionNotifyReport.output,
     });
   }
+
+  async ackModeEndedNotices(input: z.input<typeof ROUTE_MANIFEST.ackModeEndedNotices.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.ackModeEndedNotices.output>>> {
+    const fullPath = '/api/internal/mode-ended/ack';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.ackModeEndedNotices.output,
+      timeoutMs: ROUTE_MANIFEST.ackModeEndedNotices.timeoutMs,
+    });
+  }
 }

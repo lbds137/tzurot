@@ -10,6 +10,7 @@
  */
 
 import { type ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -28,6 +29,8 @@ interface UserContextResult {
   history: ConversationMessage[];
   /** Privacy mode the gateway read for this user, on arrival. */
   turnMode: TurnMode;
+  /** One-time ended notice when a timed privacy mode expired before this turn. */
+  endedMode?: ModeEndedNotice;
 }
 
 /** User info for context resolution. */
@@ -79,7 +82,13 @@ export async function resolveUserContext(
     throw new Error(`Failed to resolve routing context (status ${result.status}): ${result.error}`);
   }
 
-  const { userId, personaId, personaName, timezone, contextEpoch, turnMode } = result.data;
+  const { userId, personaId, personaName, timezone, contextEpoch, turnMode, endedMode } =
+    result.data;
+  // Fail loudly if the gateway omits turnMode rather
+  // than forwarding undefined into downstream persistence/mode checks.
+  if (turnMode === undefined) {
+    throw new Error('Routing context response missing turnMode');
+  }
   // contextEpoch is the STM-reset timestamp; the gateway returns it as an ISO
   // string (or null). History filtering downstream still wants a Date.
   const resolvedEpoch = contextEpoch !== null ? new Date(contextEpoch) : undefined;
@@ -115,5 +124,6 @@ export async function resolveUserContext(
     // vs full channel history based on options), so this stays empty here.
     history: [],
     turnMode,
+    ...(endedMode !== undefined && { endedMode }),
   };
 }

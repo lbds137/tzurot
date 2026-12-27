@@ -144,6 +144,31 @@ describe('buildResponseFooter', () => {
         "\n-# Preset Legacy is no longer shared; you'll keep using it."
     );
   });
+
+  it.each(['compact', 'words', 'off'] as const)(
+    'threads modeEnded through in footerStyle %s',
+    footerStyle => {
+      const endedAt = '2026-12-27T12:00:00.000Z';
+      const unix = Math.floor(Date.parse(endedAt) / 1000);
+      const footer = buildResponseFooter({
+        modelUsed: 'vendor/model-b',
+        footerStyle,
+        modeEnded: {
+          endedMode: 'incognito',
+          remainingMode: 'normal',
+          scope: 'character',
+          characterName: 'Nyx',
+          endedAt,
+        },
+      });
+      expect(footer).toContain(
+        `\n-# 👻 Incognito for Nyx ended <t:${unix}:R>. From this reply on, chats are remembered again.`
+      );
+      if (footerStyle === 'off') {
+        expect(footer).not.toContain('vendor/model-b');
+      }
+    }
+  );
 });
 
 describe('incognitoKind through the real passthrough and footer', () => {

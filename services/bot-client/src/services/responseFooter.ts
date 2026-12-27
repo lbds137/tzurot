@@ -15,6 +15,7 @@ import {
   FOOTER_LABELS,
   FOOTER_SEPARATOR,
   type FooterStyle,
+  type ModeEndedFooterNotice,
   type PresetNotice,
 } from '@tzurot/common-types/constants/footerVocabulary';
 import { type QuotaFallbackCategoryValue } from '@tzurot/common-types/constants/error';
@@ -97,6 +98,8 @@ export interface ResponseFooterOptions {
   footerStyle?: FooterStyle;
   /** One-time preset-change notices rendered in every footer style. */
   presetNotices?: readonly PresetNotice[];
+  /** One-time timed privacy-mode ended notice rendered in every footer style. */
+  modeEnded?: ModeEndedFooterNotice;
   /**
    * Bot-owner-visible TTS dispatch notices (e.g., "Mistral skipped because
    * reference audio >30s"). Surfaced as a `-# Voice:` line only when the user
@@ -157,6 +160,7 @@ export function buildResponseFooter(options: ResponseFooterOptions): string {
     incognitoModeActive: options.incognitoModeActive,
     incognitoKind: options.incognitoKind,
     isLateReply: options.isLateReply,
+    modeEnded: options.modeEnded,
     presetNotices: options.presetNotices,
   });
   return lines.map(line => `\n-# ${line}`).join('') + buildOwnerOnlyVoiceLine(options);

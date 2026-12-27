@@ -2101,6 +2101,53 @@ describe('MessageHandler', () => {
       );
     });
 
+    it('forwards endedMode on slash success and omits it on slash failure', async () => {
+      const endedMode = {
+        endedMode: 'fresh' as const,
+        remainingMode: 'normal' as const,
+        scope: 'character' as const,
+        endedAt: '2026-12-27T12:00:00.000Z',
+        ackMarkers: [
+          {
+            target: 'pers-slash',
+            switchName: 'fresh' as const,
+            endsAt: '2026-12-27T12:00:00.000Z',
+          },
+        ],
+      };
+      const ctx = createSlashContext({ endedMode });
+      mockJobTracker.getContext.mockReturnValue(ctx);
+      mockResponseSender.sendResponse.mockResolvedValue({ chunkMessageIds: ['m-1'] });
+
+      await messageHandler.handleJobResult('job-slash-em-ok', {
+        requestId: 'req-slash-em-ok',
+        success: true,
+        content: 'Hello after fresh ended',
+      } as unknown as LLMGenerationResult);
+
+      expect(mockResponseSender.sendResponse).toHaveBeenLastCalledWith(
+        expect.objectContaining({ endedMode })
+      );
+
+      mockResponseSender.sendResponse.mockClear();
+      mockJobTracker.getContext.mockReturnValue(ctx);
+      await messageHandler.handleJobResult('job-slash-em-fail', {
+        requestId: 'req-slash-em-fail',
+        success: false,
+        error: 'provider failed',
+        errorInfo: {
+          type: 'transient',
+          category: 'rate_limit',
+          userMessage: 'Rate limited',
+          referenceId: 'ref-em-1',
+          shouldRetry: true,
+        },
+      } as unknown as LLMGenerationResult);
+
+      expect(mockResponseSender.sendResponse).toHaveBeenCalledTimes(1);
+      expect(mockResponseSender.sendResponse.mock.calls[0][0]).not.toHaveProperty('endedMode');
+    });
+
     it('forwards the reasoning trace across the persistence seam on the slash path', async () => {
       // Rule 7: persistence is mocked here, so a dropped or misspelled field
       // name would cross this seam invisibly and every other test would pass.

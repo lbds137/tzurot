@@ -22,6 +22,7 @@
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { ModeEndedNoticeSchema } from '@tzurot/common-types/types/memory-modes';
 import { turnModeOrAllOffSchema } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { DEFAULT_SCAN_COUNT, scanJsonEntries } from '../utils/scanJsonEntries.js';
@@ -106,6 +107,8 @@ const BasePersistedContextSchema = z.object({
    * value reads back as all-off rather than dropping the snapshot.
    */
   turnMode: turnModeOrAllOffSchema.optional(),
+  /** One-time timed privacy-mode ended notice; malformed values drop rather than losing the snapshot. */
+  endedMode: ModeEndedNoticeSchema.optional().catch(undefined),
   /**
    * The requesting user. Recovery needs it to re-load the personality
    * access-scoped, exactly as `MultiTagRecovery` does. The message variant
@@ -226,6 +229,7 @@ export function toPersistedContext(
     personalitySlug: context.personality.slug,
     personaId: context.personaId,
     ...(context.turnMode !== undefined && { turnMode: context.turnMode }),
+    ...(context.endedMode !== undefined && { endedMode: context.endedMode }),
     startTime,
   };
 

@@ -7,6 +7,7 @@
  */
 
 import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -53,6 +54,11 @@ export interface MessageJobContext extends BaseJobContext {
   isAutoResponse?: boolean;
   /** Same-author coalesced trigger message IDs held behind this turn. */
   skippedTriggerMessageIds?: string[];
+  /**
+   * One-time timed privacy-mode ended notice to render on the reply footer.
+   * Kept off `RerollJobContext` so rerolls can never re-emit it.
+   */
+  endedMode?: ModeEndedNotice;
 }
 
 /**
@@ -78,6 +84,11 @@ export interface SlashJobContext extends BaseJobContext {
   userId: string;
   /** Discord message ID(s) of the echoed user row(s), omitted for weigh-in turns. */
   triggerMessageIds?: string[];
+  /**
+   * One-time timed privacy-mode ended notice to render on the reply footer.
+   * Kept off `RerollJobContext` so rerolls can never re-emit it.
+   */
+  endedMode?: ModeEndedNotice;
 }
 
 /**
