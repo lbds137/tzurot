@@ -35,7 +35,10 @@ import { sendContractSuccess, sendError } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { sendZodError } from '../../utils/zodHelpers.js';
 import { getOrCreateUserService } from '../../services/AuthMiddleware.js';
-import { resolveTurnMode, TurnModeUnavailableError } from '../../services/turnModeResolver.js';
+import {
+  resolveTurnModeWithEnded,
+  TurnModeUnavailableError,
+} from '../../services/turnModeResolver.js';
 import type { RouteDeps } from '../routeDeps.js';
 
 const logger = createLogger('internal-routing-context');
@@ -83,10 +86,10 @@ export const handleRoutingContextCreate = (deps: RouteDeps): RequestHandler => {
 
     // A caller that already holds a mode still pays this read and fails with it:
     // accepted, because one endpoint answering one shape is simpler.
-    let turnMode;
+    let resolvedMode: Awaited<ReturnType<typeof resolveTurnModeWithEnded>>;
     try {
       // Sessions are keyed on the Discord id, not the internal user UUID
-      turnMode = await resolveTurnMode(
+      resolvedMode = await resolveTurnModeWithEnded(
         deps.redis,
         parseResult.data.discordId,
         parseResult.data.personalityId
@@ -105,7 +108,8 @@ export const handleRoutingContextCreate = (deps: RouteDeps): RequestHandler => {
     );
     sendContractSuccess(res, RoutingContextResponseSchema, {
       ...result,
-      turnMode,
+      turnMode: resolvedMode.turnMode,
+      ...(resolvedMode.endedMode !== undefined && { endedMode: resolvedMode.endedMode }),
     } satisfies RoutingContextResponse);
   });
 };

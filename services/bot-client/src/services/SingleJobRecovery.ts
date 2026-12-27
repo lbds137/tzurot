@@ -278,6 +278,7 @@ export class SingleJobRecovery {
       personality,
       personaId: persisted.personaId,
       ...(persisted.turnMode !== undefined && { turnMode: persisted.turnMode }),
+      ...(persisted.endedMode !== undefined && { endedMode: persisted.endedMode }),
     };
 
     if (persisted.kind === 'slash') {

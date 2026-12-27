@@ -25,6 +25,7 @@ import {
 } from './ai.js';
 import {
   BOT_FOOTER_PATTERNS,
+  sanitizeCharacterNameForDisplay,
   sanitizeModelIdForDisplay,
   sanitizePresetNameForDisplay,
 } from './discord.js';
@@ -45,9 +46,12 @@ import {
   FOOTER_UNAVAILABLE,
   FOOTER_ZAI_ROUTE_PREFIX,
   MAX_PRESET_NOTICES_PER_REPLY,
+  MODE_ENDED_ALL_CHARACTERS_LABEL,
   PRESET_NOTICE_TEMPLATES,
+  resolveModeEndedTemplate,
   type FooterModeTag,
   type FooterStyle,
+  type ModeEndedFooterNotice,
   type PresetNotice,
 } from './footerVocabulary.js';
 import { type IncognitoKind } from '../types/schemas/message.js';
@@ -92,6 +96,8 @@ export interface FooterInput {
   isLateReply?: boolean;
   /** One-time preset-change notices appended after the notice line in every style. */
   presetNotices?: readonly PresetNotice[];
+  /** One-time timed privacy-mode ended notice rendered after fallback/failure and before preset notices. */
+  modeEnded?: ModeEndedFooterNotice;
 }
 
 /** A model id as shown: exact provider slug sanitized for link text, never truncated. */
@@ -334,6 +340,23 @@ function buildNoticeLine(input: FooterInput): string | null {
   return null;
 }
 
+/** One-time privacy-mode ended notice line, or null when absent or timestamp invalid. */
+function buildModeEndedLine(notice: ModeEndedFooterNotice | undefined): string | null {
+  if (notice === undefined) {
+    return null;
+  }
+  const unix = Math.floor(Date.parse(notice.endedAt) / 1000);
+  if (!Number.isFinite(unix) || unix < 0) {
+    return null;
+  }
+  const { prefix, suffix } = resolveModeEndedTemplate(notice);
+  const label =
+    notice.scope === 'all'
+      ? MODE_ENDED_ALL_CHARACTERS_LABEL
+      : sanitizeCharacterNameForDisplay(notice.characterName);
+  return `${prefix}${label} ended <t:${unix}:R>. ${suffix}`;
+}
+
 /** Preset-change notice lines, capped at MAX_PRESET_NOTICES_PER_REPLY. */
 function buildPresetNoticeLines(notices: readonly PresetNotice[] | undefined): string[] {
   if (notices === undefined || notices.length === 0) {
@@ -351,9 +374,11 @@ function buildPresetNoticeLines(notices: readonly PresetNotice[] | undefined): s
  */
 export function buildFooterLines(input: FooterInput): string[] {
   const style = input.style ?? DEFAULT_FOOTER_STYLE;
-  const lines = [buildFirstLine(input, style), buildNoticeLine(input)].filter(
-    (line): line is string => line !== null
-  );
+  const lines = [
+    buildFirstLine(input, style),
+    buildNoticeLine(input),
+    buildModeEndedLine(input.modeEnded),
+  ].filter((line): line is string => line !== null);
   return [...lines, ...buildPresetNoticeLines(input.presetNotices)];
 }
 

@@ -104,6 +104,53 @@ export const FOOTER_MODE_ENDED_ENTRIES = {
   },
 } as const;
 
+/** Label used for the character slot when an ended privacy mode targeted `all`. */
+export const MODE_ENDED_ALL_CHARACTERS_LABEL = 'all characters';
+
+/** Valid `(endedMode, remainingMode)` pairs for the five approved ended lines. */
+export type ModeEndedTransition =
+  | { readonly endedMode: 'incognito'; readonly remainingMode: 'normal' | 'offRecord' | 'fresh' }
+  | { readonly endedMode: 'offRecord'; readonly remainingMode: 'normal' }
+  | { readonly endedMode: 'fresh'; readonly remainingMode: 'normal' };
+
+/** Input required to render one privacy-mode ended footer line. */
+export type ModeEndedFooterNotice = ModeEndedTransition & {
+  /** Character display name (ignored when `scope === 'all'`). */
+  readonly characterName: string;
+  /** Whether the ended session targeted a single character or `'all'`. */
+  readonly scope: 'character' | 'all';
+  /** ISO datetime when the timed mode ended (rendered as `<t:UNIX:R>`). */
+  readonly endedAt: string;
+};
+
+/** Resolve the approved `{ prefix, suffix }` directly from {@link FOOTER_MODE_ENDED_ENTRIES}. */
+export function resolveModeEndedTemplate(transition: ModeEndedTransition): {
+  readonly prefix: string;
+  readonly suffix: string;
+} {
+  if (transition.endedMode === 'incognito') {
+    const entry = FOOTER_MODE_ENDED_ENTRIES.incognito;
+    switch (transition.remainingMode) {
+      case 'normal':
+        return { prefix: entry.prefix, suffix: entry.suffixes[0] };
+      case 'offRecord':
+        return { prefix: entry.prefix, suffix: entry.suffixes[1] };
+      case 'fresh':
+        return { prefix: entry.prefix, suffix: entry.suffixes[2] };
+    }
+  }
+  if (transition.endedMode === 'offRecord') {
+    return {
+      prefix: FOOTER_MODE_ENDED_ENTRIES.offRecord.prefix,
+      suffix: FOOTER_MODE_ENDED_ENTRIES.offRecord.suffixes[0],
+    };
+  }
+  return {
+    prefix: FOOTER_MODE_ENDED_ENTRIES.fresh.prefix,
+    suffix: FOOTER_MODE_ENDED_ENTRIES.fresh.suffixes[0],
+  };
+}
+
 /** Kinds of one-time preset-change notice. */
 export const PRESET_NOTICE_KINDS = ['updated', 'unshared'] as const;
 
