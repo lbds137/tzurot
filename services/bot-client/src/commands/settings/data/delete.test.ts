@@ -81,9 +81,13 @@ describe('handleDataDelete', () => {
     expect(description).not.toContain('Unused characters you own will be permanently deleted');
     expect(description).not.toContain('deleted for EVERYONE');
     expect(description).toContain('export downloads stop');
-    expect(description).toContain('like a nickname someone else coined, may persist');
+    expect(description).toContain('- Also: facts any character recorded');
+    expect(description).toContain(
+      'a nickname someone else coined, or a name you no longer use, may persist'
+    );
     expect(description).toContain('your username, a persona name, or a preferred name');
-    expect(description).toContain('a name another user shares may be removed too');
+    expect(description).toContain('Another user who goes by the same name keeps');
+    expect(description).toContain('someone who shares your name may be removed too');
     expect(description).toContain('DELETE MY ACCOUNT');
     const customIds = call.components[0].components.map(
       (c: { data: { custom_id: string } }) => c.data.custom_id
