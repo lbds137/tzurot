@@ -383,8 +383,9 @@ export class VoiceTranscriptionService {
         });
       }
 
-      // Send transcribe job to api-gateway (include userId for BYOK key resolution)
-      const response = await transcribe(attachments, message.author.id);
+      // Send transcribe job to api-gateway (include userId for BYOK key resolution
+      // and channelId for footerStyle cascade resolution)
+      const response = await transcribe(attachments, message.author.id, message.channelId);
 
       if (!response?.content) {
         throw new Error('No transcript returned from transcription service');

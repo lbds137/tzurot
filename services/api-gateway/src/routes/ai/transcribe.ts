@@ -8,16 +8,13 @@ import { randomUUID } from 'crypto';
 import { JobStatus, JobType, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { TranscribeRequestSchema } from '@tzurot/common-types/schemas/api/transcribe';
-import {
-  FooterStyleSchema,
-  normalizeLegacyConfigOverrides,
-} from '@tzurot/common-types/schemas/api/configOverrides';
+import { FooterStyleSchema } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
   DEFAULT_FOOTER_STYLE,
   type FooterStyle,
 } from '@tzurot/common-types/constants/footerVocabulary';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type AudioTranscriptionResult } from '@tzurot/common-types/types/jobs';
+import { type ConfigCascadeResolver } from '@tzurot/config-resolver';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -29,40 +26,33 @@ import type { RouteDeps } from '../routeDeps.js';
 const logger = createLogger('AIRouter');
 
 /**
- * Resolve the user's `footerStyle` user-default for the STT footer
- * attribution line. Hardcoded default is `compact`; only a user-default `off`
- * (or a stored legacy `showModelFooter: false`, mapped by
- * `normalizeLegacyConfigOverrides`) suppresses the attribution. Returns the
- * default for unknown users so the attribution keeps showing in the "system"
- * / unprovisioned case.
+ * Resolve `footerStyle` for the STT attribution line via `ConfigCascadeResolver`
+ * (hardcoded → admin → channel → user-default). `personalityId` is omitted
+ * because standalone voice transcripts belong to the user's message in a
+ * channel, before/independent of any character reply.
  *
- * Inlined here (rather than going through the full ConfigCascadeResolver)
- * because the cascade is overkill for one field with no personality or
- * channel scope.
+ * Passing `undefined` as `userId` for `'system'` / unprovisioned callers skips
+ * the `User` lookup while still honoring admin-default and channel-tier values.
+ * Fails open to `DEFAULT_FOOTER_STYLE` on resolver errors so attribution keeps
+ * showing rather than silently dropping on a transient failure.
  */
-async function resolveFooterStyle(prisma: PrismaClient, discordId: string): Promise<FooterStyle> {
-  if (discordId === 'system') {
-    return DEFAULT_FOOTER_STYLE;
-  }
+async function resolveFooterStyle(
+  cascadeResolver: ConfigCascadeResolver,
+  userId: string | undefined,
+  channelId: string | undefined
+): Promise<FooterStyle> {
+  const effectiveUserId = userId !== undefined && userId !== 'system' ? userId : undefined;
   try {
-    const user = await prisma.user.findFirst({
-      // eslint-disable-next-line no-restricted-syntax -- transcribe endpoint receives the Discord ID directly in the request body (not via requireProvisionedUser middleware); a single non-cascading lookup keyed on it is the simplest way to read the user-default
-      where: { discordId },
-      select: { configDefaults: true },
-    });
-    // Prisma's `Json?` can be an array or primitive, and an unrelated invalid
-    // field must not hide this one, so only the one field is validated; any
-    // shape that does not yield a valid style fails open to the default.
-    const defaults = normalizeLegacyConfigOverrides(user?.configDefaults ?? null);
-    if (defaults === null || typeof defaults !== 'object' || Array.isArray(defaults)) {
-      return DEFAULT_FOOTER_STYLE;
-    }
-    const parsed = FooterStyleSchema.safeParse((defaults as Record<string, unknown>).footerStyle);
+    const resolved = await cascadeResolver.resolveOverrides(effectiveUserId, undefined, channelId);
+    const parsed = FooterStyleSchema.safeParse(resolved.footerStyle);
     return parsed.success ? parsed.data : DEFAULT_FOOTER_STYLE;
   } catch (err) {
     // Fail-open: any DB hiccup leaves the attribution showing — preserves the
     // historical behavior rather than silently suppressing on a transient.
-    logger.warn({ err, discordId }, 'footerStyle lookup failed; defaulting');
+    logger.warn(
+      { err, userId: effectiveUserId, channelId },
+      'footerStyle lookup failed; defaulting'
+    );
     return DEFAULT_FOOTER_STYLE;
   }
 }
@@ -81,7 +71,7 @@ async function resolveFooterStyle(prisma: PrismaClient, discordId: string): Prom
  *   (bot-client) always uses `?wait=true`, which keeps this safe.
  */
 export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
-  const { prisma, aiQueue, queueEvents } = deps;
+  const { cascadeResolver, aiQueue, queueEvents } = deps;
   if (aiQueue === undefined || queueEvents === undefined) {
     return (_req, res) => {
       sendError(res, ErrorResponses.serviceUnavailable('BullMQ queue not configured'));
@@ -97,7 +87,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
       return sendZodError(res, parseResult.error);
     }
 
-    const { attachments, userId } = parseResult.data;
+    const { attachments, userId, channelId } = parseResult.data;
     const requestId = randomUUID();
 
     if (attachments.length === 0) {
@@ -115,7 +105,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
       attachment: audioAttachment,
       context: {
         userId: userId ?? 'system',
-        channelId: 'api',
+        channelId: channelId ?? 'api',
       },
       responseDestination: {
         type: 'api' as const,
@@ -144,7 +134,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
             queueEvents,
             TIMEOUTS.JOB_WAIT
           ) as Promise<AudioTranscriptionResult>,
-          resolveFooterStyle(prisma, userId ?? 'system'),
+          resolveFooterStyle(cascadeResolver, userId, channelId),
         ]);
 
         logger.info(
