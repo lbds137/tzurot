@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - Tzurot
 created_date: '2026-12-27T16:33:17Z'
-updated_date: '2026-12-27T16:50:37Z'
+updated_date: '2026-12-27T17:06:57Z'
 labels:
   - area:ai-worker
   - size:M
@@ -24,3 +24,9 @@ What: split the episode with splitMemoryContent before the extraction prompt is 
 
 Acceptance: tests pin each case, including a group where every episode is left out (no model call). Blocks the TASK-1901 full run, which waits for this in production.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decisions 2026-12-27: typed quote lines on the user side are dropped too, as the prompt render does (MEM-ARCH-003). In a forced re-extraction an episode that cannot be separated is skipped, so its facts stay; in a mixed group a fact citing both keeps only the skipped episode as its source. In a normal mixed group new facts also cite the episode that was left out. Forward-only: existing facts are not changed. Dev count with the shipped helper: 18 of 46126 left out, 0 with the marker left, 527 with a typed quote line. Forwarded messages are part of TASK-1975.
+<!-- SECTION:NOTES:END -->

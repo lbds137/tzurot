@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T16:36:47Z'
+updated_date: '2026-12-27T17:06:51Z'
 labels:
   - area:ai-worker
   - size:M
@@ -24,3 +25,9 @@ What: MemoryPersistenceService and referenceScopeFilter for storage; a data-only
 
 Acceptance: tests for each quote source, and the extraction prompt test covers the fence. The first part, leaving quotes out of extraction, has its own task.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope added 2026-12-27: cover forwarded messages too, by storing them with their own marker (getEffectiveContentForPrompt is the entry point), and settle what happens to rows stored before that. Also decide whether the multi-line quote form (three > signs) should be dropped like single quote lines.
+<!-- SECTION:NOTES:END -->
