@@ -11,7 +11,7 @@
  * - ContextWindowManager: Token budgeting
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import { ConversationalRAGService } from './ConversationalRAGService.js';
 import type { MemoryPersistenceService } from './MemoryPersistenceService.js';
@@ -1731,6 +1731,7 @@ describe('ConversationalRAGService', () => {
           }
           return realBuildDeferred(args);
         });
+      onTestFinished(() => buildDeferredSpy.mockRestore());
 
       getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
         async (userId: string) => {
@@ -1835,8 +1836,6 @@ describe('ConversationalRAGService', () => {
         }),
         expect.any(String)
       );
-
-      buildDeferredSpy.mockRestore();
     });
   });
 
