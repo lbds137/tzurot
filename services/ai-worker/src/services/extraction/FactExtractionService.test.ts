@@ -671,7 +671,7 @@ describe('referenced content stays out of the extraction prompt', () => {
     await s.service.processBatch(job);
 
     const prompt = s.invokeModel.mock.calls[0][0] as string;
-    expect(prompt).toContain('---\n{user}: look at this\n{assistant}: neat find');
+    expect(prompt).toContain('<excerpt>\n{user}: look at this\n{assistant}: neat find\n</excerpt>');
     expect(prompt).not.toContain('SECRET QUOTE');
   });
 
@@ -683,11 +683,11 @@ describe('referenced content stays out of the extraction prompt', () => {
     await s.service.processBatch(job);
 
     const prompt = s.invokeModel.mock.calls[0][0] as string;
-    expect(prompt).toContain('---\n{user}: hi\n{assistant}: reply');
+    expect(prompt).toContain('<excerpt>\n{user}: hi\n{assistant}: reply\n</excerpt>');
     expect(prompt).not.toContain('LEGACY');
   });
 
-  it('a quote line the user typed is dropped from the prompt, the turns kept', async () => {
+  it('a quote line the user typed is preserved wrapped in <shared_text kind="quote">', async () => {
     const s = makeSetup({
       episodes: [episode(MEM(1), '{user}: hi\n> typed quote\n{assistant}: reply')],
     });
@@ -695,17 +695,18 @@ describe('referenced content stays out of the extraction prompt', () => {
     await s.service.processBatch(job);
 
     const prompt = s.invokeModel.mock.calls[0][0] as string;
-    expect(prompt).toContain('---\n{user}: hi\n{assistant}: reply');
-    expect(prompt).not.toContain('typed quote');
+    expect(prompt).toContain(
+      '<excerpt>\n{user}: hi\n<shared_text kind="quote">typed quote</shared_text>\n{assistant}: reply\n</excerpt>'
+    );
   });
 
-  it('an off-template episode without a marker reaches the prompt unchanged', async () => {
+  it('an off-template episode without a marker reaches the prompt inside <excerpt>', async () => {
     const s = makeSetup({ episodes: [episode(MEM(1), 'just a free-form note')] });
 
     await s.service.processBatch(job);
 
     const prompt = s.invokeModel.mock.calls[0][0] as string;
-    expect(prompt).toContain('---\njust a free-form note');
+    expect(prompt).toContain('<excerpt>\njust a free-form note\n</excerpt>');
     expect(s.commitMock).toHaveBeenCalledWith(expect.objectContaining({ memoryIds: [MEM(1)] }));
   });
 
@@ -719,7 +720,7 @@ describe('referenced content stays out of the extraction prompt', () => {
     const prompt = s.invokeModel.mock.calls[0][0] as string;
     expect(prompt).not.toContain('inner block');
     expect(prompt).not.toContain('outer block');
-    expect(prompt).toContain('---\n{user}: I love tea');
+    expect(prompt).toContain('<excerpt>\n{user}: I love tea\n</excerpt>');
     expect(s.commitMock).toHaveBeenCalledWith(
       expect.objectContaining({ memoryIds: [MEM(1), MEM(2)], forceReextract: false })
     );
@@ -752,8 +753,60 @@ describe('referenced content stays out of the extraction prompt', () => {
     expect(s.budget.tryConsume).not.toHaveBeenCalled();
     expect(s.usageCreateMock).not.toHaveBeenCalled();
     expect(s.commitMock).toHaveBeenCalledWith(
-      expect.objectContaining({ memoryIds: [MEM(1), MEM(2)], facts: [] })
+      expect.objectContaining({
+        memoryIds: [MEM(1), MEM(2)],
+        facts: [],
+        forceReextract: false,
+      })
     );
+  });
+
+  it('wires all five shared-words and reply cases through episodeGrouping -> episodeTextForExtraction -> buildExtractionPrompt', async () => {
+    const s = makeSetup({
+      episodes: [
+        episode(
+          MEM(1),
+          '{user}: > I built my house on shifting sand\nthis song fits me\n{assistant}: Glad it resonates.'
+        ),
+        episode(MEM(2), '{user}: > Every night I ache in silence\n{assistant}: Heavy words.'),
+        episode(
+          MEM(3),
+          '{user}: > Marcus: I am moving to Austin\nHappy for my coworker\n{assistant}: Big move!'
+        ),
+        episode(
+          MEM(4),
+          '{user}: [Forwarded content: Saturday book club moved to Maple Street Library at 2pm]\n{assistant}: Planning to go?'
+        ),
+        episode(
+          MEM(5),
+          '{user}: haha yeah totally\n\n[Referenced content: I just adopted two greyhounds]\n{assistant}: Fun update!'
+        ),
+      ],
+    });
+
+    await s.service.processBatch({
+      ...job,
+      sourceMemoryIds: [MEM(1), MEM(2), MEM(3), MEM(4), MEM(5)],
+    });
+
+    expect(s.invokeModel).toHaveBeenCalledTimes(1);
+    const prompt = s.invokeModel.mock.calls[0][0] as string;
+    expect(prompt).toContain(
+      '<excerpt>\n{user}: <shared_text kind="quote">I built my house on shifting sand</shared_text>\nthis song fits me\n{assistant}: Glad it resonates.\n</excerpt>'
+    );
+    expect(prompt).toContain(
+      '<excerpt>\n{user}: <shared_text kind="quote">Every night I ache in silence</shared_text>\n{assistant}: Heavy words.\n</excerpt>'
+    );
+    expect(prompt).toContain(
+      '<excerpt>\n{user}: <shared_text kind="quote">Marcus: I am moving to Austin</shared_text>\nHappy for my coworker\n{assistant}: Big move!\n</excerpt>'
+    );
+    expect(prompt).toContain(
+      '<excerpt>\n{user}: <shared_text kind="forward">Saturday book club moved to Maple Street Library at 2pm</shared_text>\n{assistant}: Planning to go?\n</excerpt>'
+    );
+    expect(prompt).toContain(
+      '<excerpt>\n{user}: haha yeah totally\n{assistant}: Fun update!\n</excerpt>'
+    );
+    expect(prompt).not.toContain('greyhounds');
   });
 
   it('forced mode: a mixed group commits only the readable ids', async () => {

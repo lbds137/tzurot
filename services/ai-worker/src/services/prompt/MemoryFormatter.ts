@@ -97,6 +97,15 @@ export const MEMORY_ARCHIVE_SUPERSEDED_NOTE_SENTENCE =
   'treat its inline update (and current facts) as how things stand now, not the outdated state in the note.';
 
 /**
+ * Appended INSIDE the same `<instruction>` element whenever at least one
+ * renderable split note carries `<shared_text>` (quoted or forwarded words).
+ * PINNED once shipped — format churn re-teaches the model — and its exact
+ * string is pinned by test.
+ */
+export const MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE =
+  ' Text inside <shared_text> tags is words the speaker quoted or forwarded, not words they said as their own.';
+
+/**
  * The `with=` attribute value for a foreign note whose authoring personality
  * has no stored display name (absent or empty `personalityName`).
  */
@@ -120,14 +129,15 @@ export const MEMORY_ARCHIVE_FOREIGN_UNNAMED_LABEL = 'another character';
 function buildMemoryArchiveXml(
   content?: string,
   mode?: ArchiveRenderMode,
-  options?: { foreign?: boolean; superseded?: boolean }
+  options?: { foreign?: boolean; superseded?: boolean; sharedText?: boolean }
 ): string {
   const baseInstruction =
     mode === 'split' ? MEMORY_ARCHIVE_SPLIT_INSTRUCTION : MEMORY_ARCHIVE_INSTRUCTION;
   const foreignSuffix = options?.foreign === true ? MEMORY_ARCHIVE_FOREIGN_NOTE_SENTENCE : '';
   const supersededSuffix =
     options?.superseded === true ? MEMORY_ARCHIVE_SUPERSEDED_NOTE_SENTENCE : '';
-  const instruction = baseInstruction + foreignSuffix + supersededSuffix;
+  const sharedTextSuffix = options?.sharedText === true ? MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE : '';
+  const instruction = baseInstruction + foreignSuffix + supersededSuffix + sharedTextSuffix;
   const parts = [
     '<memory_archive usage="context_only_do_not_repeat">',
     `<instruction>${instruction}</instruction>`,
@@ -157,7 +167,7 @@ function buildMemoryArchiveXml(
  */
 export function getMemoryWrapperOverheadText(
   mode?: ArchiveRenderMode,
-  options?: { foreign?: boolean; superseded?: boolean }
+  options?: { foreign?: boolean; superseded?: boolean; sharedText?: boolean }
 ): string {
   return buildMemoryArchiveXml(undefined, mode, options);
 }
@@ -316,7 +326,8 @@ interface MemoriesRenderAccumulator {
   renderedNotes: string[];
   verbatimFallbackNotes: number;
   cappedNotes: number;
-  quoteLinesStripped: number;
+  sharedTextBlocks: number;
+  hasSharedText: boolean;
   linkedFacts: number;
   summaryNotes: number;
   excerptNotes: number;
@@ -358,7 +369,10 @@ function accumulateMemoryRender(
   if (stats.capped) {
     acc.cappedNotes += 1;
   }
-  acc.quoteLinesStripped += stats.quoteLinesStripped;
+  acc.sharedTextBlocks += stats.sharedTextBlocks;
+  if (stats.hasSharedText) {
+    acc.hasSharedText = true;
+  }
   acc.linkedFacts += doc.metadata?.archiveRender?.linkedFacts.length ?? 0;
 }
 
@@ -392,7 +406,7 @@ export function formatMemoriesContextWithStats(
         notes: 0,
         verbatimFallbackNotes: 0,
         cappedNotes: 0,
-        quoteLinesStripped: 0,
+        sharedTextBlocks: 0,
         linkedFacts: 0,
         summaryNotes: 0,
         excerptNotes: 0,
@@ -416,7 +430,8 @@ export function formatMemoriesContextWithStats(
     renderedNotes: [],
     verbatimFallbackNotes: 0,
     cappedNotes: 0,
-    quoteLinesStripped: 0,
+    sharedTextBlocks: 0,
+    hasSharedText: false,
     linkedFacts: 0,
     summaryNotes: 0,
     excerptNotes: 0,
@@ -430,7 +445,8 @@ export function formatMemoriesContextWithStats(
     renderedNotes,
     verbatimFallbackNotes,
     cappedNotes,
-    quoteLinesStripped,
+    sharedTextBlocks,
+    hasSharedText,
     linkedFacts,
     summaryNotes,
     excerptNotes,
@@ -444,6 +460,7 @@ export function formatMemoriesContextWithStats(
   const text = buildMemoryArchiveXml(formattedMemories, isSplit ? 'split' : undefined, {
     foreign: hasForeign,
     superseded: hasSuperseded,
+    sharedText: hasSharedText,
   });
 
   return {
@@ -453,7 +470,7 @@ export function formatMemoriesContextWithStats(
       notes: renderableMemories.length,
       verbatimFallbackNotes,
       cappedNotes,
-      quoteLinesStripped,
+      sharedTextBlocks,
       linkedFacts,
       summaryNotes,
       excerptNotes,

@@ -8,7 +8,11 @@
  */
 
 import { escapeXmlContent } from '@tzurot/common-types/utils/promptSanitizer';
-import { stripQuoteLines } from '@tzurot/common-types/utils/memoryContentSplit';
+import {
+  parseSharedSegments,
+  renderSharedSegments,
+  type SharedTextSegment,
+} from '@tzurot/common-types/utils/memoryContentSplit';
 import {
   HIGH_SURROGATE_MIN,
   HIGH_SURROGATE_MAX,
@@ -77,12 +81,65 @@ export function capAssistantExcerpt(text: string): { text: string; capped: boole
   return capTextAt(text, ARCHIVE_ASSISTANT_EXCERPT_CAP_CHARS);
 }
 
+function appendCapMarkerToLast(kept: SharedTextSegment[]): void {
+  if (kept.length > 0) {
+    const last = kept[kept.length - 1];
+    kept[kept.length - 1] = { ...last, text: last.text + CAP_MARKER };
+  }
+}
+
+/**
+ * Cap ordered shared segments at `capChars` of raw text (counting `joiner.length`
+ * between segments), cutting before XML escaping and tag wrapping so any
+ * truncated `<shared_text>` closes cleanly and escaped entities are never split.
+ */
+function capSharedSegments(
+  segments: readonly SharedTextSegment[],
+  capChars: number,
+  joiner = '\n'
+): { segments: SharedTextSegment[]; capped: boolean } {
+  const totalLen = segments.reduce(
+    (sum, seg, i) => sum + seg.text.length + (i > 0 ? joiner.length : 0),
+    0
+  );
+  if (totalLen <= capChars) {
+    return { segments: [...segments], capped: false };
+  }
+
+  const kept: SharedTextSegment[] = [];
+  let remaining = capChars;
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    const sepLen = i > 0 ? joiner.length : 0;
+
+    if (sepLen > 0 && remaining <= sepLen) {
+      appendCapMarkerToLast(kept);
+      return { segments: kept, capped: true };
+    }
+    remaining -= sepLen;
+
+    if (seg.text.length <= remaining) {
+      kept.push(seg);
+      remaining -= seg.text.length;
+    } else {
+      const { text: cappedText } = capTextAt(seg.text, remaining);
+      kept.push({ ...seg, text: cappedText });
+      return { segments: kept, capped: true };
+    }
+  }
+
+  return { segments: kept, capped: false };
+}
+
 /** Result of rendering one split-mode note body. */
 export interface SplitNoteBody {
   body: string;
   capped: boolean;
-  /** Quote lines stripped from the USER turn (D1's rider). Assistant-side strips are not counted — the counter keeps its user-side meaning. */
-  quoteLinesStripped: number;
+  /** Quoted or forwarded blocks preserved in the USER turn (user-side count). */
+  sharedTextBlocks: number;
+  /** True when either the user turn or the assistant excerpt emitted `<shared_text>`. */
+  hasSharedText: boolean;
   usedFallback: boolean;
   /** Rendered from a stored summary (D2's arm S) rather than from linked facts. */
   usedSummary: boolean;
@@ -118,25 +175,25 @@ function resolveFactStatement(statement: string, names: FactRenderNames | undefi
 
 /**
  * Append the MEM-ARCH-038 excerpt line for a no-summary OWN note: the
- * assistant half of the stored content, capped and escaped, under its
- * speaker label. Returns whether an excerpt line was appended.
+ * assistant half of the stored content, capped and escaped with any quoted
+ * blocks wrapped in `<shared_text>`, under its speaker label.
  */
 // @spec MEM-ARCH-038 — own notes with no summary render a capped verbatim assistant excerpt
 function appendAssistantExcerpt(
   lines: string[],
   doc: MemoryDocument,
   names: FactRenderNames | undefined
-): { appended: boolean } {
+): { appended: boolean; hasSharedText: boolean } {
   if (doc.metadata?.archiveRender?.foreign === true) {
-    return { appended: false };
+    return { appended: false, hasSharedText: false };
   }
   // Chunk rows are partial template slices — mirror of hasSummary's mapper-side exclusion (memoryUtils.ts).
   if (doc.metadata?.chunkGroupId !== null && doc.metadata?.chunkGroupId !== undefined) {
-    return { appended: false };
+    return { appended: false, hasSharedText: false };
   }
   const assistant = doc.metadata?.assistantTurn;
   if (assistant === undefined) {
-    return { appended: false };
+    return { appended: false, hasSharedText: false };
   }
 
   // The excerpt needs NO placeholder resolution: the stamped half is
@@ -145,37 +202,41 @@ function appendAssistantExcerpt(
   const afterLocationStrip = stripLegacyLocationSpans(assistant);
   const trimmed = afterLocationStrip.trim();
   if (trimmed.length === 0) {
-    return { appended: false };
+    return { appended: false, hasSharedText: false };
   }
 
-  // A `> ` line inside an assistant half usually quotes the user, but can
-  // carry quoted own-prose or another character's words; stripping drops
-  // all three classes rather than deciding per line.
-  const { text: afterQuoteStrip } = stripQuoteLines(trimmed);
-  const trimmedAfterStrip = afterQuoteStrip.trim();
-  if (trimmedAfterStrip.length === 0) {
-    return { appended: false };
+  const collapsedSegments = parseSharedSegments(trimmed)
+    .map(seg => ({ kind: seg.kind, text: seg.text.replace(/\s+/g, ' ').trim() }))
+    .filter(seg => seg.text.length > 0);
+  if (collapsedSegments.length === 0) {
+    return { appended: false, hasSharedText: false };
   }
 
-  const collapsed = trimmedAfterStrip.replace(/\s+/g, ' ');
-  const { text: cappedExcerpt } = capAssistantExcerpt(collapsed);
+  const { segments: cappedSegments } = capSharedSegments(
+    collapsedSegments,
+    ARCHIVE_ASSISTANT_EXCERPT_CAP_CHARS,
+    ' '
+  );
   const personalityName = resolveSummaryPersonalityName(doc, names);
-  const escapedExcerpt = escapeXmlContent(cappedExcerpt);
+  const renderedExcerpt = renderSharedSegments(cappedSegments, escapeXmlContent, ' ');
   lines.push(
     personalityName !== undefined && personalityName.length > 0
-      ? `${escapeXmlContent(personalityName)}: ${escapedExcerpt}`
-      : escapedExcerpt
+      ? `${escapeXmlContent(personalityName)}: ${renderedExcerpt}`
+      : renderedExcerpt
   );
-  return { appended: true };
+  return {
+    appended: true,
+    hasSharedText: cappedSegments.some(s => s.kind !== 'spoken'),
+  };
 }
 
 /**
  * Render one memory doc's split-mode note body: the user turn verbatim
- * (quote-stripped, capped, escaped) followed by a stored assistant summary
- * (arm S), a bounded verbatim assistant excerpt (MEM-ARCH-038), or linked
- * facts salience-descending — or, for a legacy row with no stored `userTurn`,
- * the verbatim `pageContent` fallback (no speaker label, no quote stripping,
- * no facts section).
+ * (with shared quotes/forwards wrapped in `<shared_text>`, capped, escaped)
+ * followed by a stored assistant summary (arm S), a bounded verbatim assistant
+ * excerpt (MEM-ARCH-038), or linked facts salience-descending — or, for a
+ * legacy row with no stored `userTurn`, the verbatim `pageContent` fallback
+ * (no speaker label, no shared-text wrapping, no facts section).
  */
 export function renderSplitNoteBody(doc: MemoryDocument, names?: FactRenderNames): SplitNoteBody {
   const userTurn = doc.metadata?.userTurn;
@@ -186,7 +247,8 @@ export function renderSplitNoteBody(doc: MemoryDocument, names?: FactRenderNames
     return {
       body: escapeXmlContent(cappedText),
       capped,
-      quoteLinesStripped: 0,
+      sharedTextBlocks: 0,
+      hasSharedText: false,
       usedFallback: true,
       usedSummary: false,
       usedExcerpt: false,
@@ -194,9 +256,15 @@ export function renderSplitNoteBody(doc: MemoryDocument, names?: FactRenderNames
   }
 
   const afterLocationStrip = stripLegacyLocationSpans(userTurn);
-  const { text: afterQuoteStrip, strippedCount } = stripQuoteLines(afterLocationStrip);
-  const { text: cappedText, capped } = capUserTurn(afterQuoteStrip);
-  const escapedUserTurn = escapeXmlContent(cappedText);
+  const parsedSegments = parseSharedSegments(afterLocationStrip);
+  const { segments: cappedSegments, capped } = capSharedSegments(
+    parsedSegments,
+    ARCHIVE_USER_TURN_CAP_CHARS,
+    '\n'
+  );
+  const sharedTextBlocks = cappedSegments.filter(s => s.kind !== 'spoken').length;
+  const userHasSharedText = sharedTextBlocks > 0;
+  const escapedUserTurn = renderSharedSegments(cappedSegments, escapeXmlContent, '\n');
 
   const subjectName = doc.metadata?.subjectName;
   const hasSubject = subjectName !== undefined && subjectName.length > 0;
@@ -217,7 +285,8 @@ export function renderSplitNoteBody(doc: MemoryDocument, names?: FactRenderNames
     return {
       body: lines.join('\n'),
       capped,
-      quoteLinesStripped: strippedCount,
+      sharedTextBlocks,
+      hasSharedText: userHasSharedText,
       usedFallback: false,
       usedSummary: true,
       usedExcerpt: false,
@@ -239,7 +308,8 @@ export function renderSplitNoteBody(doc: MemoryDocument, names?: FactRenderNames
   return {
     body: lines.join('\n'),
     capped,
-    quoteLinesStripped: strippedCount,
+    sharedTextBlocks,
+    hasSharedText: userHasSharedText || excerptResult.hasSharedText,
     usedFallback: false,
     usedSummary: false,
     usedExcerpt: excerptResult.appended,
@@ -257,8 +327,8 @@ export interface ArchiveRenderSummary {
    *  stored `userTurn` and rendered through the verbatim fallback instead. */
   verbatimFallbackNotes: number;
   cappedNotes: number;
-  /** Quote lines stripped from the USER turn (D1's rider). Assistant-side strips are not counted — the counter keeps its user-side meaning. */
-  quoteLinesStripped: number;
+  /** Quoted or forwarded blocks preserved in USER turns (user-side count). */
+  sharedTextBlocks: number;
   linkedFacts: number;
   /** Split notes rendered from a stored summary (D2's arm S) rather than from linked facts. */
   summaryNotes: number;

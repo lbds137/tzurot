@@ -61,6 +61,7 @@ export function buildConversationContext(
     serverId: jobContext.serverId,
     sessionId: jobContext.sessionId,
     isProxyMessage: jobContext.isProxyMessage,
+    isForwarded: jobContext.rawAssemblyInputs?.rawIsForwarded,
     triggerMessageId: jobContext.triggerMessageId,
     skippedMessages: jobContext.skippedMessages,
     isWeighIn: jobContext.isWeighIn,

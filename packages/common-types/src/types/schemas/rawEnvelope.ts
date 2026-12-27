@@ -181,6 +181,12 @@ export const rawAssemblyInputsSchema = z.object({
    * omits the field simply gets no filtering. MUTE entries are never listed.
    */
   rawBlockDeniedDiscordIds: z.array(z.string()).optional(),
+  /**
+   * True when bot-client detected the triggering message is a Discord forward,
+   * so ai-worker wraps the stored memory turn as forwarded content. Optional
+   * for rolling-deploy compatibility with older senders.
+   */
+  rawIsForwarded: z.boolean().optional(),
 });
 
 export type RawDiscordUser = z.infer<typeof rawDiscordUserSchema>;
