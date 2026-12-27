@@ -1,9 +1,10 @@
 ---
 id: TASK-1951
 title: 'Self-hosting guide: nothing to a character replying in Discord'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-25T05:25:20Z'
+updated_date: '2026-12-27T03:27:35Z'
 labels:
   - area:docs
   - size:M
