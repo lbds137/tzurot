@@ -53,6 +53,7 @@ import { loadPersonasAndResolveReferences } from './personaReferenceLoader.js';
 import { resolveIncognito } from './incognitoMode.js';
 import { invokeModelAndClean } from './modelInvocation.js';
 import { buildSkippedDeferredMemories } from './skippedDeferredMemories.js';
+import { bracketReplyLinks } from './replyLinkPolicy.js';
 
 const logger = createLogger('ConversationalRAGService');
 
@@ -314,11 +315,13 @@ export class ConversationalRAGService {
       // Step 5.5: Resolve user references in AI output (shapes.inc format -> readable names)
       // The AI may have learned the @[username](user:uuid) format from conversation history
       // and reproduced it in its output. This step converts them back to readable names.
-      const { processedText: finalContent } =
+      const { processedText: resolvedContent } =
         await this.userReferenceResolver.resolveUserReferences(
           modelResult.cleanedContent,
           personality.id
         );
+      // A link the character was not given is sent in angle brackets, so Discord shows no preview.
+      const finalContent = bracketReplyLinks(resolvedContent, message, personality);
 
       // Step 6: Check incognito mode and handle memory storage.
       // A chime-in/random summon is incognito by default (skip storage, set the

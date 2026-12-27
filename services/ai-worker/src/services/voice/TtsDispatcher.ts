@@ -52,6 +52,7 @@ import {
 import { TtsProviderError } from '@tzurot/common-types/services/tts/TtsProviderError';
 import { type AudioProviderId } from '@tzurot/common-types/types/audio-provider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { unbracketLinks } from '@tzurot/common-types/utils/replyLinks';
 import { MistralGuardrailError, MistralReferenceAudioTooLongError } from './MistralTtsClient.js';
 
 const logger = createLogger('TtsDispatcher');
@@ -411,7 +412,9 @@ function buildAttemptNotice(error: unknown, ctx: TtsContext): string | undefined
  * `TtsProviderError`, in which case it propagates immediately.
  */
 export async function dispatchTts(options: DispatchOptions): Promise<DispatchResult> {
-  const { resolvedConfig, ctx, audioProviderKeys, registry } = options;
+  // Remove angle brackets added around links so speech providers receive plain URLs.
+  const speechOptions: DispatchOptions = { ...options, text: unbracketLinks(options.text) };
+  const { resolvedConfig, ctx, audioProviderKeys, registry } = speechOptions;
 
   const chain = buildFallbackChain(resolvedConfig, ctx, audioProviderKeys, registry);
   if (chain.length === 0) {
@@ -446,7 +449,11 @@ export async function dispatchTts(options: DispatchOptions): Promise<DispatchRes
     if (candidateId === primaryProviderId) {
       primaryAttempted = true;
     }
-    const outcome = await attemptCandidate({ candidateId, isPrimaryAttempt, options });
+    const outcome = await attemptCandidate({
+      candidateId,
+      isPrimaryAttempt,
+      options: speechOptions,
+    });
 
     if (outcome.kind === 'success') {
       return notices.length > 0 ? { ...outcome.result, notices } : outcome.result;

@@ -50,6 +50,7 @@ import {
 } from '../utils/editResponse/footer.js';
 import { fetchLiveChunks, resolveTarget } from '../utils/editResponse/liveTarget.js';
 import { memoryPreflightMessage } from '../utils/editResponse/memoryPreflight.js';
+import { prepareEditedText } from '../utils/editResponse/prepareEditedText.js';
 import {
   lastChunkHasVoiceAudio,
   regenerateTtsForEditedReply,
@@ -216,6 +217,20 @@ async function submitLockedEdit(
     return null;
   }
 
+  // A link not already bare in the stored reply is sent in angle brackets, so Discord shows no preview.
+  const prepared = prepareEditedText(newText, lookup.data.content);
+  switch (prepared.kind) {
+    case 'unchanged':
+      await replySpec(interaction, CATALOG.error.validation(noChangesReply(lookup.data.content)));
+      return null;
+    case 'too-long':
+      await replySpec(interaction, CATALOG.error.validation(prepared.message));
+      return null;
+    case 'ready':
+      break;
+  }
+  const editedText = prepared.text;
+
   // Memory must be able to follow the edit; refuse before Discord is touched.
   const refusal = memoryPreflightMessage(memorySync);
   if (refusal !== null) {
@@ -240,7 +255,7 @@ async function submitLockedEdit(
   }
 
   const footer = extractTrailingFooter(live.chunks[live.chunks.length - 1].content);
-  const newChunks = buildEditedChunks(newText, resolved.dmPrefix, footer);
+  const newChunks = buildEditedChunks(editedText, resolved.dmPrefix, footer);
 
   const applied = await applyEditedChunks(resolved.target, live.chunks, newChunks);
   if (!applied.ok) {
@@ -251,7 +266,7 @@ async function submitLockedEdit(
 
   // The first stored chunk is never deleted, so it stays a valid route key.
   const saved = await userClient.editAssistantMessage(discordMessageIds[0], {
-    content: newText,
+    content: editedText,
     discordMessageIds: applied.messageIds,
     rowId,
   });
