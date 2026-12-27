@@ -92,6 +92,12 @@ export function parseModeEndedValue(key: string, raw: string | null | undefined)
 /**
  * Queue a marker write (timed mode) or delete (manual clear / forever / drop)
  * inside the caller's Redis MULTI.
+ *
+ * Manual clearing is deliberately per-target: clearing `'all'` deletes only
+ * `'all'` markers so still-active per-character sessions keep their future
+ * ended markers atomically (avoiding a non-atomic SCAN+read+filter on write).
+ * Any earlier expired character marker that was suppressed while `'all'` was
+ * active still emits an accurate character-ended line on the next reply.
  */
 export function queueModeEndedMarker(
   tx: ChainableCommander,
@@ -106,7 +112,12 @@ export function queueModeEndedMarker(
   tx.set(key, serializeModeEndedValue(expiresAt), 'PXAT', endsAtMs + MODE_ENDED_RETENTION_MS);
 }
 
-/** Pick the marker that represents the shown ended transition (latest end; character wins ties). */
+/**
+ * Pick the marker that represents the shown ended transition (latest end;
+ * character wins ties). Both `scope` and `endedAt` come from this winner so
+ * the displayed scope and timestamp always agree, even when `'all'` and
+ * character markers expire in the same gap between replies.
+ */
 function pickWinner(dropped: readonly ModeEndedMarkerRef[]): ModeEndedMarkerRef {
   return dropped.reduce((best, next) => {
     const bestMs = Date.parse(best.endsAt);
