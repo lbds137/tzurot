@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-26)**: 3.3.1 is live (PR 3109, three context and `/inspect` fixes), 3.3.0 watch items are in its section below. TASK-1922 (preset-change notice) is merged (PR 3110) and dev is migrated. Next implementation unit: **TASK-1916**, then **TASK-410** (Deck order 2026-12-25). Waiting on owner: the smoke lists below (3.3.0 needs-smoke + carried 3.2.0 / 3.1.0 / 3.0.0), `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-26)**: 3.4.0 is live. First check: the first erase of forgotten memories runs in prod 2026-12-27 09:10 UTC (`TASK-1916`, about 862 rows; log line "Erased forgotten memories"). Then pick from the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.3.1 — context and `/inspect` fixes, a patch cut from `main`, merged 2026-12-26 17:53 UTC (PR 3109; no migration). Before it: v3.3.0 — "memory privacy modes, honest deletions, steadier replies" — merged to `main` 2026-12-25 19:20 UTC (PR 3104 via the documented FF path; 24 PRs, 23 runtime + the bump; one additive migration `20261225114458_add_personality_closed_to_new_users`, applied to prod before the merge). Earlier versions: the git tags.
+> **Version**: v3.4.0 — live deletes, preset-change notices, the forgotten-memory erase, BullMQ 6 — merged to `main` 2026-12-27 01:01 UTC (PR 3119; one additive migration `20261225142233_add_preset_change_notice`, applied to prod before the merge). Before it: v3.3.1, a patch cut from `main`, merged 2026-12-26 17:53 UTC (PR 3109). Earlier versions: the git tags.
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 
@@ -12,9 +12,10 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
 - **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
 
-## 🧪 3.4.0 smoke (on develop, not released; tiers per /tzurot-testing)
+## 🧪 3.4.0 smoke + watch (merged 2026-12-27 01:01 UTC, PR 3119; tiers per /tzurot-testing)
 
 - **(scripted against the dev bot in the test client)** Status: not run. (1) Edit the model of a shared preset someone else has picked: their next reply carries the "was updated" line once, the editor's reply does not. (2) Tag two characters in one message with a notice pending: only one reply carries it. (3) Stop sharing the preset: the "is no longer shared" line shows once. (#3110)
+- **(watch, agent-checkable, prod post-deploy):** the first erase run (#3067, `TASK-1916`) · deleted messages leave stored history (#3105) · preset notices show once (#3110) · the 13 scheduled jobs keep running once each after the BullMQ 6 swap (#3116; all 13 were re-registered at boot, 01:05 UTC).
 
 ## 🧪 3.3.1 smoke (merged 2026-12-26 17:53 UTC, PR 3109; tiers per /tzurot-testing)
 
