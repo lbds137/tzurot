@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - Tzurot
 created_date: '2026-12-23T10:46:11Z'
-updated_date: '2026-12-27T14:08:49Z'
+updated_date: '2026-12-27T22:04:17Z'
 labels:
   - area:ai-worker
   - size:M
@@ -63,4 +63,6 @@ DECISION (Lila, 2026-12-23, question tool): "Yes, and the older ones too". The p
 2026-12-27: TASK-1910 is live in prod (v3.2.0 onward), so the blocker is cleared. First small batch queued in prod 14:04 UTC with the owner yes: one character, 13 windows, 73 episodes, provider z.ai. A snapshot of its fact metadata was saved first, and the undo was tested on a throwaway local database. The remaining episodes need their own yes after the after-counts.
 
 HOLD 2026-12-27 14:47 EST: v3.5.2 (TASK-1972) is live, but Lila may want facts from quoted text such as song lyrics, and from forwarded messages. Nothing is queued. The run waits for that rule to be settled and live, and for a fresh yes from her.
+
+Legacy forwards finding (2026-12-27, verified during TASK-1985): `memories.content` and the `memories` table carry no `isForwarded` flag or wrapper for historical rows (`RawEnvelopeBuilder.ts:219` -> `PromptBuilder.ts:213` -> `MemoryPersistenceService.ts:57`). `conversation_history.message_metadata.isForwarded` has been stored since 2026-02-06 (`951a82b2d`) and `memories.message_ids` since 2026-07-05 (`33668a0e6`), but `CLEANUP_CONVERSATION_RETENTION` hard-deletes `conversation_history` rows older than 30 days (`CLEANUP_DEFAULTS.DAYS_TO_KEEP_HISTORY = 30`). Result: >30-day unextracted episodes have no history row and no marker in `memories.content`, so TASK-1901 will feed legacy forwards older than 30 days to extraction as bare `{user}: <text>` typed text. No 30-day history join was added in TASK-1985; carry this nuance into the TASK-1901 ask to Lila.
 <!-- SECTION:NOTES:END -->
