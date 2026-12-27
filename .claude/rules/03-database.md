@@ -57,7 +57,7 @@ Step-by-step workflow (safe-migrate → migrate → regenerate PGLite schema →
 
 **Migrations are NOT auto-applied on Railway** — and the _timing_ matters, because every service auto-deploys in parallel.
 
-**Prod (release): migrate BEFORE merging the release PR** — Railway auto-deploys every service the moment it merges to `main`, so migrating after leaves new code on the old schema for the deploy window. `pnpm ops release:premigrate --dry-run` previews, `pnpm ops release:premigrate` applies to prod; then merge (procedure: `/tzurot-git-workflow` § 4. Pre-Merge Migration).
+**Prod (release): migrate BEFORE merging the release PR** — Railway auto-deploys every service the moment it merges to `main`, so migrating after leaves new code on the old schema for the deploy window. `pnpm ops release:migration-preview` previews (always dry-run), `pnpm ops release:premigrate` applies to prod; then merge (procedure: `/tzurot-git-workflow` § 4. Pre-Merge Migration).
 
 Safe for **additive** migrations (a new column/table/constraint the old code ignores). **Destructive** migrations (drop/rename a column, tighten a constraint on existing data) invert the window — applying them breaks the still-live old code — so they need a brief maintenance window: `pnpm ops maintenance on --env prod` (friendly rejections + BullMQ drain) → `release:premigrate --allow-destructive` → merge → `pnpm ops maintenance off --env prod`. `release:premigrate` detects the likely-destructive shapes and refuses without `--allow-destructive`.
 
