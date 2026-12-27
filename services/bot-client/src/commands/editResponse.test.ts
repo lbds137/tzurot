@@ -1436,4 +1436,88 @@ describe('Edit Response — submit', () => {
 
     expect(lockStore.has('reroll:lock:row-1')).toBe(false);
   });
+
+  // ---- Link bracketing on edit --------------------------------------------
+
+  it('brackets a newly added link in both Discord and the saved text (same string)', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, 'old text'));
+    const { interaction } = modalInteraction('Visit https://added.example now', [
+      chunk('m1', `old text\n${MODEL_LINE}`),
+    ]);
+
+    await handleModal(interaction as never);
+
+    const expected = 'Visit <https://added.example> now';
+    expect(wh.editMessage).toHaveBeenCalledWith(
+      'm1',
+      expect.objectContaining({ content: `${expected}\n${MODEL_LINE}` })
+    );
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: expected,
+      discordMessageIds: ['m1'],
+      rowId: 'row-1',
+    });
+  });
+
+  it('keeps a link that was already bare in the stored text while bracketing new links', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = 'Already bare https://kept.example';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction } = modalInteraction(
+      'Already bare https://kept.example and new https://added.example',
+      [chunk('m1', stored)]
+    );
+
+    await handleModal(interaction as never);
+
+    const expected = 'Already bare https://kept.example and new <https://added.example>';
+    expect(wh.editMessage).toHaveBeenCalledWith(
+      'm1',
+      expect.objectContaining({ content: expected })
+    );
+    expect(mocks.editAssistantMessage).toHaveBeenCalledWith('m1', {
+      content: expected,
+      discordMessageIds: ['m1'],
+      rowId: 'row-1',
+    });
+  });
+
+  it('refuses an edit that exceeds the length cap once new links are bracketed, leaving Discord untouched', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const link = 'https://added.example';
+    const submitted = `${'a'.repeat(EDIT_RESPONSE_MAX_CONTENT_LENGTH - link.length)}${link}`;
+    expect(submitted.length).toBe(EDIT_RESPONSE_MAX_CONTENT_LENGTH);
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, 'old'));
+    const { interaction, channel } = modalInteraction(submitted, [chunk('m1', 'old')]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain(
+      'That text is too long once its links are wrapped in angle brackets. Shorten it a little and try again.'
+    );
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it('counts removing only the angle brackets from a stored link as no changes', async () => {
+    const wh = webhookStub();
+    mocks.getWebhook.mockResolvedValue(wh);
+    const stored = 'See <https://stored.example> here';
+    mocks.checkEditAssistantMessage.mockResolvedValue(okLookup(['m1'], undefined, stored));
+    const { interaction, channel } = modalInteraction('See https://stored.example here', [
+      chunk('m1', stored),
+    ]);
+
+    await handleModal(interaction as never);
+
+    expect(lastReply(interaction)).toContain('No changes to save.');
+    expect(channel.messages.fetch).not.toHaveBeenCalled();
+    expect(wh.editMessage).not.toHaveBeenCalled();
+    expect(mocks.editAssistantMessage).not.toHaveBeenCalled();
+  });
 });
