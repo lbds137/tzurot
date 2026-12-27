@@ -244,7 +244,7 @@ export function setupFactExtraction(
       connection: bullmqConnection,
       concurrency: 1,
       // Explicit rather than BullMQ's 30s default: the extraction call may
-      // legitimately run to EXTRACTION_TIMEOUT_MS (180s). Auto-renewal covers
+      // legitimately run to EXTRACTION_TIMEOUT_MS. Auto-renewal covers
       // I/O-bound waits, but after one timing surprise in this worker the
       // safety margin should be self-documenting (mirrors index.ts; 5-min
       // lock = dead-process detection, not a runtime bound).

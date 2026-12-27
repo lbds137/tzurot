@@ -902,7 +902,7 @@ describe('delay-not-downgrade (provider busy)', () => {
 });
 
 describe('invokeExtractionModel seam', () => {
-  it('passes the extraction output cap across the shared model call', async () => {
+  it('passes the extraction output cap and time limit across the shared model call', async () => {
     vi.mocked(invokeSystemModel).mockClear();
     vi.mocked(invokeSystemModel).mockResolvedValueOnce({
       content: '{}',
@@ -918,5 +918,8 @@ describe('invokeExtractionModel seam', () => {
       'p',
       expect.objectContaining({ maxTokens: EXTRACTION_MAX_TOKENS })
     );
+    const timeoutMs = vi.mocked(invokeSystemModel).mock.calls[0]?.[1].timeoutMs;
+    expect(timeoutMs).toBeGreaterThan(180_000);
+    expect(timeoutMs).toBeLessThan(300_000);
   });
 });
