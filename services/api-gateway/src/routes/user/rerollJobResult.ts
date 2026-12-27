@@ -23,6 +23,9 @@ const storedResultSchema = z.object({
 /** At most this many abandoned attempts are swept per commit (a row is rerolled one at a time, so a handful at most). */
 const SWEPT_ATTEMPTS_PER_COMMIT = 20;
 
+/** Bound on how many consecutive reroll commits `liveSuccessorMemory` walks when following a soft-deleted successor. */
+const MAX_LINEAGE_HOPS = 20;
+
 /** Why a job result could not vouch for an attempt's ids. */
 type Unusable = 'missing' | 'malformed' | 'mismatch';
 
@@ -96,7 +99,7 @@ export type SuccessorCandidates = Map<string, AttemptMemory>;
  */
 export async function readSuccessorCandidates(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
-  args: { rowId: string; attemptId: string }
+  args: { rowId: string; attemptId?: string }
 ): Promise<SuccessorCandidates> {
   const rows = await db.$queryRaw<unknown[]>`
     SELECT job_id, result FROM job_results
@@ -110,7 +113,7 @@ export async function readSuccessorCandidates(
       continue;
     }
     const report = parsed.data.metadata.rerollMemory;
-    if (report.attemptId !== args.attemptId) {
+    if (args.attemptId === undefined || report.attemptId !== args.attemptId) {
       byNewId.set(generateRerolledConversationHistoryUuid(args.rowId, report.attemptId), {
         memoryIds: report.memoryIds,
         pendingIds: report.pendingIds,
@@ -120,32 +123,88 @@ export async function readSuccessorCandidates(
   return byNewId;
 }
 
+interface CommittedSuccessor {
+  id: string;
+  deletedAt: Date | null;
+  memory: AttemptMemory;
+}
+
+async function findCommittedSuccessors(
+  tx: Pick<Prisma.TransactionClient, 'conversationHistory'>,
+  candidates: SuccessorCandidates
+): Promise<CommittedSuccessor[]> {
+  if (candidates.size === 0) {
+    return [];
+  }
+  const rows = await tx.conversationHistory.findMany({
+    where: { id: { in: [...candidates.keys()] } },
+    select: { id: true, deletedAt: true },
+    take: candidates.size,
+  });
+  return rows.map(row => ({
+    id: row.id,
+    deletedAt: row.deletedAt,
+    memory: candidates.get(row.id) ?? { memoryIds: [], pendingIds: [] },
+  }));
+}
+
 /**
- * What the attempt that COMMITTED on this row wrote: of the candidates, the
- * attempt whose successor row (`generateRerolledConversationHistoryUuid(rowId,
- * attemptId)`, the id the commit gives the new row) is live. Empty when none
- * is. A late abort keeps these ids: memory ids are content-addressed, so two
- * attempts with the same reply text list the same id. Only this lookup runs
- * under the row lock.
+ * What the live descendant committed from this row wrote. Checks the
+ * pre-lock `candidates` first (avoiding an extra `job_results` scan on the
+ * common path); if none of them committed yet (the winner's job result landed
+ * between the pre-lock read and the row lock), re-reads `job_results` inside
+ * the transaction. Follows any soft-deleted committed successor through its
+ * own `job_results` so a chained reroll still protects the newest live reply's
+ * memories. A soft-deleted successor with no reroll descendant (user-deleted)
+ * yields nothing. If the lineage exceeds `MAX_LINEAGE_HOPS`, fails safe by
+ * keeping the unexpanded frontier's ids.
  */
 export async function liveSuccessorMemory(
-  tx: Pick<Prisma.TransactionClient, 'conversationHistory'>,
-  byNewId: SuccessorCandidates
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'conversationHistory'>,
+  args: { rowId: string; attemptId: string; candidates: SuccessorCandidates }
 ): Promise<AttemptMemory> {
-  if (byNewId.size === 0) {
-    return { memoryIds: [], pendingIds: [] };
+  let committed = await findCommittedSuccessors(tx, args.candidates);
+  if (committed.length === 0) {
+    const fresh = await readSuccessorCandidates(tx, {
+      rowId: args.rowId,
+      attemptId: args.attemptId,
+    });
+    committed = await findCommittedSuccessors(tx, fresh);
   }
-  const live = await tx.conversationHistory.findMany({
-    where: { id: { in: [...byNewId.keys()] }, deletedAt: null },
-    select: { id: true },
-    take: byNewId.size,
-  });
-  const owned: AttemptMemory = { memoryIds: [], pendingIds: [] };
-  for (const { id } of live) {
-    owned.memoryIds.push(...(byNewId.get(id)?.memoryIds ?? []));
-    owned.pendingIds.push(...(byNewId.get(id)?.pendingIds ?? []));
+  const ownedMemory = new Set<string>();
+  const ownedPending = new Set<string>();
+  const visited = new Set<string>([args.rowId]);
+  let frontier: CommittedSuccessor[] = [...committed];
+  let hops = 0;
+
+  while (frontier.length > 0 && hops < MAX_LINEAGE_HOPS) {
+    const nextFrontier: CommittedSuccessor[] = [];
+    for (const successor of frontier) {
+      if (visited.has(successor.id)) {
+        continue;
+      }
+      visited.add(successor.id);
+      if (successor.deletedAt === null) {
+        successor.memory.memoryIds.forEach(id => ownedMemory.add(id));
+        successor.memory.pendingIds.forEach(id => ownedPending.add(id));
+      } else {
+        const nextCandidates = await readSuccessorCandidates(tx, { rowId: successor.id });
+        const nextCommitted = await findCommittedSuccessors(tx, nextCandidates);
+        nextFrontier.push(...nextCommitted);
+      }
+    }
+    frontier = nextFrontier;
+    hops += 1;
   }
-  return owned;
+
+  // Hop cap reached: fail safe by preserving any unexpanded frontier ids.
+  for (const remaining of frontier) {
+    if (!visited.has(remaining.id)) {
+      remaining.memory.memoryIds.forEach(id => ownedMemory.add(id));
+      remaining.memory.pendingIds.forEach(id => ownedPending.add(id));
+    }
+  }
+  return { memoryIds: [...ownedMemory], pendingIds: [...ownedPending] };
 }
 
 export interface SweepArgs {
@@ -173,6 +232,9 @@ export interface SweepArgs {
  * an abort that answered `unknown`) can still hold memories. Idempotent:
  * removing an already-deleted memory is a no-op, so it may overlap the
  * triggered stale-orphan rule of the memory plan. Locked memories stay.
+ * Note: an undelivered attempt older than 7 days, or whose author is deleted,
+ * is no longer in `job_results`, so its memories are not swept if the row is
+ * rerolled again later.
  *
  * @returns how many memories it removed
  */
