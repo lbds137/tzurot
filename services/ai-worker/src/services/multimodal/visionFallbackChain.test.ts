@@ -483,12 +483,16 @@ describe('vision fallback chain (wiring / seam test)', () => {
     const otherCalls = mockApiKeyResolver.tryResolveUserKey.mock.calls.filter(
       call => call[1] !== AIProvider.ZaiCoding
     );
-    expect(zaiCalls).toEqual([['user-1', AIProvider.ZaiCoding]]);
+    expect(zaiCalls).toEqual([
+      ['user-1', AIProvider.ZaiCoding],
+      ['user-1', AIProvider.ZaiCoding],
+    ]);
     for (const call of otherCalls) {
       expect(call).toEqual(['user-1', AIProvider.OpenRouter]);
     }
-    // THE PIN: 4 per-tier resolveVisionAuth lookups + 1 one-time z.ai lookup + 1 reorder-probe lookup = 6.
-    expect(mockApiKeyResolver.tryResolveUserKey).toHaveBeenCalledTimes(6);
+    // THE PIN: 4 per-tier resolveVisionAuth lookups + 1 one-time z.ai lookup + 1 reorder-probe lookup = 6
+    // per walk. Because every tier fails with 429 (transient), TASK-1539 adds 1 delayed outer retry walk: 2 * 6 = 12.
+    expect(mockApiKeyResolver.tryResolveUserKey).toHaveBeenCalledTimes(12);
   });
 
   // SCENARIO 6 — authenticated user with a z.ai coding-plan key and no OpenRouter key:
@@ -720,12 +724,85 @@ describe('vision fallback chain (wiring / seam test)', () => {
           .map(args => args.modelName);
         expect(systemCalls).not.toContain('openrouter/auto');
         expect(systemCalls.some(name => name.startsWith('qwen/'))).toBe(false);
-        // The free floor is attempted, exactly once per distinct resolved model.
-        expect(new Set(systemCalls).size).toBe(systemCalls.length);
-        expect(systemCalls.length).toBeGreaterThanOrEqual(1);
+        // The free floor is attempted once per distinct resolved model per walk;
+        // every tier fails 429 (transient), so TASK-1539 runs 2 walks total.
+        expect(systemCalls.length).toBeGreaterThanOrEqual(2);
+        expect(systemCalls.length).toBeLessThanOrEqual(new Set(systemCalls).size * 2);
       } finally {
         resetSystemSettingsRegistration();
       }
+    });
+  });
+
+  describe('outer retry on chain exhaustion (TASK-1539)', () => {
+    it('retries once after delay when every tier fails with 429 on pass 1 and returns the real description on pass 2', async () => {
+      vi.useFakeTimers();
+      try {
+        let pass1Done = false;
+        const callsByModel = new Map<string, number>();
+        mockCreateChatModel.mockImplementation(({ modelName }: { modelName: string }) => ({
+          model: {
+            generate: async () => {
+              const count = (callsByModel.get(modelName) ?? 0) + 1;
+              callsByModel.set(modelName, count);
+              if (!pass1Done) {
+                throw new Error('429 rate limited');
+              }
+              return {
+                generations: [
+                  [{ text: '', message: { content: 'Recovered description on retry' } }],
+                ],
+              };
+            },
+          },
+          modelName,
+        }));
+
+        const pending = processAttachments([imageAttachment], personality, {
+          isGuestMode: false,
+          visionAuth: buildVisionAuth(),
+        });
+
+        // Flush pass 1 across all tiers
+        await vi.advanceTimersByTimeAsync(0);
+        expect(callsByModel.get('primary/model')).toBe(1);
+        expect(callsByModel.get('fallback/model')).toBe(1);
+
+        // Burst clears before the delayed retry fires
+        pass1Done = true;
+        await vi.advanceTimersByTimeAsync(1000);
+        const results = await pending;
+
+        expect(results).toHaveLength(1);
+        expect(results[0].description).toBe('Recovered description on retry');
+        expect(results[0].attribution).not.toBeNull();
+        expect(results[0].processingFailed).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does NOT retry a permanent MEDIA_NOT_FOUND termination', async () => {
+      mockParseApiError.mockReturnValue({
+        category: ApiErrorCategory.MEDIA_NOT_FOUND,
+        shouldRetry: false,
+      });
+      mockCreateChatModel.mockImplementation(({ modelName }: { modelName: string }) => ({
+        model: {
+          generate: (): Promise<never> => Promise.reject(new Error('404 not found')),
+        },
+        modelName,
+      }));
+
+      const results = await processAttachments([imageAttachment], personality, {
+        isGuestMode: false,
+        visionAuth: buildVisionAuth(),
+      });
+
+      expect(results).toHaveLength(1);
+      expect(results[0].description.startsWith('[Image')).toBe(true);
+      expect(results[0].attribution).toBeNull();
+      expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     });
   });
 });

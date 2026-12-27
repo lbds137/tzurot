@@ -35,6 +35,7 @@ import { zaiFreeTierFailureReactor } from '../../redis.js';
 import { describeImage, selectVisionModel, type DescribeImageOptions } from './VisionProcessor.js';
 import {
   buildFailureFallback,
+  isTransientVisionFailure,
   VisionModelError,
   VISION_TERMINATE_CATEGORIES,
 } from './visionDescribeGates.js';
@@ -321,6 +322,8 @@ export interface DescribeImageWithFallbackResult {
   description: string;
   /** `null` for a terminate-category or chain-exhausted placeholder. */
   attribution: AttachmentDescriptionAttribution | null;
+  /** Set when the walk produced a placeholder instead of a description. */
+  failureKind?: 'transient' | 'permanent';
 }
 
 /**
@@ -349,6 +352,7 @@ export async function describeImageWithFallback(
     return {
       description: buildFailureFallback(ApiErrorCategory.UNKNOWN, undefined, attachment.name),
       attribution: null,
+      failureKind: 'permanent',
     };
   }
 }
@@ -542,6 +546,27 @@ async function attemptTier(options: AttemptTierOptions): Promise<TierAttempt> {
   };
 }
 
+/** Build the placeholder result when the fallback chain finishes without a real description. */
+function buildExhaustedResult(
+  attachmentName: string | undefined,
+  lastAttempt: { category: ApiErrorCategory; source: 'user' | 'system' } | undefined
+): DescribeImageWithFallbackResult {
+  if (lastAttempt === undefined) {
+    return {
+      description: visionAuthFailFastDescription(attachmentName),
+      attribution: null,
+      failureKind: 'permanent',
+    };
+  }
+  return {
+    description: buildFailureFallback(lastAttempt.category, lastAttempt.source, attachmentName),
+    attribution: null,
+    failureKind: isTransientVisionFailure(lastAttempt.category, lastAttempt.source)
+      ? 'transient'
+      : 'permanent',
+  };
+}
+
 async function walkFallbackChain(
   attachment: AttachmentMetadata,
   personality: LoadedPersonality,
@@ -626,7 +651,11 @@ async function walkFallbackChain(
           'Vision fallback tier served the description'
         );
       }
-      return { description: attempt.description, attribution };
+      return {
+        description: attempt.description,
+        attribution,
+        ...(attribution === null ? { failureKind: 'permanent' as const } : {}),
+      };
     }
     lastAttempt = {
       category: attempt.category,
@@ -644,11 +673,5 @@ async function walkFallbackChain(
   // attempted failure honoring its key source — so a 401 on the SYSTEM key doesn't tell the
   // user to fix a key they don't own (buildFailureFallback maps system-source AUTH to a
   // non-blaming "temporarily unavailable" message).
-  if (lastAttempt === undefined) {
-    return { description: visionAuthFailFastDescription(attachment.name), attribution: null };
-  }
-  return {
-    description: buildFailureFallback(lastAttempt.category, lastAttempt.source, attachment.name),
-    attribution: null,
-  };
+  return buildExhaustedResult(attachment.name, lastAttempt);
 }

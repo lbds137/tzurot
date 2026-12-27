@@ -22,6 +22,7 @@ describe('withParallelRetry', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -366,5 +367,125 @@ describe('withParallelRetry', () => {
       const results = await pending;
       expect(results.every(r => r.status === 'success')).toBe(true);
     });
+  });
+
+  describe('classifyResult and retryDelayMs', () => {
+    it('retries items classified as retry, preserves value when still failing, and logs honest failedCount', async () => {
+      const items = ['ok', 'flaky', 'exhausted'];
+      const calls: Record<string, number> = { ok: 0, flaky: 0, exhausted: 0 };
+
+      const fn = vi.fn(async (item: string) => {
+        calls[item]++;
+        if (item === 'flaky' && calls[item] === 1) {
+          return { ok: false, text: '[Image placeholder]' };
+        }
+        if (item === 'exhausted') {
+          return { ok: false, text: '[Image still unavailable]' };
+        }
+        return { ok: true, text: 'Real description' };
+      });
+
+      const promise = withParallelRetry(items, fn, {
+        maxAttempts: 2,
+        logger: mockLogger,
+        operationName: 'Vision test',
+        classifyResult: value => (value.ok ? 'success' : 'retry'),
+      });
+
+      await vi.runAllTimersAsync();
+      const results = await promise;
+
+      expect(results[0]).toEqual({
+        index: 0,
+        status: 'success',
+        value: { ok: true, text: 'Real description' },
+        attempts: 1,
+      });
+      expect(results[1]).toEqual({
+        index: 1,
+        status: 'success',
+        value: { ok: true, text: 'Real description' },
+        attempts: 2,
+      });
+      expect(results[2]).toEqual({
+        index: 2,
+        status: 'failed',
+        value: { ok: false, text: '[Image still unavailable]' },
+        attempts: 2,
+      });
+      expect(fn).toHaveBeenCalledTimes(5);
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        { attempt: 1, successCount: 1, failedCount: 2 },
+        '[ParallelRetry] Vision test attempt 1 complete: 1/3 succeeded'
+      );
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        { attempt: 2, successCount: 2, failedCount: 1 },
+        '[ParallelRetry] Vision test attempt 2 complete: 2/3 succeeded'
+      );
+    });
+
+    it('does not retry items classified as failed and still counts them in failedCount', async () => {
+      const fn = vi.fn(async (item: string) => ({ ok: item === 'good', label: item }));
+
+      const promise = withParallelRetry(['good', 'perm'], fn, {
+        maxAttempts: 3,
+        logger: mockLogger,
+        operationName: 'Permanent test',
+        classifyResult: value => (value.ok ? 'success' : 'failed'),
+      });
+
+      await vi.runAllTimersAsync();
+      const results = await promise;
+
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(results[1]).toEqual({
+        index: 1,
+        status: 'failed',
+        value: { ok: false, label: 'perm' },
+        attempts: 1,
+      });
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        { attempt: 1, successCount: 1, failedCount: 1 },
+        '[ParallelRetry] Permanent test attempt 1 complete: 1/2 succeeded'
+      );
+    });
+
+    it('waits retryDelayMs before starting the next retry round', async () => {
+      let calls = 0;
+      const fn = vi.fn(async () => {
+        calls++;
+        if (calls === 1) {
+          return { ok: false };
+        }
+        return { ok: true };
+      });
+
+      const promise = withParallelRetry(['a'], fn, {
+        maxAttempts: 2,
+        retryDelayMs: 1000,
+        classifyResult: value => (value.ok ? 'success' : 'retry'),
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(calls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const results = await promise;
+      expect(calls).toBe(2);
+      expect(results[0].status).toBe('success');
+      expect(results[0].attempts).toBe(2);
+    });
+
+    it.each([-1, Number.NaN])(
+      'rejects with RangeError for invalid retryDelayMs %s',
+      async retryDelayMs => {
+        const fn = vi.fn(async (item: number) => item);
+        await expect(withParallelRetry([], fn, { retryDelayMs })).rejects.toThrow(RangeError);
+        expect(fn).not.toHaveBeenCalled();
+      }
+    );
   });
 });
