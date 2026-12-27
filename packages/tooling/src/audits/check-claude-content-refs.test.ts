@@ -434,6 +434,7 @@ describe('findContentRefs (against real repo)', () => {
       'release:develop-ci',
       'release:draft-notes',
       'release:finalize',
+      'release:migration-preview',
       'release:premigrate',
       'release:publish',
       'release:range',

@@ -374,7 +374,7 @@ Cover the full release lifecycle: bump versions before the release PR, draft and
 | `cat /tmp/notes.md \| pnpm ops release:verify-notes`                                 | Verify a notes draft references every merged PR in range exactly once (exits 1 on missing/extra/duplicate refs)     |
 | `pnpm ops release:range`                                                             | List PRs merged since the previous tag, classified runtime vs. non-runtime, plus the range's diff size              |
 | `pnpm ops release:range --from v3.0.0-beta.103`                                      | Range starting from a specific tag (else auto-discovered via `git describe`)                                        |
-| `pnpm ops release:premigrate --dry-run`                                              | Preview the prod migrations in the release range without applying                                                   |
+| `pnpm ops release:migration-preview`                                                 | Preview the prod migrations in the release range (always dry-run; accepts no flags)                                 |
 | `pnpm ops release:premigrate`                                                        | Apply the release range's migrations to prod BEFORE merging the release PR (refuses destructive shapes)             |
 | `pnpm ops release:develop-ci`                                                        | Preflight on develop's last non-board push/dispatch run: 0 success, 1 finding, 2 none, 3 unclassifiable, 4 error    |
 | `pnpm ops release:publish 3.0.0-beta.155 --notes-file /tmp/notes.md`                 | Tag + publish the GitHub Release with correct latest/prerelease flags                                               |
