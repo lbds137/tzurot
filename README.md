@@ -3,7 +3,7 @@
 [![codecov](https://codecov.io/gh/lbds137/tzurot/branch/develop/graph/badge.svg)](https://codecov.io/gh/lbds137/tzurot)
 [![CI](https://github.com/lbds137/tzurot/workflows/CI/badge.svg)](https://github.com/lbds137/tzurot/actions)
 
-> **🚀 Status**: Live. Bring your own key or use the free tier.
+> **Status**: Open-source software for running your own Discord AI character bot. Free models and guest mode are features you can enable for users of your instance — see the **[Self-Hosting Guide](docs/self-hosting.md)** to run your own.
 
 A modern, scalable Discord bot with customizable AI characters, powered by a microservices architecture with long-term memory, voice in/out, and BYOK-first provider routing.
 
@@ -12,7 +12,7 @@ A modern, scalable Discord bot with customizable AI characters, powered by a mic
 ## Highlights
 
 - **Multi-provider, vendor-flexible**: Default routing through OpenRouter (400+ models, free tier included). Voice via Mistral (BYOK), ElevenLabs (BYOK), or self-hosted (no key needed). All provider boundaries are clean abstractions — no lock-in.
-- **BYOK by default**: Users supply their own LLM + voice provider keys via `/settings apikey` and pay their own usage. Free-model + self-hosted-voice guest mode available for users without keys.
+- **BYOK by default**: Users can supply their own LLM + voice provider keys via `/settings apikey` and pay their own usage. Operators can also enable free-model + self-hosted-voice guest mode for users without keys.
 - **Privacy-respecting LTM**: pgvector with locally-computed embeddings — no third-party API call for memory operations.
 - **Voice in + out with attribution**: STT for incoming voice messages, TTS for outgoing replies, with bot-owner-visible attribution telling you which provider actually ran (catches silent fallbacks).
 - **Per-character config cascade**: User-default → per-character → per-user-per-character override. Surfaces resolved state via `/voice view <character>`, `/inspect`, and dedicated dashboards.
@@ -24,10 +24,12 @@ A modern, scalable Discord bot with customizable AI characters, powered by a mic
 
 - Node.js 24 (the `engines` field in `package.json` is the source of truth; the dependency-cruiser gate rejects 25)
 - pnpm 10+
-- PostgreSQL 16+ with pgvector extension
+- PostgreSQL 15+ with pgvector extension
 - Redis 7+ (for BullMQ)
 - Discord Bot Token
 - OpenRouter API Key
+
+> Full step-by-step setup (including Discord intents, migrations, command registration, health checks, and optional self-hosted voice): see the **[Self-Hosting Guide](docs/self-hosting.md)**.
 
 ### Setup
 
@@ -42,9 +44,10 @@ A modern, scalable Discord bot with customizable AI characters, powered by a mic
    ```bash
    cp .env.example .env
    # Edit .env with your tokens and keys
-   # Required: DISCORD_TOKEN, DATABASE_URL (PostgreSQL with pgvector)
-   # Required: OPENROUTER_API_KEY (for AI responses)
-   # Optional: REDIS_URL (Railway provides this automatically)
+   # Required: DISCORD_TOKEN, DATABASE_URL (PostgreSQL with pgvector), REDIS_URL
+   # Required: INTERNAL_SERVICE_SECRET (generate with: openssl rand -hex 32)
+   # Required for host/guest AI replies: OPENROUTER_API_KEY
+   # Recommended: API_KEY_ENCRYPTION_KEY (64 hex chars for BYOK key storage)
    # Note: Embeddings run locally (Xenova/bge-small-en-v1.5), no API key needed
    ```
 
@@ -196,9 +199,11 @@ pnpm ops --help       # CLI tooling reference
 
 ## Deployment
 
+Start with the **[Self-Hosting Guide](docs/self-hosting.md)** (single-machine setup first, Railway second).
+
 The reference deployment runs on **Railway** with auto-deploy from `develop`. Each microservice + the voice engine runs as its own Railway service; PostgreSQL (with pgvector) and Redis are Railway-provided.
 
-**BYOK enabled**: users bring their own LLM + voice provider keys via `/settings apikey`. Guest users get free models + self-hosted voice.
+**BYOK enabled**: users can bring their own LLM + voice provider keys via `/settings apikey`, and operators can enable free models + self-hosted voice for guest users.
 
 See [Railway Operations Guide](docs/reference/deployment/RAILWAY_OPERATIONS.md) for the full deployment runbook.
 
@@ -269,6 +274,7 @@ for the details.
 
 ### Development Guides
 
+- **[Self-Hosting Guide](docs/self-hosting.md)** — Nothing to a character replying in Discord (one machine + Railway)
 - **[Testing Guide](docs/reference/guides/TESTING.md)** — Testing philosophy and patterns
 - **[Operations Guide](docs/reference/deployment/RAILWAY_OPERATIONS.md)** — Railway deployment and operations
 - **[OPS CLI Reference](docs/reference/tooling/OPS_CLI_REFERENCE.md)** — CLI tooling reference

@@ -1,0 +1,283 @@
+# Self-Hosting Guide
+
+Tzurot is MIT-licensed open-source software for running your own Discord AI character bot. This repository is the source code for hosting your own instance — from nothing to a character replying in Discord.
+
+**Two paths are covered:**
+
+- [Path 1: One machine](#path-1-one-machine-recommended) (recommended starting point — Node.js + containers, or native PostgreSQL and Redis)
+- [Path 2: Deploying on Railway](#path-2-deploying-on-railway) (managed multi-service hosting)
+
+## Costs, Free Tier, and Data Locality
+
+### What is free
+
+- **Tzurot itself**: MIT-licensed source code with no license fees.
+- **Database and queue**: PostgreSQL (with `pgvector`) and Redis run on your own machine or host.
+- **Embeddings**: Generated locally with `Xenova/bge-small-en-v1.5` — no external API key or billing.
+- **Self-hosted voice (optional)**: The Python `voice-engine` service runs STT (Parakeet TDT) and TTS (Pocket TTS) locally without external API calls.
+- **Discord bot application**: Creating and running a bot in the Discord Developer Portal is free.
+- **OpenRouter free-tier models**: Your instance can route free-tier models through OpenRouter for guest mode (subject to OpenRouter's rate limits and model availability).
+
+### What can cost money
+
+- **Hosting**: Running on a VPS or Railway costs hosting fees (free on hardware you already own).
+- **LLM usage**: Paid models on OpenRouter are billed to whichever key is used — either your host `OPENROUTER_API_KEY` or an individual user's BYOK key stored via `/settings apikey set`.
+- **Optional cloud voice**: Mistral or ElevenLabs voice features use BYOK keys (or your own key) and are billed by those providers.
+
+### What stays on your machine vs. what leaves it
+
+| Stays on your host                                                                           | Leaves your host                                                                                            |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| PostgreSQL database (users, characters, conversation history, memories, encrypted BYOK keys) | Discord API & Gateway traffic (messages, slash commands, webhooks, attachments)                             |
+| Redis (BullMQ queues, caches, ephemeral job state)                                           | LLM prompts & responses sent to OpenRouter                                                                  |
+| Avatar PNG files under `AVATAR_STORAGE_PATH`                                                 | Optional cloud voice requests (Mistral or ElevenLabs, if configured/used)                                   |
+| Local embedding inference (`Xenova/bge-small-en-v1.5`)                                       | One-time model weight downloads (Hugging Face) on first boot of `ai-worker` (and `voice-engine` if enabled) |
+| Optional `voice-engine` audio processing                                                     |                                                                                                             |
+
+---
+
+## Path 1: One Machine (Recommended)
+
+This path runs the three TypeScript services (`api-gateway`, `ai-worker`, and `bot-client`) on one Linux/macOS machine (or WSL2), with PostgreSQL and Redis in containers (or installed natively).
+
+### 1. Prerequisites
+
+- **Node.js 24** (`package.json` `engines.node` is the source of truth; avoid Node 25)
+- **pnpm 10+** (`corepack enable` activates the pinned version)
+- **git**, **openssl**, and **curl**
+- **PostgreSQL 15+ with `pgvector`** and **Redis 7+** (via Docker/Podman containers, or native OS packages)
+
+### 2. Create a Discord Application and Bot
+
+1. Go to the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**.
+2. Open the **Bot** tab:
+   - Click **Reset Token** and save the token for `DISCORD_TOKEN`.
+   - Under **Privileged Gateway Intents**, enable both:
+     - **Message Content Intent** (required to read messages for replies and channel activation)
+     - **Server Members Intent** (required for member display names, roles, and guild info)
+3. Open **OAuth2** -> **General** and copy the **Application ID** for `DISCORD_CLIENT_ID`.
+4. Invite the bot to a test server via **OAuth2** -> **URL Generator**:
+   - Scopes: `bot`, `applications.commands`
+   - Bot Permissions: `View Channels`, `Send Messages`, `Send Messages in Threads`, `Read Message History`, `Embed Links`, `Attach Files`, `Add Reactions`, `Manage Webhooks` (required so characters post with their own name and avatar)
+5. In Discord, enable **Developer Mode** (User Settings -> Advanced), right-click your profile -> **Copy User ID** for `BOT_OWNER_ID`, and optionally right-click your test server -> **Copy Server ID** for `GUILD_ID` (guild command registration updates instantly; global takes up to an hour).
+
+### 3. Clone, Install, and Build
+
+```bash
+git clone https://github.com/lbds137/tzurot.git
+cd tzurot
+pnpm install --frozen-lockfile
+pnpm build
+```
+
+### 4. Start PostgreSQL (with `pgvector`) and Redis
+
+#### Option A: Containers (Docker or Podman)
+
+Both `docker run` and `podman run` accept the same flags:
+
+```bash
+podman run -d --name tzurot-postgres --restart=always -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=tzurot -e POSTGRES_DB=tzurot -e POSTGRES_PASSWORD=tzurot_dev_password \
+  -v tzurot-postgres-data:/var/lib/postgresql/data \
+  docker.io/pgvector/pgvector:pg15
+
+podman run -d --name tzurot-redis --restart=always -p 127.0.0.1:6379:6379 \
+  -v tzurot-redis-data:/data \
+  docker.io/library/redis:7-alpine redis-server --appendonly yes
+```
+
+Ports bind to `127.0.0.1` so Redis (which has no password here) is never exposed to your network. Replace `tzurot_dev_password` with a stronger password if this host is shared.
+
+#### Option B: Existing or Native PostgreSQL and Redis
+
+If your machine or VM does not use Docker/Podman, install PostgreSQL 15+ with the matching `pgvector` package (for example `postgresql-15-pgvector` or `postgresql-16-pgvector`) and `redis-server`, start both services, and initialize the database and extensions:
+
+```bash
+# As the postgres OS user (e.g., via sudo -u postgres or su - postgres):
+psql -c "CREATE ROLE tzurot LOGIN PASSWORD 'tzurot_dev_password';"
+createdb -O tzurot tzurot
+psql -d tzurot -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext;"
+
+# Confirm Redis responds:
+redis-cli -h 127.0.0.1 -p 6379 ping
+# Expected output: PONG
+```
+
+If you run migrations as a non-superuser role, creating `vector` and `citext` ahead of time (as above) ensures the initial migration succeeds.
+
+### 5. Configure `.env`
+
+Copy the example file and create a writable directory for character avatars:
+
+```bash
+cp .env.example .env
+mkdir -p ./data/avatars
+```
+
+Generate two separate 32-byte hex secrets:
+
+```bash
+openssl rand -hex 32   # use for INTERNAL_SERVICE_SECRET
+openssl rand -hex 32   # use for API_KEY_ENCRYPTION_KEY
+```
+
+Edit `.env` and set the required values (and any optional ones you need). Every variable below exists in `.env.example`:
+
+| Variable                  | Required                               | Notes                                                                                                                                     |
+| ------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `DISCORD_TOKEN`           | Yes (`bot-client`)                     | Bot token from the Discord Developer Portal                                                                                               |
+| `DISCORD_CLIENT_ID`       | Yes (command registration)             | Application ID from the Discord Developer Portal                                                                                          |
+| `GUILD_ID`                | Optional                               | Test server ID for instant guild-scoped slash command registration; omit for global commands                                              |
+| `BOT_OWNER_ID`            | Recommended                            | Your Discord user ID (grants `/admin` and `/deny` access)                                                                                 |
+| `DATABASE_URL`            | Yes                                    | PostgreSQL URL, e.g. `postgresql://tzurot:tzurot_dev_password@127.0.0.1:5432/tzurot`                                                      |
+| `REDIS_URL`               | Yes                                    | Redis URL, e.g. `redis://127.0.0.1:6379`                                                                                                  |
+| `REDIS_IP_FAMILY`         | Yes on IPv4-only hosts                 | Set `4` on IPv4-only machines/VMs; defaults to `6` for Railway private networking                                                         |
+| `INTERNAL_SERVICE_SECRET` | Yes                                    | Shared secret (`openssl rand -hex 32`) authenticating `bot-client` -> `api-gateway` requests                                              |
+| `API_KEY_ENCRYPTION_KEY`  | Recommended (required on Railway)      | 64-hex-char key (`openssl rand -hex 32`) for encrypting stored BYOK API keys. Back it up — losing it makes stored user keys unrecoverable |
+| `OPENROUTER_API_KEY`      | Yes (for host/guest AI replies)        | OpenRouter API key (or rely on users supplying BYOK keys via `/settings apikey set`)                                                      |
+| `API_GATEWAY_URL`         | Yes (`bot-client`)                     | `http://127.0.0.1:3000` for single-machine hosting                                                                                        |
+| `API_GATEWAY_PORT`        | Optional                               | Port `api-gateway` listens on (default `3000`)                                                                                            |
+| `AVATAR_STORAGE_PATH`     | Yes (outside Railway)                  | Absolute writable path for avatar PNGs (default `/data/avatars` fails if you cannot write `/data`)                                        |
+| `PORT`                    | Optional                               | Port for `ai-worker`'s health check server (default `3001`)                                                                               |
+| `ENABLE_HEALTH_SERVER`    | Optional                               | Defaults to `true`; only `false` disables `ai-worker`'s `/health` endpoint                                                                |
+| `NODE_ENV`                | Recommended                            | Set `production` for normal hosting. When not `production`, `bot-client` refuses to boot unless `OUTBOUND_DM_ALLOWLIST` is set            |
+| `OUTBOUND_DM_ALLOWLIST`   | Required if `NODE_ENV` != `production` | Comma-separated Discord user IDs allowed to receive proactive DMs                                                                         |
+| `VOICE_ENGINE_URL`        | Optional                               | Base URL of self-hosted `voice-engine`, e.g. `http://127.0.0.1:8000`                                                                      |
+| `VOICE_ENGINE_API_KEY`    | Optional                               | Shared secret for `voice-engine` requests if enabled                                                                                      |
+| `PUBLIC_GATEWAY_URL`      | Optional                               | Public HTTPS URL for `api-gateway` (needed if Discord fetches stored avatars externally)                                                  |
+| `PUBLIC_SITE_URL`         | Optional                               | Base URL for website links in user-facing messages (defaults to `https://tzurot.org`)                                                     |
+
+> **Important:** The compiled Node.js services read `process.env` directly and do **not** auto-load `.env` via `dotenv`. Whenever you run migrations or start a service from a shell, export `.env` first:
+>
+> ```bash
+> set -a && . ./.env && set +a
+> ```
+
+### 6. Apply Database Migrations
+
+Export `.env` and apply all Prisma migrations:
+
+```bash
+set -a && . ./.env && set +a
+pnpm ops db:deploy
+```
+
+### 7. Register Discord Slash Commands
+
+Outside Railway, `bot-client` does **not** auto-register slash commands on boot. Register them once (and re-run after updates that change commands):
+
+```bash
+pnpm --filter @tzurot/bot-client deploy-commands
+```
+
+This script loads `.env` from the repository root automatically. If `GUILD_ID` is set, commands register immediately to that server; if empty, they register globally.
+
+### 8. Start Services and Verify Health Checks
+
+Start each service in its own terminal (or under `systemd`, `tmux`, or a process manager), exporting `.env` in each shell first.
+
+**1. `api-gateway`:**
+
+```bash
+set -a && . ./.env && set +a
+pnpm start:gateway
+```
+
+Verify health:
+
+```bash
+curl -fsS http://127.0.0.1:3000/health
+```
+
+Expected: HTTP 200 JSON containing `"status":"healthy"` with `"redis":true`, `"queue":true`, and `"avatarStorage":true`.
+
+**2. `ai-worker`:**
+
+```bash
+set -a && . ./.env && set +a
+pnpm start:worker
+```
+
+The first boot downloads the local embedding model (`Xenova/bge-small-en-v1.5`), which can take 30–60 seconds depending on network speed. Once ready, verify health:
+
+```bash
+curl -fsS http://127.0.0.1:3001/health
+```
+
+Expected: HTTP 200 JSON containing `"status":"healthy"`, `"memory":true`, and `"worker":true`.
+
+**3. `bot-client`:**
+
+```bash
+set -a && . ./.env && set +a
+pnpm start:bot
+```
+
+Watch the logs for the gateway health check succeeding and Discord login completing.
+
+> **Running in containers instead:** Each service ships a standalone Dockerfile under `services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, `services/bot-client/Dockerfile`, and `services/voice-engine/Dockerfile`. Build them from the repository root and pass `--env-file .env` (plus a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`).
+
+### 9. Optional: Self-Hosted Voice (`voice-engine`)
+
+If you want free local STT (Parakeet TDT) and TTS (Pocket TTS) without Mistral or ElevenLabs keys, build and run the Python FastAPI service:
+
+```bash
+podman build -t tzurot-voice-engine -f services/voice-engine/Dockerfile services/voice-engine
+podman run -d --name tzurot-voice-engine --restart=always -p 127.0.0.1:8000:8000 \
+  -v tzurot-voices:/app/voices \
+  tzurot-voice-engine
+```
+
+Wait for model loading (first boot downloads voice model weights and can take a couple of minutes), then verify:
+
+```bash
+curl -fsS http://127.0.0.1:8000/health
+```
+
+Set `VOICE_ENGINE_URL=http://127.0.0.1:8000` (and `VOICE_ENGINE_API_KEY` if you protect the endpoint) in `.env` and restart `ai-worker`.
+
+### 10. First Character Reply in Discord
+
+1. In your Discord server, run `/character create` to create your first character.
+2. When prompted, confirm you are 18 or older.
+3. Send `@<character-slug> hello` in a channel the bot can see (or use `/chat`).
+4. Optional next steps:
+   - Run `/settings apikey set` to add your own OpenRouter / Mistral / ElevenLabs key (BYOK).
+   - Run `/admin settings` (as `BOT_OWNER_ID`) to configure runtime model floors, free-tier quotas, and extraction limits.
+   - See [Getting Started](guides/getting-started.md) and the [Command Reference](commands.md) for everyday usage.
+
+### Troubleshooting
+
+- **Redis connection timeouts or hangs (`ECONNREFUSED` / IPv6 errors):** Set `REDIS_IP_FAMILY=4` in `.env` (default is `6` for Railway private networking).
+- **`api-gateway` fails creating `/data/avatars`:** Set `AVATAR_STORAGE_PATH` to a writable **absolute** path (relative paths are rejected).
+- **`bot-client` refuses to boot with `OUTBOUND_DM_ALLOWLIST must be set`:** Either set `NODE_ENV=production` for normal hosting, or set `OUTBOUND_DM_ALLOWLIST=<your-discord-user-id>` when running in development mode.
+- **Services fail immediately with missing env vars:** Remember to run `set -a && . ./.env && set +a` before `pnpm start:gateway`, `pnpm start:worker`, `pnpm start:bot`, or `pnpm ops db:deploy`.
+- **Slash commands do not appear in Discord:** Run `pnpm --filter @tzurot/bot-client deploy-commands`. Global registration can take up to an hour; set `GUILD_ID` during initial setup for instant updates.
+- **Characters reply as the bot instead of custom name/avatar (or fail to post):** Verify the bot has the **Manage Webhooks** permission in that channel.
+- **Bot connects but ignores normal messages:** Confirm both **Message Content Intent** and **Server Members Intent** are enabled in the Discord Developer Portal.
+
+---
+
+## Path 2: Deploying on Railway
+
+Railway hosts each service separately with managed networking, volumes, and automatic deploys from git.
+
+### Service Layout
+
+1. **PostgreSQL** with `pgvector` enabled (`DATABASE_URL`).
+2. **Redis** (`REDIS_URL`).
+3. **`api-gateway`** (Dockerfile: `services/api-gateway/Dockerfile`) with a persistent volume mounted at `/data/avatars` (matches the default `AVATAR_STORAGE_PATH`).
+4. **`ai-worker`** (Dockerfile: `services/ai-worker/Dockerfile`).
+5. **`bot-client`** (Dockerfile: `services/bot-client/Dockerfile`).
+6. **`voice-engine`** (optional; Dockerfile: `services/voice-engine/Dockerfile`) with a volume at `/app/voices`, wired to `ai-worker` via `VOICE_ENGINE_URL`.
+
+### Key Railway Configuration
+
+- Set **shared variables** so all services receive identical values for `INTERNAL_SERVICE_SECRET` and `API_KEY_ENCRYPTION_KEY` (both required on Railway — services refuse to boot without them).
+- Point `API_GATEWAY_URL` to Railway's internal network address: `http://api-gateway.railway.internal:3000`.
+- Leave `REDIS_IP_FAMILY` unset (defaults to `6` for Railway private networking).
+- Slash commands register automatically on boot on Railway when `RAILWAY_ENVIRONMENT_NAME` is set.
+- Apply migrations before rolling out schema changes (`pnpm ops db:migrate --env dev` or `--env prod --force`).
+
+For the full Railway runbook (watch paths, volume setup, variable management, DB access, and troubleshooting), see [Railway Operations Guide](reference/deployment/RAILWAY_OPERATIONS.md).

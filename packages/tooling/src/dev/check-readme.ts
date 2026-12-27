@@ -26,16 +26,37 @@ import {
   checkProjectStructure,
   checkSlashCommands,
 } from './check-readme-classes.js';
+import { checkSelfHostingGuide, extractEnvExampleKeys } from './check-self-hosting-guide.js';
 
 const README_PATH = 'README.md';
+const SELF_HOSTING_PATH = 'docs/self-hosting.md';
+const ENV_EXAMPLE_PATH = '.env.example';
 const COMMANDS_DIR = 'services/bot-client/src/commands';
 
 const CONTEXT_MENU_NAME =
   /new ContextMenuCommandBuilder\(\)[\s\S]*?\.setName\(\s*['"]([^'"]+)['"]/g;
 
 interface PackageJsonFacts {
+  name?: string;
   engines?: { node?: string; pnpm?: string };
   scripts?: Record<string, unknown>;
+}
+
+function readWorkspaceScripts(rootDir: string): Record<string, Record<string, unknown>> {
+  const result: Record<string, Record<string, unknown>> = {};
+  for (const parent of ['services', 'packages']) {
+    for (const dir of listDirs(rootDir, parent)) {
+      const pkgPath = join(rootDir, parent, dir, 'package.json');
+      if (!existsSync(pkgPath)) {
+        continue;
+      }
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as PackageJsonFacts;
+      if (pkg.name !== undefined && pkg.scripts !== undefined) {
+        result[pkg.name] = pkg.scripts;
+      }
+    }
+  }
+  return result;
 }
 
 /** Directory entries directly under `rootDir/sub`, dot-prefixed excluded. */
@@ -73,11 +94,14 @@ export interface ReadmeDrift {
   fencedScripts: string[];
   slashCommands: string[];
   links: string[];
+  selfHostingGuide: string[];
 }
 
 export function findReadmeDrift(rootDir: string): ReadmeDrift {
   const readme = readFileSync(join(rootDir, README_PATH), 'utf-8');
   const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf-8')) as PackageJsonFacts;
+  const selfHostingGuide = readFileSync(join(rootDir, SELF_HOSTING_PATH), 'utf-8');
+  const envExample = readFileSync(join(rootDir, ENV_EXAMPLE_PATH), 'utf-8');
 
   return {
     projectStructure: checkProjectStructure(
@@ -93,6 +117,12 @@ export function findReadmeDrift(rootDir: string): ReadmeDrift {
       listContextMenuNames(rootDir)
     ),
     links: checkLinks(readme, relPath => existsSync(join(rootDir, relPath))),
+    selfHostingGuide: checkSelfHostingGuide(selfHostingGuide, {
+      rootScripts: pkg.scripts ?? {},
+      workspaceScriptsByName: readWorkspaceScripts(rootDir),
+      envExampleKeys: extractEnvExampleKeys(envExample),
+      fileExists: relPath => existsSync(join(rootDir, 'docs', relPath)),
+    }),
   };
 }
 
@@ -104,6 +134,7 @@ export function checkReadme(): void {
     ...drift.fencedScripts,
     ...drift.slashCommands,
     ...drift.links,
+    ...drift.selfHostingGuide,
   ];
 
   if (allFindings.length === 0) {
