@@ -3,14 +3,15 @@ id: TASK-1901
 title: >-
   Backfill facts for older episodes that never had them extracted (about 5,250
   since July, 8,494 in all)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-23T10:46:11Z'
-updated_date: '2026-12-23T17:05:37Z'
+updated_date: '2026-12-27T14:08:49Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:dependent
+  - state:ready
 dependencies:
   - TASK-1910
 priority: medium
@@ -58,4 +59,6 @@ Corrections 2026-12-23, same day:
 Checked 2026-12-23 (docs/local/task-1901-older.ts): the July dev backfill did try the older episodes. All 3,301 exist in dev, and for 48 of the 49 owners dev made at least as many extraction calls as there were windows (6,805 calls, 5,651 windows). One owner fell short (150 calls, 191 windows; 67 uncovered episodes). This compares totals per owner, since July usage rows name no character.
 
 DECISION (Lila, 2026-12-23, question tool): "Yes, and the older ones too". The prod backfill may run once TASK-1910 is live in prod: a small batch first, check the counts, then the rest, all 8,499 episodes, about 25M tokens. No --since flag is needed.
+
+2026-12-27: TASK-1910 is live in prod (v3.2.0 onward), so the blocker is cleared. First small batch queued in prod 14:04 UTC with the owner yes: one character, 13 windows, 73 episodes, provider z.ai. A snapshot of its fact metadata was saved first, and the undo was tested on a throwaway local database. The remaining episodes need their own yes after the after-counts.
 <!-- SECTION:NOTES:END -->

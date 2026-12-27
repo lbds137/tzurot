@@ -4,6 +4,7 @@ title: Repair the facts that older evidence retired before the newest-evidence r
 status: To Do
 assignee: []
 created_date: '2026-12-23T19:06:58Z'
+updated_date: '2026-12-27T14:08:57Z'
 labels:
   - area:ai-worker
   - size:M
@@ -23,3 +24,9 @@ What: once PR 3055 is live in prod (release 3.2.0), count again with docs/local/
 
 Acceptance: a recount from after the release is on this card, Lila has ruled on the repair, and the repair ran in dev first, or the card says why none is needed.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Recount 2026-12-27, read-only: 144 facts retired by older evidence, all before the date rule went live, 0 since. 119 of them still have the older fact live in their place (29 of those are near-identical wording, similarity 0.95 or more), 18 chains already end in a newer live fact and need nothing, 7 have no live replacement. 6 forgotten facts, 0 without a retirement time. Recount once more after TASK-1901 finishes, then propose the repair to the owner.
+<!-- SECTION:NOTES:END -->

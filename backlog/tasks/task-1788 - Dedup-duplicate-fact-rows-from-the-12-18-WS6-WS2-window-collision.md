@@ -4,7 +4,7 @@ title: Dedup duplicate fact rows from the 12-18 WS6/WS2 window collision
 status: To Do
 assignee: []
 created_date: '2026-12-19T05:27:58Z'
-updated_date: '2026-12-24T18:18:26Z'
+updated_date: '2026-12-27T14:09:04Z'
 labels:
   - area:db
   - size:S
@@ -36,4 +36,6 @@ Sequencing (Deck 2026-12-19): TASK-1787 (PR #2964) is only on develop — prod c
 Count 2026-12-23, read-only: 90 facts in prod point at themselves as their replacement, so they are retired with nothing in their place. Include them in the ask.
 
 Recount 2026-12-24, read-only, four days after the fix (PR 2964) went live: still 33 episodes cited by more than one extraction job, newest 2026-12-19 05:28 UTC, 0 since the deploy; still 90 self-superseded facts, 0 new. The count is stable, so the ask to Lila can go out once the dry-run list and the undo plan are written.
+
+Count 2026-12-27, read-only: still 33 episodes and 77 later-pass rows, 72 of them live, 0 protected. 0 of the 72 have a live first-pass fact at similarity 0.88 or more, 51 also cite other episodes and 8 also belong to a first pass of another episode. So the earlier recommendation to delete them is in doubt: they look like distinct facts, not copies. Check the similarity spread as a control in the next count before asking the owner. Self-superseded facts: 90, 51 with a close live fact and 39 without one.
 <!-- SECTION:NOTES:END -->
