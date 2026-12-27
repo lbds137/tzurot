@@ -1,0 +1,94 @@
+
+> tzurot@3.5.1 quality /home/user/tzurot
+> pnpm lint && pnpm format:check && pnpm ops codegen:routes --check && pnpm ops codegen:command-types --check && pnpm ops topology:check && pnpm knip && pnpm knip:dead && pnpm cpd && pnpm ops cpd:check && pnpm ops test:audit && pnpm depcruise && pnpm typecheck && pnpm typecheck:spec && pnpm backlog:lint && pnpm ops guard:test-taxonomy && pnpm ops guard:workflow-sync && pnpm ops guard:proposal-links && pnpm ops guard:audit-tool-docs && pnpm ops guard:claude-content-refs && pnpm ops guard:duplicate-exports && pnpm ops guard:no-export-star && pnpm ops guard:memory-content-writers && pnpm ops guard:build-scripts && pnpm ops guard:prompt-tags && pnpm ops guard:commands-doc && pnpm ops guard:ops-doc && pnpm ops guard:readme && pnpm ops guard:monitor-command && pnpm ops guard:commit-scope-sync && pnpm ops guard:hook-probes && pnpm ops guard:dockerfile-dist && pnpm ops db:check-safety && pnpm ops commands:audit && pnpm ops surface:inventory --check && pnpm ops xray --suppressions --check && pnpm ops lines:check && pnpm ops guard:gate-parity
+
+
+> tzurot@3.5.1 lint /home/user/tzurot
+> tsx packages/tooling/src/resource/exec.ts turbo run lint
+
+resource profile: full (CI) - turbo default, vitest 3, stryker 4
+
+   • Packages in scope: @tzurot/ai-worker, @tzurot/api-gateway, @tzurot/bot-client, @tzurot/cache-invalidation, @tzurot/clients, @tzurot/common-types, @tzurot/config-resolver, @tzurot/conversation-history, @tzurot/e2e, @tzurot/embeddings, @tzurot/identity, @tzurot/scripts, @tzurot/test-factories, @tzurot/test-utils, @tzurot/tooling, @tzurot/website
+   • Running lint in 16 packages
+   • Remote caching disabled
+
+@tzurot/test-utils:build: cache hit, replaying logs bd65252f1cb34877
+@tzurot/test-utils:build: 
+@tzurot/test-utils:build: > @tzurot/test-utils@3.5.1 build /home/user/tzurot/packages/test-utils
+@tzurot/test-utils:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-utils:build: 
+@tzurot/common-types:build: cache hit, replaying logs df188a13a57b7d0a
+@tzurot/common-types:build: 
+@tzurot/common-types:build: > @tzurot/common-types@3.5.1 build /home/user/tzurot/packages/common-types
+@tzurot/common-types:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/common-types:build: 
+@tzurot/cache-invalidation:build: cache hit, replaying logs 4599b871bebacd55
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.5.1 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/test-factories:build: cache hit, replaying logs 36478ef6c298485b
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.5.1 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/identity:build: cache hit, replaying logs 4032871cd436f833
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.5.1 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/config-resolver:build: cache hit, replaying logs e7a5916a0fbaaded
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.5.1 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/conversation-history:build: cache hit, replaying logs c5d974a8f753c513
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.5.1 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/clients:build: cache hit, replaying logs 74b8dac3ecf5de4d
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.5.1 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/bot-client:build: cache miss, executing 46dccbc0405e1a64
+@tzurot/embeddings:build: cache hit, replaying logs 3db1463fe58be8b8
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.5.1 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/tooling:build: cache miss, executing 603a4fd0810d3ce7
+@tzurot/ai-worker:build: cache miss, executing 0d613a12a2cabfeb
+@tzurot/api-gateway:build: cache miss, executing 6b0b325f398577d1
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.5.1 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.5.1 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.5.1 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.5.1 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: src/test/turnStoreTables.ts(120,14): error TS2741: Property 'MODE_ENDED' is missing in type '{ JOB_RESULT: { keeps: "content"; when: "every-mode"; why: string; }; VOICE_TRANSCRIPT: { keeps: "content"; when: "every-mode"; why: string; }; VISION_CANONICAL: { keeps: "content"; when: "every-mode"; why: string; }; ... 27 more ...; OWNER_ALERT_SENTINEL: { ...; }; }' but required in type 'Record<"RATE_LIMIT" | "JOB_RESULT" | "WEBHOOK_MESSAGE" | "VOICE_TRANSCRIPT" | "VISION_CANONICAL" | "VISION_INFLIGHT" | "OPENROUTER_MODELS" | "REQUEST_DEDUP" | "INCOGNITO" | "FRESH" | ... 21 more ... | "SCHEDULED_JOB_HEALTH", StoreRule>'.
+@tzurot/ai-worker:build:  ELIFECYCLE  Command failed with exit code 2.
+@tzurot/bot-client:build:  ELIFECYCLE  Command failed.
+@tzurot/api-gateway:build:  ELIFECYCLE  Command failed.
+@tzurot/tooling:build:  ELIFECYCLE  Command failed.
+@tzurot/ai-worker#build:  ERROR  command (/home/user/tzurot/services/ai-worker) /opt/node24/bin/pnpm run build exited (2)
+
+ Tasks:    9 successful, 13 total
+Cached:    9 cached, 13 total
+  Time:    10.737s 
+Failed:    @tzurot/ai-worker#build
+
+ ERROR  run failed: command  exited (2)
+ ELIFECYCLE  Command failed with exit code 2.
+ ELIFECYCLE  Command failed with exit code 2.
