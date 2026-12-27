@@ -1161,5 +1161,47 @@ describe('forgetDeletedMessages', () => {
       });
       expect(mocks.info.mock.calls[0][0]).not.toHaveProperty('quoteMemoriesCut');
     });
+
+    it('still runs post-commit follow-up outside deferral mode when updateMany reports 0 deleted rows (concurrent soft-delete)', async () => {
+      const planned = [row('u1', 'user', { content: 'raced quote text' })];
+      const { prisma, client } = makePrisma(planned);
+      prisma.conversationHistory.findMany.mockResolvedValueOnce(planned).mockResolvedValueOnce([
+        {
+          channelId: 'channel-2',
+          personalityId: 'personality-2',
+          personaId: 'persona-2',
+          discordMessageId: ['d-q1'],
+          messageMetadata: {
+            referencedMessages: [{ discordMessageId: 'd-u1', content: 'raced quote text' }],
+          },
+        },
+      ]);
+      prisma.conversationHistory.updateMany.mockResolvedValue({ count: 0 });
+      prisma.memory.updateMany.mockResolvedValue({ count: 1 });
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'q1' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      prisma.memory.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: 'm-q1',
+          content: '{user}: reply\n\n[Referenced content: raced quote text]\n{assistant}: ok',
+          messageIds: ['d-q1'],
+          isLocked: false,
+          chunkGroupId: null,
+          factsExtractedAt: null,
+        },
+      ]);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+      const deleted = await forgetDeletedMessages(client, ['u1'], [], { writeMemoryContent });
+
+      expect(deleted).toBe(0);
+      expect(writeMemoryContent).toHaveBeenCalledWith('m-q1', '{user}: reply\n{assistant}: ok');
+      expect(mocks.facts).toHaveBeenCalledWith(client);
+      // Pre-commit + post-commit markAll both ran.
+      expect(prisma.personaPersonalityDigest.updateMany).toHaveBeenCalledTimes(2);
+      expect(mocks.lockedWarn).toHaveBeenCalledWith(client, ['d-u1']);
+    });
   });
 });

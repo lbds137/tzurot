@@ -17,8 +17,8 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 
 const logger = createLogger('SettleDeferredRepostsJob');
 
-/** Internal route timeoutMs (30s) + transport headroom. */
-const SETTLE_TIMEOUT_MS = 35_000;
+/** Internal route timeoutMs (60s) + transport headroom. */
+const SETTLE_TIMEOUT_MS = 65_000;
 
 export async function triggerSettleDeferredReposts(): Promise<SettleDeferredRepostsResponse> {
   const config = getConfig();

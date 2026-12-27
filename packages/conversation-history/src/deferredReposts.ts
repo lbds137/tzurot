@@ -247,29 +247,30 @@ async function settleRow(
     budgetExhausted = originalOutcome === BUDGET_EXHAUSTED;
   }
 
+  const expectedFirstMessageId = deferral.deferredMessageId ?? row.discordMessageId[0];
   const checkedAt = lookups.calls > callsBefore ? new Date(now).toISOString() : undefined;
   if (budgetExhausted) {
     if (isFirstRow && pastAgeLimit && candidateOutcome.ruledOutIds.length === 0) {
-      return { kind: 'gone', expectedFirstMessageId: deferral.deferredMessageId };
+      return { kind: 'gone', expectedFirstMessageId };
     }
     await tryUpdateDeferredAfterSweep(
       deps.prisma,
       row.id,
       candidateOutcome.ruledOutIds,
       checkedAt,
-      deferral.deferredMessageId
+      expectedFirstMessageId
     );
     return BUDGET_EXHAUSTED;
   }
   if ((!undecided && !deferral.copyMayFollow) || pastAgeLimit) {
-    return { kind: 'gone', expectedFirstMessageId: deferral.deferredMessageId };
+    return { kind: 'gone', expectedFirstMessageId };
   }
   await tryUpdateDeferredAfterSweep(
     deps.prisma,
     row.id,
     candidateOutcome.ruledOutIds,
     checkedAt,
-    deferral.deferredMessageId
+    expectedFirstMessageId
   );
   return null;
 }
@@ -291,6 +292,14 @@ function recordMovedIds(
  * least-recently-checked then oldest-first, keeping reposted rows, clearing rows
  * already moved since deferral, and forgetting rows ruled deleted or past the
  * settlement age limit.
+ *
+ * Backlog latency note: each hourly sweep is capped at
+ * `PROXY_REPOST.DEFERRED_SWEEP_MAX_LOOKUPS` (10) PluralKit calls and checks
+ * never-checked rows (`lastCheckedAt` absent) ahead of previously-checked rows.
+ * Under normal traffic every row cycles through and settles at 24h; under a
+ * sustained inflow of `>= 10` new deferrals per hour or a prolonged non-429
+ * PluralKit outage, already-checked rows past 24h wait extra sweeps until
+ * newer unchecked rows cycle through.
  */
 export async function settleDeferredUserRows(
   deps: SettleDeferredDeps
