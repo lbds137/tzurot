@@ -1,10 +1,10 @@
 ---
 id: TASK-1951
 title: 'Self-hosting guide: nothing to a character replying in Discord'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-25T05:25:20Z'
-updated_date: '2026-12-27T03:27:35Z'
+updated_date: '2026-12-27T15:13:34Z'
 labels:
   - area:docs
   - size:M
@@ -30,3 +30,9 @@ Proof (the bar for done): a fresh agent with no Tzurot knowledge follows ONLY th
 
 Suggested owner: Tzurot B on Gemini after its current queue — all of it is public. When the guide lands, tell Deck so a follow-up comment can be drafted on #3024 for Lila to approve.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3124 (bb8bb6a3c). Clean VM proof v2 passed (services up, migrations applied, health green); unproven Discord/voice/cold-cache steps listed in docs/self-hosting.md. Deck notified for #3024 draft comment. Unfixed R4 lows logged on TASK-1776.
+<!-- SECTION:NOTES:END -->

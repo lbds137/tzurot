@@ -4,6 +4,7 @@ title: 'Review leftovers: reroll, edit, voice and bot-facing paths'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
+updated_date: '2026-12-27T15:15:16Z'
 labels:
   - area:bot-client
   - size:M
@@ -40,3 +41,10 @@ How to use it: a PR that touches one of these areas can take any of its lines. T
 - [ ] #3121 single-job recovery discard (5): Document in `OrphanedJobNotifier.isAnswered` that an `isResultInFlight` early return relies on in-flight delivery or stream re-claim to release the slot. [review of PR 3121, 2026-12-27]
 - [ ] #3121 single-job recovery discard (6): Note that the 2h TTL turns a failed `SingleJobPersistence.delete` into a visible false timeout notice on restart (already commented, untested). [review of PR 3121, 2026-12-27]
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From PR #3130 (TASK-1591, R2): (1) Make hop-cap path in rerollJobResult.ts a true fail-safe ("unknown" -> keep all) or reword docstring/comment/test/Residue from "fails safe" to "best effort". (2) Update readSuccessorCandidates docstring (also runs under lock; omitted attemptId keeps all). (3) Note cost of unindexed job_results JSON-path scans inside abort tx (or track expression index). (4) Note narrow concurrent descendant-row race in Residue. (5) Add unit call-order case for in-tx re-read (historyReroll.test.ts) and simplify hop-cap chain test (rerollJobResult.test.ts).
+From PR #3132 (TASK-1659, R2): (1) Reword "fails open on DB error" test/catch comment in transcribe.ts/transcribe.test.ts (or pin fallback to lower tiers). (2) Note user-tier DB error is now cached for TTL by shared resolver. (3) Note unrelated invalid user-default field now drops footerStyle via full-object ConfigOverridesSchema validation. (4) Consider snowflake-shaped check on channelId (packages/common-types/src/schemas/api/transcribe.ts) instead of z.string().min(1). (5) Release notes: admin-default and channel footerStyle now apply to standalone STT including system callers (previously always compact).
+<!-- SECTION:NOTES:END -->

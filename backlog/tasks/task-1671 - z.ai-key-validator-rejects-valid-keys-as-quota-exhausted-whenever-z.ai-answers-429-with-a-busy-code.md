@@ -3,9 +3,10 @@ id: TASK-1671
 title: >-
   z.ai key validator rejects valid keys as quota exhausted whenever z.ai answers
   429 with a busy code
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:08:36Z'
+updated_date: '2026-12-27T15:14:32Z'
 labels:
   - area:api-gateway
   - size:S
@@ -26,3 +27,9 @@ Acceptance: validator tests for one code per class.
 
 Source: cloud ultrareview of a 32-file slice (2026-12-05); mechanism spot-checked by code reading in the main checkout, not runtime-confirmed.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3131 (460dc62d4). Extracted classifyZaiBusinessError to common-types, classified z.ai 429 business codes in key validation, and rendered approved ACCOUNT_PROBLEM warning verbatim on /test and /set. Unfixed R3 lows logged on TASK-1774.
+<!-- SECTION:NOTES:END -->

@@ -3,9 +3,10 @@ id: TASK-1957
 title: >-
   Ops: release:migration-preview — a dry-run-only release migration preview
   command
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-25T17:55:48Z'
+updated_date: '2026-12-27T15:13:44Z'
 labels:
   - area:tooling
   - size:M
@@ -23,3 +24,9 @@ What: new ops command release:migration-preview in packages/tooling that calls p
 Acceptance: pnpm ops release:migration-preview previews without prompting the operator; applying still goes through release:premigrate and still prompts; test green; skill and doc mentions updated.
 Lane: packages/tooling — either driver may take it. Not blocking 3.3.0.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3125 (86b5ec394). Added dry-run-only pnpm ops release:migration-preview; updated docs/skill/rule mentions. Unfixed R2 lows logged on TASK-1776.
+<!-- SECTION:NOTES:END -->

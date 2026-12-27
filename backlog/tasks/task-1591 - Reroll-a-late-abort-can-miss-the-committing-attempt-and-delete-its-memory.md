@@ -1,9 +1,10 @@
 ---
 id: TASK-1591
 title: 'Reroll: a late abort can miss the committing attempt and delete its memory'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-28T18:27:00Z'
+updated_date: '2026-12-27T15:14:22Z'
 labels:
   - area:api-gateway
   - size:M
@@ -20,3 +21,9 @@ Why: Fable r5 review L3 and L4 of the Reroll PR. Two narrow paths where a late a
 What: (a) when the old row is not live and the pre-read found no live successor, re-read the candidates inside the transaction. (b) follow the lineage to the live descendant row, or keep every id listed by any committed attempt in the lineage.
 Acceptance: component tests for both scenarios; the live memory survives.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3130 (d9e2655d3). Re-reads job_results under lock on late abort and walks chained soft-deleted reroll lineage. Folded #3008(a)+(b) and #3060(5). Unfixed R2 lows logged on TASK-1775.
+<!-- SECTION:NOTES:END -->
