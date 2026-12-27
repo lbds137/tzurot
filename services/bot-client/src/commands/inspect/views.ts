@@ -27,6 +27,8 @@ import type {
   DiagnosticMemoryEntry,
 } from '@tzurot/common-types/types/diagnostic';
 import type { ViewContext } from './viewContext.js';
+import { knownContextWindow } from './contextWindow.js';
+import { buildTokenBudgetChart } from './tokenBudgetChart.js';
 import { formatTurnModeLine, memoriesSkipped } from './turnModeLine.js';
 import { escapeFenceBreaks } from '../../utils/fenceEscape.js';
 import {
@@ -432,64 +434,22 @@ export function buildTokenBudgetView(
   _ctx: ViewContext
 ): DebugViewResult {
   const { tokenBudget } = payload;
-  const total = tokenBudget.contextWindowSize || 1;
-
-  // Container semantics changed with the S0/S1/V restructure; the field's
-  // presence is the version marker.
-  // - NEW logs (currentMessageTokens present): facts/memories render inside
-  //   the current message's volatile prefix. System is pure S0/S1/history-
-  //   free base; "Message" is the current message MINUS the facts/memory
-  //   share (they keep their own rows).
-  // - OLD logs: facts rendered inside the system prompt — subtract them out
-  //   of the System row, and no Message row exists.
-  const factTokens = tokenBudget.factTokensUsed;
-  const currentTokens = tokenBudget.currentMessageTokens;
-  const isTierRestructured = currentTokens !== undefined;
-  const systemTokens =
-    !isTierRestructured && factTokens !== undefined
-      ? Math.max(0, tokenBudget.systemPromptTokens - factTokens)
-      : tokenBudget.systemPromptTokens;
-  const messageTokens = isTierRestructured
-    ? Math.max(0, currentTokens - tokenBudget.memoryTokensUsed - (factTokens ?? 0))
-    : undefined;
-
-  const systemPct = (systemTokens / total) * 100;
-  const factsPct = ((factTokens ?? 0) / total) * 100;
-  const memoryPct = (tokenBudget.memoryTokensUsed / total) * 100;
-  const historyPct = (tokenBudget.historyTokensUsed / total) * 100;
-  const messagePct = ((messageTokens ?? 0) / total) * 100;
-  const usedTokens = isTierRestructured
-    ? tokenBudget.systemPromptTokens + currentTokens + tokenBudget.historyTokensUsed
-    : tokenBudget.systemPromptTokens + tokenBudget.memoryTokensUsed + tokenBudget.historyTokensUsed;
-  const remaining = Math.max(0, total - usedTokens);
-  const remainingPct = (remaining / total) * 100;
-
-  // 15-cell bars: embeds render a narrower monospace column on mobile than
-  // plain messages — the full row must fit ~38 chars.
-  const bar = (pct: number): string => '█'.repeat(Math.round(pct / (100 / 15))).padEnd(15, '░');
-  const row = (label: string, tokens: number, pct: number): string =>
-    `${label.padEnd(8)}${bar(pct)} ${pct.toFixed(0).padStart(3)}% ${tokens.toLocaleString().padStart(8)}`;
-
-  const chart = [
-    '```',
-    row('System', systemTokens, systemPct),
-    ...(messageTokens !== undefined ? [row('Message', messageTokens, messagePct)] : []),
-    ...(factTokens !== undefined ? [row('Facts', factTokens, factsPct)] : []),
-    row('Memory', tokenBudget.memoryTokensUsed, memoryPct),
-    row('History', tokenBudget.historyTokensUsed, historyPct),
-    row('Free', remaining, remainingPct),
-    '```',
-  ].join('\n');
+  const windowSize = knownContextWindow(tokenBudget);
+  const chart = buildTokenBudgetChart(tokenBudget, windowSize);
+  const windowLine =
+    windowSize !== undefined
+      ? `**Context window:** ${windowSize.toLocaleString()} tokens`
+      : '**Context window:** unknown';
 
   // Informational surface: BLURPLE always (design system — color encodes
   // surface kind, never state; the >70% condition speaks via the ⚠️ note).
   const embed = new EmbedBuilder()
     .setTitle('📊 Token Budget')
     .setColor(DISCORD_COLORS.BLURPLE)
-    .setDescription(`**Context window:** ${total.toLocaleString()} tokens\n${chart}`);
+    .setDescription(`${windowLine}\n${chart}`);
 
   const notes: string[] = [];
-  if (historyPct > 70) {
+  if (windowSize !== undefined && (tokenBudget.historyTokensUsed / windowSize) * 100 > 70) {
     notes.push('⚠️ History is using over 70% of the window.');
   }
   // Cross-channel disclosure: surfaces "0 cross-channel msgs" when the user
