@@ -4,9 +4,10 @@
 # Reads git's pre-push stdin (one "<local ref> <local sha> <remote ref> <remote sha>"
 # line per ref) and prints exactly ONE verdict word on stdout, always exiting 0:
 #
-#   scratch  every ref targets refs/heads/cloud-test/?* (at least one), a delete
-#            of such a ref included: an untested push is allowed there because a
-#            cloud VM runs the suite.
+#   scratch  every ref targets refs/heads/cloud-test/?* or
+#            refs/heads/cloud-results/?* (at least one), a delete of such a ref
+#            included: an untested push is allowed there because a cloud VM
+#            runs the suite or stores a sibling report ref.
 #   stamped  every ref is a non-delete whose local sha has a tree that a green
 #            cloud suite run covered EXACTLY in this repo (a valid row in the
 #            stamp file).
@@ -77,17 +78,17 @@ verdict() {
     while read -r lref lsha rref rsha; do
         [ -n "$lsha" ] || continue
         if [[ $lsha =~ $zeros_re ]]; then
-            # A delete counts as scratch only against a cloud-test/* ref; any
-            # other delete poisons the whole push.
+            # A delete counts as scratch only against a cloud-test/* or
+            # cloud-results/* ref; any other delete poisons the whole push.
             case "$rref" in
-                refs/heads/cloud-test/?*) n=$((n + 1)); scratch=$((scratch + 1)) ;;
+                refs/heads/cloud-test/?* | refs/heads/cloud-results/?*) n=$((n + 1)); scratch=$((scratch + 1)) ;;
                 *) other_delete=1 ;;
             esac
             continue
         fi
         n=$((n + 1))
         case "$rref" in
-            refs/heads/cloud-test/?*) scratch=$((scratch + 1)) ;;
+            refs/heads/cloud-test/?* | refs/heads/cloud-results/?*) scratch=$((scratch + 1)) ;;
         esac
         if stamp_pass "$lsha"; then stamped=$((stamped + 1)); fi
     done

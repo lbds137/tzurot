@@ -49,6 +49,7 @@ REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 HOOK_SRC="$REPO_ROOT/.husky/pre-push"
 TRACKER_SRC="$REPO_ROOT/.claude/hooks/tracker-dirty-push-gate.sh"
 CLOUD_SRC="$REPO_ROOT/.claude/hooks/cloud-stamp-push-gate.sh"
+CLOUD_RESULTS_SRC="$REPO_ROOT/.claude/hooks/cloud-results-push-gate.sh"
 
 TMPDIR_PROBE=$(mktemp -d)
 cleanup() { rm -rf "$TMPDIR_PROBE"; }
@@ -120,6 +121,7 @@ build_repo() {
     cp "$HOOK_SRC" "$repo/.husky/pre-push"
     cp "$TRACKER_SRC" "$repo/.claude/hooks/tracker-dirty-push-gate.sh"
     cp "$CLOUD_SRC" "$repo/.claude/hooks/cloud-stamp-push-gate.sh"
+    cp "$CLOUD_RESULTS_SRC" "$repo/.claude/hooks/cloud-results-push-gate.sh"
     git -C "$repo" init -q
     git -C "$repo" config user.email probe@example.invalid
     git -C "$repo" config user.name probe
@@ -402,6 +404,46 @@ check_cloud_edge "a failing verdict script falls to the full gate" \
 
 check_cloud "a cloud-test scratch push skips every check" \
     "services/x/src/a.ts" no scratch skipall
+
+# cloud-results/* skip and non-cloud-ref rejection (TASK-1638).
+check_cloud_results() {
+    local label="$1" branch="$2" rref="$3" stamp="$4" want_rc="$5"
+    n=$((n + 1))
+    local repo="$TMPDIR_PROBE/case-$n"
+    local log="$TMPDIR_PROBE/case-$n.pnpm.log"
+    local out="$TMPDIR_PROBE/case-$n.out"
+    local sf="$TMPDIR_PROBE/case-$n.stamp.tsv"
+    build_repo "$repo" "cloud-results/leak/report.md"
+    if [ "$branch" != fix/probe ]; then git -C "$repo" branch -m "$branch"; fi
+    local head tree
+    head=$(git -C "$repo" rev-parse HEAD)
+    tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+    if [ "$stamp" = yes ]; then
+        printf '%s\t%s\t%s\t%s\n' "$tree" "case-$n" run-1 2026-11-29T01:02:03Z >"$sf"
+    else
+        printf '' >"$sf"
+    fi
+
+    local rc=0
+    (cd "$repo" && printf 'refs/heads/%s %s %s 0000000000000000000000000000000000000000\n' "$branch" "$head" "$rref" \
+        | CLOUD_TEST_STAMP_FILE="$sf" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+    touch "$log"
+
+    if [ "$rc" = "$want_rc" ] && { [ "$want_rc" != 0 ] || [ ! -s "$log" ]; }; then
+        echo "ok: $label"
+    else
+        echo "FAIL [exit=$rc want=$want_rc]: $label"
+        sed 's/^/     log: /' "$log"
+        sed 's/^/     out: /' "$out"
+        fail=1
+    fi
+}
+check_cloud_results "a cloud-results/* push skips every check" \
+    scratch/report-task-1-r1 refs/heads/cloud-results/task-1/r1 no 0
+check_cloud_results "a feature push adding cloud-results/ fails even when stamped" \
+    fix/probe refs/heads/fix/probe yes 1
+check_cloud_results "a scratch/* branch targeting a feature ref with cloud-results/ still fails" \
+    scratch/leak refs/heads/fix/probe no 1
 check_cloud "a stamped code push skips the JS gates but keeps the 1c guard" \
     "services/x/src/a.ts" yes branch jsskip
 check_cloud "a stamped Python push still runs the Python checks, no turbo" \
