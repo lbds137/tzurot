@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { generateRerolledConversationHistoryUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import type { Prisma } from '@tzurot/common-types/services/prisma';
 import {
   liveSuccessorMemory,
@@ -114,28 +115,140 @@ describe('readSuccessorCandidates / liveSuccessorMemory', () => {
     expect([...candidates.values()]).toEqual([{ memoryIds: ['a'], pendingIds: [] }]);
   });
 
-  it('looks up no row at all when there are no candidates', async () => {
+  const tx = {
+    $queryRaw: queryRaw,
+    conversationHistory: { findMany },
+  } as unknown as Pick<Prisma.TransactionClient, '$queryRaw' | 'conversationHistory'>;
+
+  it('returns empty without touching conversationHistory when both pre-read and in-tx re-read find no candidates', async () => {
+    queryRaw.mockResolvedValue([]);
+
     await expect(
-      liveSuccessorMemory({ conversationHistory: { findMany } } as never, new Map())
+      liveSuccessorMemory(tx, { rowId: 'row-1', attemptId: 'attempt-1', candidates: new Map() })
     ).resolves.toEqual({ memoryIds: [], pendingIds: [] });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('returns only the ids of candidates whose successor row is live', async () => {
+  it('returns only the ids of candidates whose successor row is live, without re-reading job_results', async () => {
     const candidates = new Map([
       ['new-live', { memoryIds: ['a'], pendingIds: ['p'] }],
-      ['new-dead', { memoryIds: ['b'], pendingIds: [] }],
+      ['new-uncommitted', { memoryIds: ['b'], pendingIds: [] }],
     ]);
-    findMany.mockResolvedValue([{ id: 'new-live' }]);
+    findMany.mockResolvedValue([{ id: 'new-live', deletedAt: null }]);
 
     await expect(
-      liveSuccessorMemory({ conversationHistory: { findMany } } as never, candidates)
+      liveSuccessorMemory(tx, { rowId: 'row-1', attemptId: 'attempt-1', candidates })
     ).resolves.toEqual({ memoryIds: ['a'], pendingIds: ['p'] });
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ['new-live', 'new-dead'] }, deletedAt: null },
+        where: { id: { in: ['new-live', 'new-uncommitted'] } },
+        select: { id: true, deletedAt: true },
       })
     );
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('re-reads job_results inside the transaction when pre-read candidates have no committed successor', async () => {
+    const freshRowId = generateRerolledConversationHistoryUuid('row-1', 'attempt-y');
+    queryRaw.mockResolvedValue([
+      {
+        job_id: 'job-y',
+        result: stored({ attemptId: 'attempt-y', memoryIds: ['m-live'], pendingIds: ['p-live'] })
+          .result,
+      },
+    ]);
+    findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: freshRowId, deletedAt: null }]);
+
+    await expect(
+      liveSuccessorMemory(tx, {
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        candidates: new Map([['uncommitted-id', { memoryIds: ['stale'], pendingIds: [] }]]),
+      })
+    ).resolves.toEqual({ memoryIds: ['m-live'], pendingIds: ['p-live'] });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows a soft-deleted committed successor to the live descendant without skipping attemptId on descendant hops', async () => {
+    const midId = 'row-mid';
+    const leafId = generateRerolledConversationHistoryUuid(midId, 'attempt-1');
+    findMany
+      .mockResolvedValueOnce([{ id: midId, deletedAt: new Date() }])
+      .mockResolvedValueOnce([{ id: leafId, deletedAt: null }]);
+    queryRaw.mockResolvedValueOnce([
+      {
+        job_id: 'job-leaf',
+        result: stored({
+          rowId: midId,
+          attemptId: 'attempt-1',
+          memoryIds: ['m-leaf'],
+          pendingIds: ['p-leaf'],
+        }).result,
+      },
+    ]);
+
+    await expect(
+      liveSuccessorMemory(tx, {
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        candidates: new Map([[midId, { memoryIds: ['m-mid'], pendingIds: [] }]]),
+      })
+    ).resolves.toEqual({ memoryIds: ['m-leaf'], pendingIds: ['p-leaf'] });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [, ...values] = queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(values).toEqual([midId, 20]);
+  });
+
+  it('returns empty when a soft-deleted committed successor has no reroll descendant (user-deleted)', async () => {
+    findMany.mockResolvedValueOnce([{ id: 'row-mid', deletedAt: new Date() }]);
+    queryRaw.mockResolvedValueOnce([]);
+
+    await expect(
+      liveSuccessorMemory(tx, {
+        rowId: 'row-1',
+        attemptId: 'attempt-1',
+        candidates: new Map([['row-mid', { memoryIds: ['m-mid'], pendingIds: [] }]]),
+      })
+    ).resolves.toEqual({ memoryIds: [], pendingIds: [] });
+  });
+
+  it('stops at MAX_LINEAGE_HOPS and fails safe by keeping the unexpanded frontier ids', async () => {
+    const nodeIds = Array.from({ length: 22 }, (_, i) => `row-hop-${i}`);
+    for (let i = 0; i < 20; i += 1) {
+      const nextId = generateRerolledConversationHistoryUuid(nodeIds[i], `attempt-${i}`);
+      findMany.mockResolvedValueOnce([{ id: nodeIds[i], deletedAt: new Date() }]);
+      queryRaw.mockResolvedValueOnce([
+        {
+          job_id: `job-${i}`,
+          result: stored({
+            rowId: nodeIds[i],
+            attemptId: `attempt-${i}`,
+            memoryIds: [`m-hop-${i}`],
+            pendingIds: [`p-hop-${i}`],
+          }).result,
+        },
+      ]);
+      // Keep the 21st node soft-deleted so the test specifically proves the
+      // hop-cap fail-safe preserves unexpanded frontier ids.
+      if (i === 19) {
+        findMany.mockResolvedValueOnce([{ id: nextId, deletedAt: new Date() }]);
+      } else {
+        // Use a deterministic next node id returned by findMany matching the generated id
+        nodeIds[i + 1] = nextId;
+      }
+    }
+
+    await expect(
+      liveSuccessorMemory(tx, {
+        rowId: 'row-root',
+        attemptId: 'attempt-x',
+        candidates: new Map([[nodeIds[0], { memoryIds: ['m-0'], pendingIds: [] }]]),
+      })
+    ).resolves.toEqual({ memoryIds: ['m-hop-19'], pendingIds: ['p-hop-19'] });
+    expect(queryRaw).toHaveBeenCalledTimes(20);
+    expect(findMany).toHaveBeenCalledTimes(21);
   });
 });
 

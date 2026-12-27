@@ -862,7 +862,9 @@ describe('reroll routes', () => {
       });
       historyFindMany.mockImplementation(async () => {
         callOrder.push('successor-lookup');
-        return [];
+        return [
+          { id: generateRerolledConversationHistoryUuid('row-1', 'attempt-y'), deletedAt: null },
+        ];
       });
 
       await run(handleAbortRerollAssistantMessage, abortBody);
@@ -904,7 +906,7 @@ describe('reroll routes', () => {
           callOrder.push('read-job-results');
           return [committedJob];
         });
-        historyFindMany.mockResolvedValue([{ id: successorId }]);
+        historyFindMany.mockResolvedValue([{ id: successorId, deletedAt: null }]);
       });
 
       it('leaves every memory and pending the committed attempt lists', async () => {
@@ -912,7 +914,8 @@ describe('reroll routes', () => {
 
         expect(historyFindMany).toHaveBeenCalledWith(
           expect.objectContaining({
-            where: expect.objectContaining({ id: { in: [successorId] }, deletedAt: null }),
+            where: expect.objectContaining({ id: { in: [successorId] } }),
+            select: { id: true, deletedAt: true },
           })
         );
         expect(memoryUpdateMany.mock.calls[0][0].where.id).toEqual({ in: ['c'] });
