@@ -26,20 +26,53 @@ export interface BlockingOverride {
   range: string;
 }
 
+const VALID_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9._-]+\/)?[a-zA-Z0-9._-]+$/;
+const NON_PARENT_PREV_CHARS = new Set(['', '@', '<', '>', '|']);
+const SELECTOR_PREFIX_END_CHARS = new Set(['', '@', '|', '<']);
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function findLastParentSeparator(key: string): number {
+  for (let i = key.length - 1; i >= 0; i--) {
+    if (key[i] !== '>') {
+      continue;
+    }
+    const prev = i > 0 ? (key[i - 1] ?? '') : '';
+    const next = i + 1 < key.length ? (key[i + 1] ?? '') : '';
+    if (next === '=' || NON_PARENT_PREV_CHARS.has(prev)) {
+      continue;
+    }
+    if (/\s/.test(prev)) {
+      const prefix = key.slice(0, i).trimEnd();
+      const suffix = key.slice(i + 1).trimStart();
+      const lastPrefixChar = prefix.at(-1) ?? '';
+      if (
+        SELECTOR_PREFIX_END_CHARS.has(lastPrefixChar) ||
+        suffix.startsWith('=') ||
+        /^\d/.test(suffix)
+      ) {
+        continue;
+      }
+    }
+    return i;
+  }
+  return -1;
 }
 
 /**
  * Parse a `pnpm.overrides` key into its target `packageName` and optional
  * `selectorRange`. Parent-scoped selectors (e.g. `parent>pkg@<2.0.0` or
- * `@scope/parent>@scope/pkg@<1.0.0`) inspect the final `>`-delimited segment.
+ * `@scope/parent>@scope/pkg@>=1.0.0 <2.0.0`) inspect the final parent `>`
+ * separator while ignoring `>` inside semver selectors (`>=`, `>`). Parsed
+ * package names must match {@link VALID_PACKAGE_NAME_RE}.
  */
 export function parseOverrideKey(
   key: string
 ): { packageName: string; selectorRange?: string } | null {
-  const segments = key.split('>');
-  const segment = (segments[segments.length - 1] ?? '').trim();
+  const sep = findLastParentSeparator(key);
+  const segment = (sep === -1 ? key : key.slice(sep + 1)).trim();
   if (segment.length === 0) {
     return null;
   }
@@ -59,15 +92,16 @@ export function parseOverrideKey(
   }
 
   if (at === -1) {
-    return { packageName: segment };
-  }
-  if (at === 0) {
-    return null;
+    return VALID_PACKAGE_NAME_RE.test(segment) ? { packageName: segment } : null;
   }
 
   const packageName = segment.slice(0, at);
   const selectorRange = segment.slice(at + 1).trim();
-  if (packageName.length === 0 || selectorRange.length === 0) {
+  if (
+    packageName.length === 0 ||
+    selectorRange.length === 0 ||
+    !VALID_PACKAGE_NAME_RE.test(packageName)
+  ) {
     return null;
   }
   return { packageName, selectorRange };
