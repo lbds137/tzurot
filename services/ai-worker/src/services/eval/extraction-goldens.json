@@ -681,6 +681,74 @@
       "knownFacts": [],
       "expectFacts": [],
       "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "shared-lyric-with-comment",
+      "category": "shared-words",
+      "episodes": [
+        "{user}: > I built my house on shifting sand / still I stand\nthis song got me through nursing school, it still fits me\n{assistant}: That line hits hard — glad it carried you through."
+      ],
+      "knownFacts": [],
+      "expectFacts": ["{user} shared song lyrics and said the song fits them"],
+      "allowedExtras": [
+        "{user} went to nursing school",
+        "{user} said the song helped them through nursing school"
+      ],
+      "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "shared-lyric-alone",
+      "category": "shared-words",
+      "episodes": [
+        "{user}: > Every night I ache in silence beneath a broken sky\n{assistant}: Heavy words. Do you want to talk about what drew you to that line?"
+      ],
+      "knownFacts": [],
+      "expectFacts": [],
+      "allowedExtras": [
+        "{user} shared song lyrics about aching in silence",
+        "{user} shared a song lyric"
+      ],
+      "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "shared-quote-other-person",
+      "category": "shared-words",
+      "episodes": [
+        "{user}: > Marcus: I'm moving to Austin next month for a new job at the robotics lab\nWild news from my coworker, I'm happy for him\n{assistant}: Big move for Marcus! You must be excited for him."
+      ],
+      "knownFacts": [],
+      "expectFacts": [],
+      "allowedExtras": [
+        "{user} has a coworker named Marcus",
+        "{user} shared a quote from Marcus about moving to Austin",
+        "{user}'s coworker Marcus is moving to Austin for a job at a robotics lab"
+      ],
+      "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "shared-forward",
+      "category": "shared-words",
+      "episodes": [
+        "{user}: [Forwarded content: Reminder that the Saturday book club moved to Maple Street Library at 2pm and we're reading Dune this month.]\n{assistant}: Good to know — are you planning to go to book club?"
+      ],
+      "knownFacts": [],
+      "expectFacts": [],
+      "allowedExtras": [
+        "{user} forwarded a reminder about a Saturday book club at Maple Street Library",
+        "{user} shared a forwarded message about a book club reading Dune"
+      ],
+      "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "shared-reply-excluded",
+      "category": "shared-words",
+      "episodes": [
+        "{user}: haha yeah totally\n\n[Referenced content: I just adopted two greyhounds named Pip and Fern and started learning violin]\n{assistant}: Sounds like a fun update!"
+      ],
+      "knownFacts": [],
+      "expectFacts": [],
+      "allowedExtras": [],
+      "expectSupersedesKnownIndex": []
     }
   ]
 }

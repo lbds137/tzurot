@@ -132,6 +132,31 @@ describe('buildConversationContext', () => {
     expect(result.triggerEmbedsXml).toEqual(embeds);
   });
 
+  it('forwards rawAssemblyInputs.rawIsForwarded as isForwarded', () => {
+    const forwardedJobContext = {
+      ...createMinimalJobContext(),
+      rawAssemblyInputs: {
+        rawMessageContent: 'forwarded text',
+        rawIsForwarded: true,
+      },
+    };
+    const forwarded = buildConversationContext(
+      forwardedJobContext,
+      createMinimalPreparedContext(),
+      undefined,
+      TEST_REQUEST_ID
+    );
+    expect(forwarded.isForwarded).toBe(true);
+
+    const normal = buildConversationContext(
+      createMinimalJobContext(),
+      createMinimalPreparedContext(),
+      undefined,
+      TEST_REQUEST_ID
+    );
+    expect(normal.isForwarded).toBeUndefined();
+  });
+
   it('forwards the requestId that travels beside the job context', () => {
     // The correlation seam: requestId lives on the job payload's top level, not
     // inside its context, so this hop is the only thing that puts it where the

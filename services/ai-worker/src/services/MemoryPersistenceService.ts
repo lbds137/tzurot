@@ -9,6 +9,7 @@
 
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { formatForwardedContentForStorage } from '@tzurot/common-types/utils/memoryContentSplit';
 import type { LongTermMemoryService, StoredInteractionIds } from './LongTermMemoryService.js';
 import type { MemoryRetriever } from './MemoryRetriever.js';
 import type { ConversationContext, DeferredMemoryData } from './ConversationalRAGTypes.js';
@@ -43,20 +44,25 @@ export class MemoryPersistenceService {
   ) {}
 
   /**
-   * Build content for embedding with optional referenced messages.
+   * Build content for embedding with optional forward wrapping and referenced messages.
    * Appends referenced content to improve memory retrieval relevance.
    */
   buildContentForEmbedding(
     contentForStorage: string,
-    referencedMessagesTextForSearch: string | undefined
+    referencedMessagesTextForSearch: string | undefined,
+    isForwarded?: boolean
   ): string {
+    const baseContent =
+      isForwarded === true && contentForStorage.length > 0
+        ? formatForwardedContentForStorage(contentForStorage)
+        : contentForStorage;
     if (
       referencedMessagesTextForSearch !== undefined &&
       referencedMessagesTextForSearch.length > 0
     ) {
-      return `${contentForStorage}\n\n[Referenced content: ${referencedMessagesTextForSearch}]`;
+      return `${baseContent}\n\n[Referenced content: ${referencedMessagesTextForSearch}]`;
     }
-    return contentForStorage;
+    return baseContent;
   }
 
   /**
@@ -82,7 +88,8 @@ export class MemoryPersistenceService {
         personality,
         userMessage: this.buildContentForEmbedding(
           contentForStorage,
-          referencedMessagesTextForSearch
+          referencedMessagesTextForSearch,
+          context.isForwarded
         ),
         aiResponse: responseContent,
         context,
@@ -123,7 +130,8 @@ export class MemoryPersistenceService {
     return {
       contentForEmbedding: this.buildContentForEmbedding(
         contentForStorage,
-        referencedMessagesTextForSearch
+        referencedMessagesTextForSearch,
+        context.isForwarded
       ),
       responseContent,
       personaId: personaResult.personaId,

@@ -13,6 +13,7 @@ import {
   MEMORY_ARCHIVE_SPLIT_INSTRUCTION,
   MEMORY_ARCHIVE_FOREIGN_NOTE_SENTENCE,
   MEMORY_ARCHIVE_FOREIGN_UNNAMED_LABEL,
+  MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE,
   MEMORY_ARCHIVE_SUPERSEDED_NOTE_SENTENCE,
   formatFactsContext,
   formatSingleFact,
@@ -682,7 +683,7 @@ describe('MemoryFormatter', () => {
         notes: 0,
         verbatimFallbackNotes: 0,
         cappedNotes: 0,
-        quoteLinesStripped: 0,
+        sharedTextBlocks: 0,
         linkedFacts: 0,
         summaryNotes: 0,
         excerptNotes: 0,
@@ -738,7 +739,7 @@ describe('MemoryFormatter', () => {
         notes: 1,
         verbatimFallbackNotes: 0,
         cappedNotes: 0,
-        quoteLinesStripped: 0,
+        sharedTextBlocks: 0,
         linkedFacts: 0,
         summaryNotes: 0,
         excerptNotes: 0,
@@ -767,8 +768,46 @@ describe('MemoryFormatter', () => {
       expect(summary.mode).toBe('split');
       expect(summary.notes).toBe(2);
       expect(summary.verbatimFallbackNotes).toBe(1);
-      expect(summary.quoteLinesStripped).toBe(1);
+      expect(summary.sharedTextBlocks).toBe(1);
       expect(summary.linkedFacts).toBe(1);
+    });
+
+    it('MEM-ARCH-003: appends MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE iff a split note carries <shared_text>', () => {
+      const plain = formatMemoriesContextWithStats([
+        splitDoc({
+          userTurn: 'plain message',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        }),
+      ]);
+      expect(plain.text).not.toContain(MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE);
+      expect(plain.summary.sharedTextBlocks).toBe(0);
+
+      const withQuote = formatMemoriesContextWithStats([
+        splitDoc({
+          userTurn: 'hi\n> quoted lyric',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        }),
+      ]);
+      expect(withQuote.text).toContain(
+        MEMORY_ARCHIVE_SPLIT_INSTRUCTION + MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE
+      );
+      expect(withQuote.summary.sharedTextBlocks).toBe(1);
+
+      const withAssistantQuoteOnly = formatMemoriesContextWithStats([
+        splitDoc({
+          userTurn: 'plain message',
+          assistantTurn: '> quoted line\nreply',
+          archiveRender: { mode: 'split', linkedFacts: [] },
+        }),
+      ]);
+      expect(withAssistantQuoteOnly.text).toContain(
+        MEMORY_ARCHIVE_SPLIT_INSTRUCTION + MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE
+      );
+      expect(withAssistantQuoteOnly.summary.sharedTextBlocks).toBe(0);
+
+      expect(getMemoryWrapperOverheadText('split', { sharedText: true })).toContain(
+        MEMORY_ARCHIVE_SPLIT_INSTRUCTION + MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE
+      );
     });
 
     // @spec MEM-ARCH-021
