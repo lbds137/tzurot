@@ -1812,4 +1812,20 @@ describe('z.ai piggyback vision tier (walkFallbackChain)', () => {
     expect(result.attribution).toBeNull();
     expect(result.failureKind).toBe('permanent');
   });
+
+  it('sets failureKind permanent when an earlier tier hits TIMEOUT even if the final tier hits RATE_LIMIT', async () => {
+    const personality = makePersonality({ visionFallbackModels: ['tier-a'] });
+    mockDescribeImage
+      .mockRejectedValueOnce(new VisionModelError(ApiErrorCategory.TIMEOUT, 'timed out'))
+      .mockRejectedValue(new VisionModelError(ApiErrorCategory.RATE_LIMIT, 'rate limited'));
+
+    const result = await describeImageWithFallback(
+      attachment,
+      personality,
+      makeAuthOptions({ personality }),
+      { model: 'primary/model' }
+    );
+    expect(result.attribution).toBeNull();
+    expect(result.failureKind).toBe('permanent');
+  });
 });
