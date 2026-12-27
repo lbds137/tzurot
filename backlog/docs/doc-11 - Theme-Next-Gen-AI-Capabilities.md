@@ -33,7 +33,7 @@ _Self-directed personality behaviors. The scaffolding is the boulder — everyth
 
 _Beyond text: voice and images. Gated on agentic scaffolding (media generation = a tool the loop calls)._
 
-- **Image Generation** — artifact Phase 2 (`generate_image` local tool, tool-only surface, caps + in-voice moderation recovery)
+- **Image Generation** — artifact Phase 2 (`generate_image` local tool, tool-only surface, caps + in-voice moderation recovery). Each person choosing where their pictures are made, their own endpoint included: TASK-1986 (after 2027-01-11)
 - **Video Generation** - same tool-registration shape as image generation once the loop exists
 
 #### Vision as a tool call (post-agentic-Phase-1)
