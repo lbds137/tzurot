@@ -87,7 +87,7 @@ podman run -d --name tzurot-redis --restart=always -p 127.0.0.1:6379:6379 \
   docker.io/library/redis:7-alpine redis-server --appendonly yes
 ```
 
-Ports bind to `127.0.0.1` so Redis (which has no password here) is never exposed to your network. Replace `tzurot_dev_password` with a stronger password if this host is shared.
+Ports bind to `127.0.0.1` so Redis (which has no password here) is never exposed to your network. Replace `tzurot_dev_password` with a stronger password if this host is shared. With Podman, `--restart=always` does not survive a reboot on its own; enable `podman-restart.service` (`systemctl enable --now podman-restart`) or use systemd/Quadlet units.
 
 #### Option B: Existing or Native PostgreSQL and Redis
 
@@ -232,7 +232,7 @@ Watch the logs for the gateway health check succeeding and Discord login complet
 - In foreground terminals, press `Ctrl+C` in each terminal. Under `systemd`, run `systemctl stop <unit>`.
 - If you started a service detached via `pnpm start:*`, stop the child `node dist/index.js` process directly by PID (find it with `ps -ef | grep '[d]ist/index.js'` and `kill <pid>`). Killing only the outer `pnpm` wrapper can leave the child `node` process running and listening on its port. Avoid `pkill node` on shared machines.
 
-> **Running the Node services in containers (overview, not tested in the VM proof):** Each service ships a Dockerfile under `services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, `services/bot-client/Dockerfile`, and `services/voice-engine/Dockerfile` (build from the repository root, with a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`). Two caveats if you containerize the Node services instead of running them on the host:
+> **Running the Node services in containers (overview, not tested in the VM proof):** The three Node service Dockerfiles (`services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, and `services/bot-client/Dockerfile`) build from the repository root, with a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`. The optional `services/voice-engine/Dockerfile` builds from `services/voice-engine` (see step 9). Two caveats if you containerize the Node services instead of running them on the host:
 >
 > - **Strip inline `# comments` from your env file:** Docker and Podman `--env-file` do not strip inline comments (unlike shell sourcing or dotenv), so `PORT=3001  # ai-worker port` fails validation inside a container.
 > - **Use container/host names instead of `127.0.0.1`:** Inside a container, `127.0.0.1` and `localhost` refer to the container itself. Put all containers on a shared user-defined network (or `--network=host`) and point `DATABASE_URL`, `REDIS_URL`, and `GATEWAY_URL` at those container/host names.
@@ -254,13 +254,13 @@ Wait for model loading (first boot downloads voice model weights and can take a 
 curl -fsS http://127.0.0.1:8000/health
 ```
 
-Set `VOICE_ENGINE_URL=http://127.0.0.1:8000` (and `VOICE_ENGINE_API_KEY` if you protect the endpoint) in `.env` and restart `ai-worker`.
+Set `VOICE_ENGINE_URL=http://127.0.0.1:8000` (and `VOICE_ENGINE_API_KEY` if you protect the endpoint) in `.env` and restart `ai-worker`. With Podman, enable `podman-restart.service` (or use systemd/Quadlet units) if you want `--restart=always` to restart this container after a reboot.
 
 ### 10. First Character Reply in Discord
 
 1. In your Discord server, run `/character create` to create your first character.
-2. When prompted, confirm you are 18 or older.
-3. Send `@<character-slug> hello` in a channel the bot can see (or use `/chat`).
+2. Mark a channel age-restricted (**Channel Settings** → **Overview** → **Age-Restricted Channel**), or use an existing age-restricted channel. Send your first message to the character there (`@<character-slug> hello`) — this completes the one-time age verification, after which you can chat anywhere (including non-NSFW channels and DMs).
+3. After verifying, you can send `@<character-slug> <message>` in any channel the bot can see (or use `/chat`).
 4. Optional next steps:
    - Run `/settings apikey set` to add your own OpenRouter / Mistral / ElevenLabs key (BYOK).
    - Run `/admin settings` (as `BOT_OWNER_ID`) to configure runtime model floors, free-tier quotas, and extraction limits.
@@ -275,6 +275,17 @@ Set `VOICE_ENGINE_URL=http://127.0.0.1:8000` (and `VOICE_ENGINE_API_KEY` if you 
 - **Slash commands do not appear in Discord:** Run `pnpm --filter @tzurot/bot-client deploy-commands`. Global registration can take up to an hour; set `GUILD_ID` during initial setup for instant updates.
 - **Characters reply as the bot instead of custom name/avatar (or fail to post):** Verify the bot has the **Manage Webhooks** permission in that channel.
 - **Bot connects but ignores normal messages:** Confirm both **Message Content Intent** and **Server Members Intent** are enabled in the Discord Developer Portal.
+- **Bot replies with "Age Verification Required":** First-time age verification happens in an age-restricted (NSFW) channel — `/character create` does not prompt for it. Send one message to the character in an age-restricted channel to verify once; after that, you can chat in regular channels and DMs.
+
+### What the Clean-VM Proof Could Not Cover
+
+The Path 1 setup steps were exercised in a clean Linux VM (`pnpm build`, `pnpm ops db:deploy` against an empty database, `api-gateway` and `ai-worker` health checks, `bot-client` reaching the gateway health check and Redis before stopping at offline DNS, and stopping detached child processes). Five steps could **not** be covered in that offline, tokenless VM proof:
+
+1. **`deploy-commands`** (`pnpm --filter @tzurot/bot-client deploy-commands`)
+2. **The real Discord login** (live Discord Gateway authentication)
+3. **A live character reply** in Discord
+4. **The optional `voice-engine` service**
+5. **The first (cold-cache) download of the embedding model** (`Xenova/bge-small-en-v1.5`)
 
 ---
 
