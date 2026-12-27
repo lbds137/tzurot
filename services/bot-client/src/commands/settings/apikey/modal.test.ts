@@ -335,5 +335,24 @@ describe('handleApikeyModalSubmit', () => {
         content: expect.stringContaining('missing required permissions'),
       });
     });
+
+    it('should render account message as a warning without blaming the key for ACCOUNT_PROBLEM (400)', async () => {
+      const accountMessage =
+        'z.ai reports an account billing or status issue — check your z.ai account';
+      stub.setWalletKey.mockResolvedValue(makeErr(400, accountMessage, 'ACCOUNT_PROBLEM'));
+
+      const interaction = createMockInteraction(
+        'settings::apikey::set::zai-coding',
+        'zai-account-issue'
+      );
+      await handleApikeyModalSubmit(interaction);
+
+      const reply = (mockEditReply as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0] as {
+        content: string;
+      };
+      expect(reply.content).toBe(`⚠️ ${accountMessage}`);
+      expect(reply.content).not.toContain('Please check your API key');
+      expect(reply.content).not.toContain('Validation Error');
+    });
   });
 });

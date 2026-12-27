@@ -19,6 +19,7 @@ import { CATALOG } from '../../../ux/catalog/catalog.js';
 import { renderSpec } from '../../../ux/render/render.js';
 
 const logger = createLogger('settings-apikey-test');
+const DEFAULT_VALIDATION_ERROR = 'Validation failed';
 
 /** The ❌ embed for a key the provider actually rejected (invalid / quota). */
 function buildKeyInvalidEmbed(provider: AIProvider, error: string): EmbedBuilder {
@@ -126,13 +127,27 @@ export async function handleTestKey(context: DeferredCommandContext): Promise<vo
       // "Invalid" here sends the user to replace a working key.
       if (data.errorCode === 'MISSING_PERMISSIONS') {
         await context.editReply({
-          embeds: [buildKeyScopedEmbed(provider, data.error ?? 'Validation failed')],
+          embeds: [buildKeyScopedEmbed(provider, data.error ?? DEFAULT_VALIDATION_ERROR)],
+        });
+        return;
+      }
+
+      // Account billing/status issue (e.g. z.ai 1113/1309): the issue is on the
+      // provider account, not the key itself — rendering "API Key Invalid" would
+      // send the user to replace a working key.
+      if (data.errorCode === 'ACCOUNT_PROBLEM') {
+        await context.editReply({
+          content: renderSpec({
+            severity: 'warning',
+            outcome: 'failed',
+            text: data.error ?? DEFAULT_VALIDATION_ERROR,
+          }),
         });
         return;
       }
 
       await context.editReply({
-        embeds: [buildKeyInvalidEmbed(provider, data.error ?? 'Validation failed')],
+        embeds: [buildKeyInvalidEmbed(provider, data.error ?? DEFAULT_VALIDATION_ERROR)],
       });
       return;
     }
