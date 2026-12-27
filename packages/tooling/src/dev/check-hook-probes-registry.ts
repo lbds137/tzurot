@@ -120,6 +120,11 @@ export const HOOK_PROBES: HookProbeEntry[] = [
     probe: '.claude/hooks/cloud-stamp-push-gate.probe.sh',
   },
   {
+    // Pre-push guard rejecting cloud-results/ outside cloud-test/* and cloud-results/* (TASK-1638).
+    hook: '.claude/hooks/cloud-results-push-gate.sh',
+    probe: '.claude/hooks/cloud-results-push-gate.probe.sh',
+  },
+  {
     hook: '.claude/hooks/session-start.sh',
     probe: '.claude/hooks/session-start.probe.sh',
   },
