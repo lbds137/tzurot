@@ -78,6 +78,7 @@ function foldAttemptResult<TResult>(
     // nor the allSettled path reaches this arm today. Kept so a future change to runItem
     // cannot silently drop a failure.
     target.status = 'failed';
+    target.value = undefined;
     target.error = promiseResult.reason;
     return shouldRetry === undefined || shouldRetry(promiseResult.reason);
   }
@@ -86,10 +87,12 @@ function foldAttemptResult<TResult>(
     const verdict =
       classifyResult === undefined ? 'success' : classifyResult(value as TResult, attempt);
     target.value = value;
+    target.error = undefined;
     target.status = verdict === 'success' ? 'success' : 'failed';
     return verdict === 'retry';
   }
   target.status = 'failed';
+  target.value = undefined;
   target.error = error;
   return shouldRetry === undefined || shouldRetry(error);
 }

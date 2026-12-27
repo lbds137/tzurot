@@ -487,5 +487,53 @@ describe('withParallelRetry', () => {
         expect(fn).not.toHaveBeenCalled();
       }
     );
+
+    it('clears stale error when a thrown attempt succeeds on retry', async () => {
+      let calls = 0;
+      const fn = vi.fn(async () => {
+        calls++;
+        if (calls === 1) {
+          throw new Error('transient boom');
+        }
+        return { ok: true };
+      });
+
+      const promise = withParallelRetry(['a'], fn, {
+        maxAttempts: 2,
+        classifyResult: value => (value.ok ? 'success' : 'retry'),
+      });
+
+      await vi.runAllTimersAsync();
+      const results = await promise;
+      expect(results[0].status).toBe('success');
+      expect(results[0].value).toEqual({ ok: true });
+      expect(results[0].error).toBeUndefined();
+      expect(results[0].attempts).toBe(2);
+    });
+
+    it('clears stale value when a retry-classified placeholder later throws', async () => {
+      let calls = 0;
+      const secondError = new Error('permanent throw');
+      const fn = vi.fn(async () => {
+        calls++;
+        if (calls === 1) {
+          return { ok: false, text: 'attempt 1 placeholder' };
+        }
+        throw secondError;
+      });
+
+      const promise = withParallelRetry(['a'], fn, {
+        maxAttempts: 2,
+        classifyResult: value => (value.ok ? 'success' : 'retry'),
+        shouldRetry: () => false,
+      });
+
+      await vi.runAllTimersAsync();
+      const results = await promise;
+      expect(results[0].status).toBe('failed');
+      expect(results[0].value).toBeUndefined();
+      expect(results[0].error).toBe(secondError);
+      expect(results[0].attempts).toBe(2);
+    });
   });
 });
