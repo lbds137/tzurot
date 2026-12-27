@@ -139,24 +139,6 @@ export const LONG_TTL_FAILURE_CATEGORIES: ReadonlySet<ApiErrorCategory> = new Se
  * `/settings apikey set`; a system-key (or unknown-source) failure uses the
  * non-blaming transient wording — the user can't act on a key they don't own.
  */
-/**
- * Whether a failed vision category/source pair is transient (worth one delayed
- * outer retry after a burst clears) rather than permanent (attachment-bound or
- * a rejected user-owned API key).
- */
-export function isTransientVisionFailure(
-  category: ApiErrorCategory,
-  apiKeySource: 'user' | 'system' | undefined
-): boolean {
-  if (LONG_TTL_FAILURE_CATEGORIES.has(category)) {
-    return false;
-  }
-  if (category === ApiErrorCategory.AUTHENTICATION && apiKeySource === 'user') {
-    return false;
-  }
-  return true;
-}
-
 export function buildFailureFallback(
   category: ApiErrorCategory,
   apiKeySource: 'user' | 'system' | undefined,
@@ -179,6 +161,33 @@ export function buildFailureFallback(
     return `${subject} was shared but couldn't be processed — you can acknowledge it if relevant, but can't see its contents]`;
   }
   return `${subject} was shared but couldn't be processed right now — it may succeed later; you can acknowledge it, but can't see its contents]`;
+}
+
+const TRANSIENT_VISION_RETRY_CATEGORIES: ReadonlySet<ApiErrorCategory> = new Set([
+  ApiErrorCategory.RATE_LIMIT,
+  ApiErrorCategory.SERVER_ERROR,
+  ApiErrorCategory.NETWORK,
+  ApiErrorCategory.ROUTING_EXHAUSTED,
+  ApiErrorCategory.EMPTY_RESPONSE,
+]);
+
+/**
+ * Whether a failed vision category/source pair is transient (worth one delayed
+ * outer retry after a burst clears) rather than permanent or latency-exhausting.
+ *
+ * Uses an explicit allowlist so newly added categories default to non-retryable.
+ * Excludes `TIMEOUT` deliberately: each vision tier can already spend up to
+ * `TIMEOUTS.VISION_MODEL` (90 s), so a second full chain walk risks pushing the
+ * reply past `JOB_WAIT` / `LLM_JOB_BUDGET`.
+ */
+export function isTransientVisionFailure(
+  category: ApiErrorCategory,
+  apiKeySource: 'user' | 'system' | undefined
+): boolean {
+  if (category === ApiErrorCategory.AUTHENTICATION) {
+    return apiKeySource !== 'user';
+  }
+  return TRANSIENT_VISION_RETRY_CATEGORIES.has(category);
 }
 
 /**
