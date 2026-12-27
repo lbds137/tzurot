@@ -294,7 +294,7 @@ export function handOffToRecovery(deps: RerollRecoveryDeps, jobId: string): void
  * idempotent and age-gated, and the next is scheduled only after the previous
  * one ends, so passes never overlap each other. The timers are unref'd.
  *
- * A timer, not a BullMQ repeatable (`01-architecture.md` § Timer Patterns
+ * A timer, not a BullMQ job scheduler (`01-architecture.md` § Timer Patterns
  * prefers one for scaling): the work is process-local (it reads this
  * process's Discord client) and bot-client is one Discord-bound process;
  * `createIntervalScheduler` documents the same single-instance reasoning.

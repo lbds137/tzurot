@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { RECENT_DAYS_DIGEST_SWEEP_PATTERN } from './recentDaysDigest.js';
-import {
-  SCHEDULED_JOBS,
-  REPEATABLE_JOB_SCHEDULE,
-  RETENTION_RUN_JOB,
-  WATCHED_JOBS,
-} from './scheduledJobs.js';
+import { SCHEDULED_JOBS, JOB_SCHEDULE, RETENTION_RUN_JOB, WATCHED_JOBS } from './scheduledJobs.js';
 
 const CRON_FIELD_COUNT = 5;
 const MINUTE_MS = 60 * 1000;
@@ -38,15 +33,15 @@ function largestMinuteGap(minutes: number[]): number {
   return Math.max(...gaps);
 }
 
-describe('REPEATABLE_JOB_SCHEDULE', () => {
+describe('JOB_SCHEDULE', () => {
   it('every pattern parses as a 5-field cron expression', () => {
-    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name, pattern } of JOB_SCHEDULE) {
       expect(pattern.split(' '), `pattern for ${name}`).toHaveLength(CRON_FIELD_COUNT);
     }
   });
 
   it('gives each row an intervalMs equal to the largest gap between its ticks', () => {
-    for (const { name, pattern, intervalMs } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name, pattern, intervalMs } of JOB_SCHEDULE) {
       const [minuteField, hourField, domField, monthField, dowField] = pattern.split(' ');
       expect([domField, monthField, dowField], `date fields for ${name}`).toEqual(['*', '*', '*']);
       if (hourField === '*') {
@@ -62,31 +57,27 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
   });
 
   it('carries the digest sweep row at RECENT_DAYS_DIGEST_SWEEP_PATTERN', () => {
-    const digestRow = REPEATABLE_JOB_SCHEDULE.find(
+    const digestRow = JOB_SCHEDULE.find(
       job => job.name === SCHEDULED_JOBS.RECENT_DAYS_DIGEST_SWEEP
     );
     expect(digestRow?.pattern).toBe(RECENT_DAYS_DIGEST_SWEEP_PATTERN);
   });
 
   it('runs the job-result cleanup hourly on a minute no other row uses', () => {
-    const cleanupRow = REPEATABLE_JOB_SCHEDULE.find(
-      job => job.name === SCHEDULED_JOBS.CLEANUP_JOB_RESULTS
-    );
+    const cleanupRow = JOB_SCHEDULE.find(job => job.name === SCHEDULED_JOBS.CLEANUP_JOB_RESULTS);
     expect(cleanupRow?.pattern).toBe('18 * * * *');
 
-    const sharing = REPEATABLE_JOB_SCHEDULE.filter(job =>
+    const sharing = JOB_SCHEDULE.filter(job =>
       job.pattern.split(' ')[0].split(',').includes('18')
     ).map(job => job.name);
     expect(sharing).toEqual([SCHEDULED_JOBS.CLEANUP_JOB_RESULTS]);
   });
 
   it('shares no minute mark with the roster-blurb sweep', () => {
-    const digestRow = REPEATABLE_JOB_SCHEDULE.find(
+    const digestRow = JOB_SCHEDULE.find(
       job => job.name === SCHEDULED_JOBS.RECENT_DAYS_DIGEST_SWEEP
     );
-    const blurbRow = REPEATABLE_JOB_SCHEDULE.find(
-      job => job.name === SCHEDULED_JOBS.ROSTER_BLURB_SWEEP
-    );
+    const blurbRow = JOB_SCHEDULE.find(job => job.name === SCHEDULED_JOBS.ROSTER_BLURB_SWEEP);
     const digestMinutes = new Set(digestRow?.pattern.split(' ')[0].split(','));
     const blurbMinutes = new Set(blurbRow?.pattern.split(' ')[0].split(','));
     const overlap = [...digestMinutes].filter(m => blurbMinutes.has(m));
@@ -94,7 +85,7 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
   });
 
   it('the retention row is daily, and its minute mark is unique across the schedule', () => {
-    const retentionRow = REPEATABLE_JOB_SCHEDULE.find(
+    const retentionRow = JOB_SCHEDULE.find(
       job => job.name === SCHEDULED_JOBS.RECENT_DAYS_DIGEST_RETENTION
     );
     expect(retentionRow).toBeDefined();
@@ -107,13 +98,13 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
     expect(monthField).toBe('*');
     expect(dowField).toBe('*');
 
-    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name, pattern } of JOB_SCHEDULE) {
       const otherMinuteField = pattern.split(' ')[0];
       expect(otherMinuteField, `minute field for ${name}`).not.toBe('*');
     }
 
     const retentionMinutes = new Set(expandMinuteField(minuteField));
-    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name, pattern } of JOB_SCHEDULE) {
       if (name === SCHEDULED_JOBS.RECENT_DAYS_DIGEST_RETENTION) {
         continue;
       }
@@ -123,13 +114,11 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
     }
   });
   it('runs the deferred-repost settlement sweep hourly on a minute no other row uses', () => {
-    const settleRow = REPEATABLE_JOB_SCHEDULE.find(
-      job => job.name === SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS
-    );
+    const settleRow = JOB_SCHEDULE.find(job => job.name === SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS);
     expect(settleRow?.pattern).toBe('53 * * * *');
 
     const settleMinutes = new Set(expandMinuteField(settleRow!.pattern.split(' ')[0]));
-    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name, pattern } of JOB_SCHEDULE) {
       if (name === SCHEDULED_JOBS.SETTLE_DEFERRED_REPOSTS) {
         continue;
       }
@@ -143,7 +132,7 @@ describe('REPEATABLE_JOB_SCHEDULE', () => {
 describe('WATCHED_JOBS', () => {
   it('lists every schedule row plus the retention run, as name and interval', () => {
     expect(WATCHED_JOBS).toEqual([
-      ...REPEATABLE_JOB_SCHEDULE.map(({ name, intervalMs }) => ({ name, intervalMs })),
+      ...JOB_SCHEDULE.map(({ name, intervalMs }) => ({ name, intervalMs })),
       { name: 'retention-run', intervalMs: DAY_MS },
     ]);
     expect(RETENTION_RUN_JOB).toEqual({ name: 'retention-run', intervalMs: DAY_MS });

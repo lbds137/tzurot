@@ -320,7 +320,9 @@ describe('runWithAutoPromotionFallback', () => {
       .fn()
       .mockRejectedValueOnce(originalError)
       .mockRejectedValueOnce(
-        new Error('402 This request requires more credits, or fewer max_tokens')
+        Object.assign(new Error('402 This request requires more credits, or fewer max_tokens'), {
+          status: 402,
+        })
       );
 
     await expect(
@@ -343,7 +345,7 @@ describe('runWithAutoPromotionFallback', () => {
     // The attempted route and its resolved category ride along so the error
     // footer can name each route's own reason.
     expect(getAttemptedFallbackProvider(originalError)).toBe('openrouter');
-    expect(getFallbackFailureCategory(originalError)).toBe(ApiErrorCategory.UNKNOWN);
+    expect(getFallbackFailureCategory(originalError)).toBe(ApiErrorCategory.QUOTA_EXCEEDED);
   });
 
   it('summarizes the UNWRAPPED provider error when the fallback failure is RetryError-wrapped', async () => {
@@ -675,11 +677,30 @@ describe('mergeFallbackFailure', () => {
     const creditErr = Object.assign(new Error('402 Insufficient credits'), { status: 402 });
     const wrapped = new RetryError('LLM invocation failed', 1, creditErr);
 
-    mergeFallbackFailure(original, wrapped, 'paid/default');
+    mergeFallbackFailure(original, {
+      attemptError: wrapped,
+      provider: AIProvider.OpenRouter,
+      model: 'paid/default',
+    });
 
     expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
     expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
     expect(getFallbackFailureSummary(original)).toBe('402 Insufficient credits');
+  });
+
+  it('records the caller-supplied provider when no prior info exists', () => {
+    const original = new Error('primary 429');
+    const err = Object.assign(new Error('503 Service Unavailable'), { status: 503 });
+
+    mergeFallbackFailure(original, {
+      attemptError: err,
+      provider: AIProvider.ZaiCoding,
+      model: 'glm-5.1',
+    });
+
+    expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.ZaiCoding);
+    expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.SERVER_ERROR);
+    expect(getFallbackFailureSummary(original)).toBe('503 Service Unavailable');
   });
 
   it('keeps the prior provider and category while merging the summary when a prior failure exists', () => {
@@ -690,7 +711,11 @@ describe('mergeFallbackFailure', () => {
       category: ApiErrorCategory.CREDIT_EXHAUSTION,
     });
 
-    mergeFallbackFailure(original, new Error('503 Service Unavailable'), 'paid/default');
+    mergeFallbackFailure(original, {
+      attemptError: new Error('503 Service Unavailable'),
+      provider: AIProvider.OpenRouter,
+      model: 'paid/default',
+    });
 
     expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
     expect(getFallbackFailureCategory(original)).toBe(ApiErrorCategory.CREDIT_EXHAUSTION);
@@ -706,7 +731,11 @@ describe('mergeFallbackFailure', () => {
       provider: AIProvider.OpenRouter,
     });
 
-    mergeFallbackFailure(original, new Error('429 rate limited'), 'paid/default');
+    mergeFallbackFailure(original, {
+      attemptError: new Error('429 rate limited'),
+      provider: AIProvider.OpenRouter,
+      model: 'paid/default',
+    });
 
     expect(getAttemptedFallbackProvider(original)).toBe(AIProvider.OpenRouter);
     expect(getFallbackFailureCategory(original)).toBeUndefined();

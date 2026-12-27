@@ -214,6 +214,8 @@ export const FOOTER_BOTH_ROUTES_SUFFIX = ', both routes';
 
 /** Joiners shared by `footerLines.ts` and `BOT_FOOTER_PATTERNS.FAILED` so the two cannot drift. */
 export const FOOTER_FAILED_JOINERS = {
+  /** Between a route name and that route's own reason (`z.ai rate limited`). */
+  reason: ' ',
   /** Between a shared reason and two route names (`rate limited on z.ai and OpenRouter`). */
   on: ' on ',
   /** Between two route names sharing one reason (`z.ai and OpenRouter`). */
