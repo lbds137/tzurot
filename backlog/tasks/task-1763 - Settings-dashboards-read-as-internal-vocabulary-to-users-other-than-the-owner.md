@@ -4,7 +4,7 @@ title: Settings dashboards read as internal vocabulary to users other than the o
 status: Done
 assignee: []
 created_date: '2026-12-14T06:17:33Z'
-updated_date: '2026-12-23T10:54:19Z'
+updated_date: '2026-12-27T05:03:07Z'
 labels:
   - area:bot-client
   - size:M
@@ -63,4 +63,6 @@ Slice 4c test gap (found while writing the 4b-2 PR): nothing asserts directly th
 Slice 4b-2 merged: PR #3030 (0c3b23439), the owner-only memory switches page in /character settings. Remaining: 4c (bot-wide recap default, off until TASK-1848; takes the review lows from #3029 and #3030). Order: TASK-1467 goes first.
 
 Slice 4c merged 2026-12-23 as PR 3041 (6e8375c8a): one bot-wide switch, off by default, gives every character the recent-days recap; a character's own page can still switch it off. Turning it on waits for TASK-1848. That completes the approved build order (slices 1 to 4). Converting and retiring the old slug lists is its own task, after the 3.1.0 deploy.
+
+2026-12-27: the open part of the voice test moved from TASK-1848 to TASK-1967; turning the bot-wide recap on waits for that card.
 <!-- SECTION:NOTES:END -->

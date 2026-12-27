@@ -4,13 +4,13 @@ title: Decide whether every character reads its own older memories as summaries
 status: To Do
 assignee: []
 created_date: '2026-12-22T04:22:21Z'
-updated_date: '2026-12-23T10:46:40Z'
+updated_date: '2026-12-27T05:03:04Z'
 labels:
   - area:ai-worker
   - size:M
   - state:dependent
 dependencies:
-  - TASK-1848
+  - TASK-1967
 priority: high
 ordinal: 1813000
 ---
@@ -42,4 +42,6 @@ Acceptance: the owner ruling is recorded here, and if yes the chosen characters 
 Recommendation changed 2026-12-21 from Lilith first to wait for TASK-1848. Reason: TASK-1346 v3 (2026-11-26, glm-5.4, 31 turns x 3 reps) removed a median 27 tic sentences per prompt from history, recent-days and memory blocks; the tic rate was 1.38 vs 1.22 per 100 sentences (INEFFECTIVE) and the blind judge found no difference. Limit: the rest of the old prose stayed in place, so replacing whole replies with summaries is still untested.
 
 2026-12-23: relabelled from state:owner to state:dependent. The recommendation is to wait for the TASK-1848 voice test, so there is nothing for Lila to decide yet. Ask her once 1848 has a result.
+
+2026-12-27: TASK-1848 closed; its key comparison says context feeds the habit (11.5% of replies without context, 35.6% with full context). It did not test summaries themselves. The rest of the voice test is TASK-1967, so this card now waits on that.
 <!-- SECTION:NOTES:END -->
