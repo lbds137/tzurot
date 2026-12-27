@@ -38,6 +38,7 @@ import {
   type SystemModelResult,
 } from '../systemModel/systemModelCall.js';
 import type { ExtractionBudget } from './ExtractionBudget.js';
+import { groupEpisodesByPersona, type EpisodeGroup } from './episodeGrouping.js';
 import { type FactStore, type FactForContext } from './FactStore.js';
 import {
   isProtectedFromAutoSupersession,
@@ -81,19 +82,6 @@ const EXTRACTION_TIMEOUT_MS = 290_000;
  * cap-hit warning in `invokeSystemModel` is the check after a provider switch.
  */
 export const EXTRACTION_MAX_TOKENS = 32_768;
-
-interface EpisodeGroup {
-  personaId: string;
-  isFiction: boolean;
-  /** Episode ids for THIS group only — fact provenance must not leak episodes
-   * from other personas sharing the batch window. */
-  ids: string[];
-  texts: string[];
-  /** Newest source episode's createdAt — becomes the fact's valid_from, so a
-   * fact's recency reflects when its EVIDENCE is from, not when the extractor
-   * ran (a bulk backfill of months-old episodes must not mint "fresh" facts). */
-  newestSourceAt: Date;
-}
 
 /**
  * The extraction provider is BUSY (rate limit, server error, timeout — any
@@ -212,24 +200,12 @@ export class FactExtractionService {
     // group's FIRST episode — safe while episode writes never set is_fiction
     // (all rows false today); when R7 fiction-tagging wires that column, a
     // mixed batch needs per-episode handling (tracked in follow-ups).
-    const groups = new Map<string, EpisodeGroup>();
-    for (const ep of episodes) {
-      if (ep.personaId === null) {
-        continue; // legacy rows without persona linkage — no fact scope to write into
-      }
-      const group = groups.get(ep.personaId) ?? {
-        personaId: ep.personaId,
-        isFiction: ep.isFiction,
-        ids: [],
-        texts: [],
-        newestSourceAt: ep.createdAt,
-      };
-      group.ids.push(ep.id);
-      group.texts.push(ep.content);
-      if (ep.createdAt > group.newestSourceAt) {
-        group.newestSourceAt = ep.createdAt;
-      }
-      groups.set(ep.personaId, group);
+    const { groups, omittedCount } = groupEpisodesByPersona(episodes, forceReextract);
+    if (omittedCount > 0) {
+      logger.info(
+        { omittedCount, personalityId: job.personalityId },
+        'Episodes left out of fact extraction: referenced content could not be separated'
+      );
     }
 
     let written = 0;
@@ -252,6 +228,14 @@ export class FactExtractionService {
     return written;
   }
 
+  /** Consume one budget unit for a group; owner-initiated backfill jobs are exempt. */
+  private async admitGroup(job: FactExtractionJobData): Promise<boolean> {
+    if (job.budgetExempt === true) {
+      return true;
+    }
+    return this.budget.tryConsume(job.personalityId);
+  }
+
   /** Extract one persona-scoped group and commit facts + done stamps atomically. */
   private async processGroup(
     job: FactExtractionJobData,
@@ -261,15 +245,26 @@ export class FactExtractionService {
     const scope = { personalityId: job.personalityId, personaId: group.personaId };
     const forceReextract = job.forceReextract === true;
 
+    // Every episode in the group was left out of the prompt: no model call and
+    // no budget unit. The commit with no facts still stamps the ids done.
+    if (group.texts.length === 0) {
+      await this.factStore.commitExtractionGroup({
+        personalityId: job.personalityId,
+        personaId: group.personaId,
+        memoryIds: group.ids,
+        facts: [],
+        // A commit that only stamps must never retire facts, even in a forced job.
+        forceReextract: false,
+      });
+      return 0;
+    }
+
     // Cost tripwire FIRST — every extracted group costs a model call whether
     // or not the facts are read back into prompts. Owner-initiated
     // backfill jobs are exempt (finite job set, deliberate consumption); the
     // busy-path refund below mirrors this gate so the counter stays balanced.
-    if (job.budgetExempt !== true) {
-      const allowed = await this.budget.tryConsume(job.personalityId);
-      if (!allowed) {
-        return 0;
-      }
+    if (!(await this.admitGroup(job))) {
+      return 0;
     }
 
     const excludeSourceIds = forceReextract ? group.ids : undefined;
