@@ -12,6 +12,15 @@ import { findReadmeDrift, listContextMenuNames } from './check-readme.js';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 describe('findReadmeDrift', () => {
+  let tempRoot: string | undefined;
+
+  afterEach(() => {
+    if (tempRoot !== undefined) {
+      rmSync(tempRoot, { recursive: true, force: true });
+      tempRoot = undefined;
+    }
+  });
+
   it('is green against the real repo (the README agrees with the repo it describes)', () => {
     expect(findReadmeDrift(REPO_ROOT)).toEqual({
       projectStructure: [],
@@ -21,6 +30,20 @@ describe('findReadmeDrift', () => {
       links: [],
       selfHostingGuide: [],
     });
+  });
+
+  it('reports missing docs/self-hosting.md and .env.example as findings instead of throwing ENOENT', () => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'check-readme-missing-'));
+    mkdirSync(join(tempRoot, 'services/bot-client/src/commands'), { recursive: true });
+    mkdirSync(join(tempRoot, 'packages'), { recursive: true });
+    writeFileSync(join(tempRoot, 'README.md'), '# Test\n', 'utf-8');
+    writeFileSync(join(tempRoot, 'package.json'), JSON.stringify({ engines: {}, scripts: {} }));
+
+    const drift = findReadmeDrift(tempRoot);
+    expect(drift.selfHostingGuide).toEqual([
+      'docs/self-hosting.md is missing',
+      '.env.example is missing',
+    ]);
   });
 });
 
