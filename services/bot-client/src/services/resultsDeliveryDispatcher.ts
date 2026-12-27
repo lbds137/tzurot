@@ -83,6 +83,7 @@ export async function resolveStreamDeliveryAttempts(params: {
 
 export interface ResultsDeliveryItem {
   messageId: string;
+  jobId?: string;
   channelKey: string;
   run: () => Promise<void>;
 }
@@ -101,6 +102,7 @@ export class ResultsDeliveryDispatcher {
   private activeCount = 0;
   private queuedCount = 0;
   private readonly inFlightMessageIds = new Set<string>();
+  private readonly inFlightJobIds = new Map<string, number>();
   private readonly activeChannels = new Set<string>();
   private readonly channelQueues = new Map<string, ResultsDeliveryItem[]>();
   private readonly capacityWaiters = new Set<() => void>();
@@ -117,6 +119,10 @@ export class ResultsDeliveryDispatcher {
 
   isInFlight(messageId: string): boolean {
     return this.inFlightMessageIds.has(messageId);
+  }
+
+  hasJob(jobId: string): boolean {
+    return (this.inFlightJobIds.get(jobId) ?? 0) > 0;
   }
 
   get activeDeliveryCount(): number {
@@ -143,6 +149,9 @@ export class ResultsDeliveryDispatcher {
     }
 
     this.inFlightMessageIds.add(item.messageId);
+    if (item.jobId !== undefined) {
+      this.inFlightJobIds.set(item.jobId, (this.inFlightJobIds.get(item.jobId) ?? 0) + 1);
+    }
     let queue = this.channelQueues.get(item.channelKey);
     if (queue === undefined) {
       queue = [];
@@ -158,11 +167,24 @@ export class ResultsDeliveryDispatcher {
     for (const queue of this.channelQueues.values()) {
       for (const item of queue) {
         this.inFlightMessageIds.delete(item.messageId);
+        this.decrementJobId(item.jobId);
       }
     }
     this.channelQueues.clear();
     this.queuedCount = 0;
     this.notifyWaiters();
+  }
+
+  private decrementJobId(jobId: string | undefined): void {
+    if (jobId === undefined) {
+      return;
+    }
+    const next = (this.inFlightJobIds.get(jobId) ?? 1) - 1;
+    if (next <= 0) {
+      this.inFlightJobIds.delete(jobId);
+    } else {
+      this.inFlightJobIds.set(jobId, next);
+    }
   }
 
   wakeWaiters(): void {
@@ -230,6 +252,7 @@ export class ResultsDeliveryDispatcher {
       await item.run();
     } finally {
       this.inFlightMessageIds.delete(item.messageId);
+      this.decrementJobId(item.jobId);
       this.activeChannels.delete(item.channelKey);
       this.activeCount -= 1;
       if (this.canDispatch()) {

@@ -10,9 +10,15 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Client } from 'discord.js';
+import { ApiErrorCategory, USER_ERROR_MESSAGES } from '@tzurot/common-types/constants/error';
 import { TRACKED_JOB_MAX_LIFETIME_MS, type JobTracker } from './JobTracker.js';
-import type { PersistedJobContext, SingleJobPersistence } from './SingleJobPersistence.js';
-import { SingleJobRecovery } from './SingleJobRecovery.js';
+import type { DiscordResponseSender } from './DiscordResponseSender.js';
+import {
+  EXPIRED_NOTICE_MAX_AGE_MS,
+  type PersistedJobContext,
+  type SingleJobPersistence,
+} from './SingleJobPersistence.js';
+import { MAX_EXPIRED_DISCARD_NOTICES, SingleJobRecovery } from './SingleJobRecovery.js';
 import type { IPersonalityLoader } from '../types/IPersonalityLoader.js';
 import { fetchTypingChannel } from '../utils/fetchTypingChannel.js';
 
@@ -67,7 +73,12 @@ describe('SingleJobRecovery', () => {
   let persistence: { scanAll: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
   let jobTracker: { trackJob: ReturnType<typeof vi.fn> };
   let personalityService: { loadPersonality: ReturnType<typeof vi.fn> };
-  let channel: { id: string; messages: { fetch: ReturnType<typeof vi.fn> } };
+  let responseSender: { sendResponse: ReturnType<typeof vi.fn> };
+  let channel: {
+    id: string;
+    send: ReturnType<typeof vi.fn>;
+    messages: { fetch: ReturnType<typeof vi.fn> };
+  };
   let recovery: SingleJobRecovery;
 
   beforeEach(() => {
@@ -78,7 +89,14 @@ describe('SingleJobRecovery', () => {
     };
     jobTracker = { trackJob: vi.fn() };
     personalityService = { loadPersonality: vi.fn().mockResolvedValue(PERSONALITY) };
-    channel = { id: 'channel-1', messages: { fetch: vi.fn().mockResolvedValue({ id: 'msg-1' }) } };
+    responseSender = {
+      sendResponse: vi.fn().mockResolvedValue({ chunkMessageIds: ['m1'], chunkCount: 1 }),
+    };
+    channel = {
+      id: 'channel-1',
+      send: vi.fn().mockResolvedValue({ id: 'fallback-1' }),
+      messages: { fetch: vi.fn().mockResolvedValue({ id: 'msg-1' }) },
+    };
     mockFetchTypingChannel.mockResolvedValue(channel as never);
 
     recovery = new SingleJobRecovery({
@@ -86,6 +104,7 @@ describe('SingleJobRecovery', () => {
       jobTracker: jobTracker as unknown as JobTracker,
       personalityService: personalityService as unknown as IPersonalityLoader,
       discordClient: {} as Client,
+      responseSender: responseSender as unknown as Pick<DiscordResponseSender, 'sendResponse'>,
     });
   });
 
@@ -98,6 +117,7 @@ describe('SingleJobRecovery', () => {
         entriesResumed: 0,
         entriesDiscarded: 0,
         entriesExpired: 0,
+        discardNoticesSent: 0,
       });
       expect(jobTracker.trackJob).not.toHaveBeenCalled();
     });
@@ -231,57 +251,258 @@ describe('SingleJobRecovery', () => {
       expect(stats.entriesResumed).toBe(1);
     });
 
-    it('discards and deletes an entry whose channel is gone', async () => {
+    it('discards and deletes an entry whose channel is gone without posting a notice', async () => {
       mockFetchTypingChannel.mockResolvedValue(null);
       persistence.scanAll.mockResolvedValue([messageEntry()]);
 
       const stats = await recovery.run();
 
-      expect(stats).toMatchObject({ entriesResumed: 0, entriesDiscarded: 1 });
+      expect(stats).toMatchObject({
+        entriesResumed: 0,
+        entriesDiscarded: 1,
+        discardNoticesSent: 0,
+      });
       expect(persistence.delete).toHaveBeenCalledWith('job-msg');
       expect(jobTracker.trackJob).not.toHaveBeenCalled();
+      expect(responseSender.sendResponse).not.toHaveBeenCalled();
     });
 
-    it('discards an entry whose source message was deleted', async () => {
+    it('discards an entry whose source message was deleted and posts the timeout notice', async () => {
+      const customPersonality = { ...PERSONALITY, errorMessage: 'Lila lost the thread.' };
+      personalityService.loadPersonality.mockResolvedValue(customPersonality);
       channel.messages.fetch.mockRejectedValue(new Error('Unknown Message'));
-      persistence.scanAll.mockResolvedValue([messageEntry()]);
+      persistence.scanAll.mockResolvedValue([
+        messageEntry({ jobId: 'llm-job-msg', isAutoResponse: true }),
+      ]);
 
       const stats = await recovery.run();
 
-      expect(stats).toMatchObject({ entriesResumed: 0, entriesDiscarded: 1 });
-      expect(persistence.delete).toHaveBeenCalledWith('job-msg');
+      expect(stats).toMatchObject({
+        entriesResumed: 0,
+        entriesDiscarded: 1,
+        discardNoticesSent: 1,
+      });
+      expect(persistence.delete).toHaveBeenCalledWith('llm-job-msg');
+      expect(responseSender.sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: 'Lila lost the thread.',
+          personality: customPersonality,
+          channel,
+          guildId: 'guild-1',
+          clientId: 'bot-1',
+          isAutoResponse: true,
+          failure: { category: ApiErrorCategory.TIMEOUT, referenceId: 'job-msg' },
+        })
+      );
     });
 
-    it('discards an entry whose personality is no longer accessible', async () => {
+    it('discards an entry whose personality is no longer accessible and posts the timeout notice with a sentinel', async () => {
       personalityService.loadPersonality.mockResolvedValue(null);
-      persistence.scanAll.mockResolvedValue([messageEntry()]);
+      persistence.scanAll.mockResolvedValue([messageEntry({ jobId: 'llm-job-pers' })]);
 
       const stats = await recovery.run();
 
-      expect(stats).toMatchObject({ entriesResumed: 0, entriesDiscarded: 1 });
+      expect(stats).toMatchObject({
+        entriesResumed: 0,
+        entriesDiscarded: 1,
+        discardNoticesSent: 1,
+      });
+      expect(persistence.delete).toHaveBeenCalledWith('llm-job-pers');
+      expect(responseSender.sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: USER_ERROR_MESSAGES[ApiErrorCategory.TIMEOUT],
+          personality: expect.objectContaining({
+            id: 'pers-uuid',
+            slug: 'lila',
+            name: 'lila',
+            displayName: 'lila',
+          }),
+          channel,
+          guildId: 'guild-1',
+          clientId: 'bot-1',
+          failure: { category: ApiErrorCategory.TIMEOUT, referenceId: 'job-pers' },
+        })
+      );
     });
 
-    it('treats a throwing personality load as inaccessible rather than failing recovery', async () => {
+    it('treats a throwing personality load as inaccessible, discarding with a notice', async () => {
       personalityService.loadPersonality.mockRejectedValue(new Error('gateway 500'));
       persistence.scanAll.mockResolvedValue([messageEntry()]);
 
-      await expect(recovery.run()).resolves.toMatchObject({ entriesDiscarded: 1 });
+      await expect(recovery.run()).resolves.toMatchObject({
+        entriesDiscarded: 1,
+        discardNoticesSent: 1,
+      });
+      expect(responseSender.sendResponse).toHaveBeenCalledTimes(1);
     });
 
-    it('expires an entry older than the tracker slot lifetime instead of adopting it', async () => {
-      // A restart must not hand a wedged job a fresh budget; past this age the
-      // in-memory orphan sweep would already have acted on the slot.
+    it.each([
+      ['message', messageEntry],
+      ['slash', slashEntry],
+    ] as const)(
+      'expires a %s entry between slot lifetime and cutoff and posts the timeout notice',
+      async (_kind, makeEntry) => {
+        const entry = makeEntry({ startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1000 });
+        persistence.scanAll.mockResolvedValue([entry]);
+
+        const stats = await recovery.run();
+
+        expect(stats).toMatchObject({
+          entriesExpired: 1,
+          entriesDiscarded: 1,
+          entriesResumed: 0,
+          discardNoticesSent: 1,
+        });
+        expect(jobTracker.trackJob).not.toHaveBeenCalled();
+        expect(mockFetchTypingChannel).toHaveBeenCalledWith({}, entry.channelId);
+        expect(responseSender.sendResponse).toHaveBeenCalledWith(
+          expect.objectContaining({
+            content: USER_ERROR_MESSAGES[ApiErrorCategory.TIMEOUT],
+            personality: PERSONALITY,
+            channel,
+            guildId: entry.guildId,
+            clientId: entry.clientId,
+          })
+        );
+      }
+    );
+
+    it('falls back to a sentinel personality when posting the notice for an expired entry', async () => {
+      personalityService.loadPersonality.mockResolvedValue(null);
       persistence.scanAll.mockResolvedValue([
         messageEntry({ startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1000 }),
       ]);
 
       const stats = await recovery.run();
 
-      expect(stats).toMatchObject({ entriesExpired: 1, entriesDiscarded: 1, entriesResumed: 0 });
-      expect(jobTracker.trackJob).not.toHaveBeenCalled();
-      // The age gate runs BEFORE the Discord fetches — a boot clearing several
-      // zombies must not spend an API call per entry it is about to delete.
+      expect(stats).toMatchObject({
+        entriesExpired: 1,
+        entriesDiscarded: 1,
+        discardNoticesSent: 1,
+      });
+      expect(responseSender.sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: USER_ERROR_MESSAGES[ApiErrorCategory.TIMEOUT],
+          personality: expect.objectContaining({ id: 'pers-uuid', slug: 'lila' }),
+        })
+      );
+    });
+
+    it('silently discards an expired entry whose channel is unavailable while counting it against the fetch cap', async () => {
+      mockFetchTypingChannel.mockResolvedValue(null);
+      persistence.scanAll.mockResolvedValue([
+        messageEntry({ startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1000 }),
+      ]);
+
+      const stats = await recovery.run();
+
+      expect(stats).toMatchObject({
+        entriesExpired: 1,
+        entriesDiscarded: 1,
+        discardNoticesSent: 0,
+      });
+      expect(mockFetchTypingChannel).toHaveBeenCalledTimes(1);
+      expect(responseSender.sendResponse).not.toHaveBeenCalled();
+    });
+
+    it('discards silently with no Discord fetch when older than EXPIRED_NOTICE_MAX_AGE_MS', async () => {
+      persistence.scanAll.mockResolvedValue([
+        messageEntry({ startTime: Date.now() - EXPIRED_NOTICE_MAX_AGE_MS - 1 }),
+      ]);
+
+      const stats = await recovery.run();
+
+      expect(stats).toMatchObject({
+        entriesExpired: 1,
+        entriesDiscarded: 1,
+        entriesResumed: 0,
+        discardNoticesSent: 0,
+      });
+      expect(persistence.delete).toHaveBeenCalledWith('job-msg');
       expect(mockFetchTypingChannel).not.toHaveBeenCalled();
+      expect(responseSender.sendResponse).not.toHaveBeenCalled();
+    });
+
+    it('still notifies at the exact EXPIRED_NOTICE_MAX_AGE_MS boundary', async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-26T20:00:00.000Z') });
+      try {
+        persistence.scanAll.mockResolvedValue([
+          messageEntry({ startTime: Date.now() - EXPIRED_NOTICE_MAX_AGE_MS }),
+        ]);
+
+        const stats = await recovery.run();
+
+        expect(stats).toMatchObject({
+          entriesExpired: 1,
+          entriesDiscarded: 1,
+          discardNoticesSent: 1,
+        });
+        expect(mockFetchTypingChannel).toHaveBeenCalledTimes(1);
+        expect(responseSender.sendResponse).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('caps expired-context fetches at MAX_EXPIRED_DISCARD_NOTICES while deleting all and resuming live entries', async () => {
+      const expiredWithinCutoff = Array.from({ length: MAX_EXPIRED_DISCARD_NOTICES + 5 }, (_, i) =>
+        messageEntry({
+          jobId: `job-exp-${i}`,
+          startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1000,
+        })
+      );
+      const tooOld = messageEntry({
+        jobId: 'job-too-old',
+        startTime: Date.now() - EXPIRED_NOTICE_MAX_AGE_MS - 1000,
+      });
+      const live = slashEntry({ jobId: 'job-live', startTime: Date.now() - 30_000 });
+      persistence.scanAll.mockResolvedValue([tooOld, ...expiredWithinCutoff, live]);
+
+      const stats = await recovery.run();
+
+      expect(stats).toEqual({
+        entriesScanned: MAX_EXPIRED_DISCARD_NOTICES + 7,
+        entriesResumed: 1,
+        entriesDiscarded: MAX_EXPIRED_DISCARD_NOTICES + 6,
+        entriesExpired: MAX_EXPIRED_DISCARD_NOTICES + 6,
+        discardNoticesSent: MAX_EXPIRED_DISCARD_NOTICES,
+      });
+      // Too-old skipped before consuming budget; MAX_EXPIRED_DISCARD_NOTICES expired + 1 live fetched.
+      expect(mockFetchTypingChannel).toHaveBeenCalledTimes(MAX_EXPIRED_DISCARD_NOTICES + 1);
+      expect(persistence.delete).toHaveBeenCalledTimes(MAX_EXPIRED_DISCARD_NOTICES + 6);
+      expect(responseSender.sendResponse).toHaveBeenCalledTimes(MAX_EXPIRED_DISCARD_NOTICES);
+    });
+
+    it('falls back to channel.send when responseSender fails and continues after total notice failure', async () => {
+      responseSender.sendResponse
+        .mockRejectedValueOnce(new Error('webhook down'))
+        .mockRejectedValueOnce(new Error('webhook down'));
+      channel.send
+        .mockResolvedValueOnce({ id: 'fb-1' })
+        .mockRejectedValueOnce(new Error('channel missing perms'));
+      persistence.scanAll.mockResolvedValue([
+        messageEntry({ jobId: 'job-fb', startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1 }),
+        messageEntry({
+          jobId: 'job-fail',
+          startTime: Date.now() - TRACKED_JOB_MAX_LIFETIME_MS - 1,
+        }),
+        slashEntry({ jobId: 'job-ok', startTime: Date.now() - 30_000 }),
+      ]);
+
+      const stats = await recovery.run();
+
+      expect(stats).toMatchObject({
+        entriesExpired: 2,
+        entriesDiscarded: 2,
+        discardNoticesSent: 1,
+        entriesResumed: 1,
+      });
+      expect(channel.send).toHaveBeenCalledTimes(2);
+      expect(channel.send).toHaveBeenNthCalledWith(
+        1,
+        expect.stringContaining(USER_ERROR_MESSAGES[ApiErrorCategory.TIMEOUT])
+      );
+      expect(persistence.delete).toHaveBeenCalledWith('job-fail');
     });
 
     it('adopts an entry that is just inside the lifetime bound', async () => {

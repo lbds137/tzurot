@@ -26,7 +26,6 @@ import { turnModeOrAllOffSchema } from '@tzurot/common-types/types/schemas/messa
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { DEFAULT_SCAN_COUNT, scanJsonEntries } from '../utils/scanJsonEntries.js';
 import {
-  TRACKED_JOB_MAX_LIFETIME_MS,
   type PendingJobContext,
   type PersistableJobContext,
   type TrackedJobRecorder,
@@ -35,15 +34,23 @@ import {
 const logger = createLogger('SingleJobPersistence');
 
 /**
+ * Maximum age past which startup recovery discards an expired single-job
+ * context silently instead of posting a timeout notice. Live tracker slots
+ * expire at `TRACKED_JOB_MAX_LIFETIME_MS` (40 min); between 40 min and 2 hours
+ * the user may still expect an answer, and past 2 hours a late timeout error
+ * is noise.
+ */
+export const EXPIRED_NOTICE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+/**
  * TTL for a persisted single-job context.
  *
- * Derived from `TRACKED_JOB_MAX_LIFETIME_MS` — the in-memory tracker's own
- * ceiling (typing-indicator cutoff plus the orphan-sweep grace period) — so a
- * persisted entry never outlives the tracker slot it mirrors. Had the process
- * stayed up, `JobTracker`'s orphan sweep would have acted on the job at
- * exactly this age; a restart must not extend that budget.
+ * Derived from `EXPIRED_NOTICE_MAX_AGE_MS` so contexts from a 40 min-2 hour
+ * outage survive in Redis long enough for `SingleJobRecovery` to post the
+ * timeout notice, while re-adoption stays gated on
+ * `TRACKED_JOB_MAX_LIFETIME_MS` (40 min).
  */
-export const SINGLE_JOB_CONTEXT_TTL_SEC = Math.ceil(TRACKED_JOB_MAX_LIFETIME_MS / 1000);
+export const SINGLE_JOB_CONTEXT_TTL_SEC = Math.ceil(EXPIRED_NOTICE_MAX_AGE_MS / 1000);
 
 /**
  * SCAN COUNT hint for `scanAll`. Shared with `MultiTagPersistence` via
@@ -164,8 +171,10 @@ export class SingleJobPersistence {
   /**
    * Delete a job's context once it completes. Fails soft: an undeleted entry
    * self-expires via its TTL. The cost of a failed delete is narrow but real: if the
-   * bot also restarts within that TTL, recovery re-adopts the delivered job and the
-   * orphan sweep can then answer it a second time (not covered by a test).
+   * bot also restarts within `TRACKED_JOB_MAX_LIFETIME_MS`, recovery re-adopts the
+   * delivered job and the orphan sweep can then answer it a second time; between
+   * that lifetime and `EXPIRED_NOTICE_MAX_AGE_MS`, recovery would post a timeout
+   * notice for the already-delivered job (not covered by a test).
    */
   async delete(jobId: string): Promise<void> {
     const key = `${REDIS_KEY_PREFIXES.SINGLE_JOB_CONTEXT}${jobId}`;

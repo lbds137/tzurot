@@ -24,7 +24,10 @@ const S = vi.hoisted(() => ({
   serviceClient: { __sentinel: 'serviceClient' } as any,
   webhookManager: { __sentinel: 'webhookManager' } as any,
   responseOrderingService: { __sentinel: 'responseOrderingService' } as any,
-  resultsListener: { __sentinel: 'resultsListener' } as any,
+  resultsListener: {
+    __sentinel: 'resultsListener',
+    hasInFlightJob: vi.fn().mockReturnValue(false),
+  } as any,
   routingPersonalityLoader: { __sentinel: 'routingPersonalityLoader' } as any,
   denylistCache: { __sentinel: 'denylistCache' } as any,
   maintenanceFlag: { __sentinel: 'maintenanceFlag' } as any,
@@ -292,6 +295,7 @@ describe('createServices', () => {
     const jobTrackingArgs = vi.mocked(buildJobTrackingStack).mock.calls[0][0];
     expect(jobTrackingArgs.redis).toBe(S.botRedis);
     expect(jobTrackingArgs.redis).not.toBe(S.cacheRedis);
+    expect(jobTrackingArgs.responseSender).toBe(S.responseSender);
 
     const multiTagArgs = vi.mocked(buildMultiTagStack).mock.calls[0][0];
     expect(multiTagArgs.redis).toBe(S.botRedis);
@@ -354,6 +358,10 @@ describe('createServices', () => {
     expect(deps.messageHandler).toBe(S.messageHandler);
     expect(deps.queue).toBe(S.multiTagStateQueue);
     expect(deps.persistence).toBe(S.multiTagPersistence);
+    expect(deps.isResultInFlight).toBeTypeOf('function');
+    S.resultsListener.hasInFlightJob.mockReturnValueOnce(true);
+    expect(deps.isResultInFlight?.('job-in-flight')).toBe(true);
+    expect(S.resultsListener.hasInFlightJob).toHaveBeenCalledWith('job-in-flight');
 
     const register = vi.mocked(S.jobTracker.setOrphanHandler);
     expect(register).toHaveBeenCalledTimes(1);

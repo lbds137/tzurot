@@ -108,6 +108,7 @@ function buildProcess(
     jobTracker,
     personalityService: personalityService as never,
     discordClient,
+    responseSender: { sendResponse: send } as never,
   });
   const handler = new MessageHandler({
     processors: [],

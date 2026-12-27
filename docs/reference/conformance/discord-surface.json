@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3142,
-    "sites": 7190
+    "entries": 3143,
+    "sites": 7193
   },
   "entries": [
     {
@@ -7256,7 +7256,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/OrphanedJobNotifier.ts",
       "symbol": "id",
-      "count": 6
+      "count": 8
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/OrphanedJobNotifier.ts",
+      "symbol": "send",
+      "count": 1
     },
     {
       "category": "client-methods",

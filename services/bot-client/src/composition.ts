@@ -142,6 +142,7 @@ export function buildJobTrackingStack(deps: {
   orderingService: ResponseOrderingService;
   personalityService: IPersonalityLoader;
   discordClient: Client;
+  responseSender: DiscordResponseSender;
 }): { jobTracker: JobTracker; singleJobRecovery: SingleJobRecovery } {
   const persistence = new SingleJobPersistence(deps.redis);
   const jobTracker = new JobTracker(
@@ -162,6 +163,7 @@ export function buildJobTrackingStack(deps: {
       jobTracker,
       personalityService: deps.personalityService,
       discordClient: deps.discordClient,
+      responseSender: deps.responseSender,
     }),
   };
 }
