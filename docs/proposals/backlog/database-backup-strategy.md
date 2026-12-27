@@ -1,18 +1,20 @@
 # Proposal: Database Backup Strategy
 
-**Status: UN-STARTED.** Nothing in this document is implemented. It is a proposal
+**Status: PHASE 1 HALF DONE.** The numbers are written down below; the restore test
+is `TASK-1984`. Nothing else in this document is implemented. It is a proposal
 for what a deliberate Postgres backup posture would look like, not a description
 of one that exists.
 
 ## What exists today
 
-Verified against the repo:
+Verified against Railway and the repo:
 
-- **Railway's native managed-Postgres backups** — whatever the plan currently
-  provides. This is the _entire_ backup posture. Check the Railway dashboard for
-  the actual cadence and retention window before relying on any assumption about
-  it; the platform's tiers change and this document deliberately does not
-  restate them.
+- **Railway's volume backups of the production `pgvector` service.** Read from
+  Railway's own backup listing on 2026-12-27: one daily schedule, each copy kept
+  six days, about 2.2 GB per copy, plus one manual copy from 2026-10-23 (UTC)
+  without an end date. There is no weekly or monthly schedule, so scheduled
+  copies reach back at most six days. This is the _entire_ backup posture. Read
+  the listing again before relying on these numbers; they can be changed there.
 - **Nothing else.** There is no `pg_dump` anywhere in the repo, no backup
   workflow under `.github/workflows/`, no backup command in the ops CLI
   (`packages/tooling/src/commands/db.ts` exposes `db:status`, `db:migrate`,
@@ -47,7 +49,7 @@ the next.
 
 ### Phase 1 — know what the native backups actually are
 
-Read the Railway dashboard, write down the real cadence and retention, and
+The real cadence and retention are now in § What exists today. Still open:
 confirm the one-click restore path by doing it once against a throwaway
 database. This is a session's worth of work and it is the highest-value item
 here, because everything below is an argument about what the native backups
