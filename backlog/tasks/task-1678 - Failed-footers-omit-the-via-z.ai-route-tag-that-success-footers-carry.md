@@ -3,11 +3,10 @@ id: TASK-1678
 title: >-
   Failed: footers do not name the second route, and one failure path ignores the
   footer style
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-06T09:48:57Z'
-updated_date: '2026-12-26T23:17:43Z'
+updated_date: '2026-12-27T00:16:32Z'
 labels:
   - area:bot-client
   - size:M
@@ -29,3 +28,9 @@ Ruling (Lila 2026-12-26): each route gives its own reason: `Failed: z.ai rate li
 Source: docs/local/deck-findings-1205-pm.md section 5.
 Acceptance: the three wordings above render from real worker results, the strip pattern in `discord.ts` matches each of them, the catch-all passes `footerStyle`, and each is pinned by a test proven able to fail.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26: shipped in PR 3117. The three wordings are pinned from real worker results (GenerationStep.test.ts), the strip pattern matches each, and the catch-all passes footerStyle; each test was seen red with its code broken. Not forced live in Discord. Review leftovers are on their own card.
+<!-- SECTION:NOTES:END -->
