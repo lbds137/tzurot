@@ -113,6 +113,7 @@ Copy the example file and create a writable directory for character avatars:
 ```bash
 cp .env.example .env
 mkdir -p ./data/avatars
+echo "AVATAR_STORAGE_PATH=$PWD/data/avatars"
 ```
 
 Generate two separate 32-byte hex secrets:
@@ -122,31 +123,39 @@ openssl rand -hex 32   # use for INTERNAL_SERVICE_SECRET
 openssl rand -hex 32   # use for API_KEY_ENCRYPTION_KEY
 ```
 
-Edit `.env` and set the required values (and any optional ones you need). Every variable below exists in `.env.example`:
+Edit `.env` before running migrations or starting services:
 
-| Variable                  | Required                               | Notes                                                                                                                                     |
-| ------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `DISCORD_TOKEN`           | Yes (`bot-client`)                     | Bot token from the Discord Developer Portal                                                                                               |
-| `DISCORD_CLIENT_ID`       | Yes (command registration)             | Application ID from the Discord Developer Portal                                                                                          |
-| `GUILD_ID`                | Optional                               | Test server ID for instant guild-scoped slash command registration; omit for global commands                                              |
-| `BOT_OWNER_ID`            | Recommended                            | Your Discord user ID (grants `/admin` and `/deny` access)                                                                                 |
-| `DATABASE_URL`            | Yes                                    | PostgreSQL URL, e.g. `postgresql://tzurot:tzurot_dev_password@127.0.0.1:5432/tzurot`                                                      |
-| `REDIS_URL`               | Yes                                    | Redis URL, e.g. `redis://127.0.0.1:6379`                                                                                                  |
-| `REDIS_IP_FAMILY`         | Yes on IPv4-only hosts                 | Set `4` on IPv4-only machines/VMs; defaults to `6` for Railway private networking                                                         |
-| `INTERNAL_SERVICE_SECRET` | Yes                                    | Shared secret (`openssl rand -hex 32`) authenticating `bot-client` -> `api-gateway` requests                                              |
-| `API_KEY_ENCRYPTION_KEY`  | Recommended (required on Railway)      | 64-hex-char key (`openssl rand -hex 32`) for encrypting stored BYOK API keys. Back it up — losing it makes stored user keys unrecoverable |
-| `OPENROUTER_API_KEY`      | Yes (for host/guest AI replies)        | OpenRouter API key (or rely on users supplying BYOK keys via `/settings apikey set`)                                                      |
-| `API_GATEWAY_URL`         | Yes (`bot-client`)                     | `http://127.0.0.1:3000` for single-machine hosting                                                                                        |
-| `API_GATEWAY_PORT`        | Optional                               | Port `api-gateway` listens on (default `3000`)                                                                                            |
-| `AVATAR_STORAGE_PATH`     | Yes (outside Railway)                  | Absolute writable path for avatar PNGs (default `/data/avatars` fails if you cannot write `/data`)                                        |
-| `PORT`                    | Optional                               | Port for `ai-worker`'s health check server (default `3001`)                                                                               |
-| `ENABLE_HEALTH_SERVER`    | Optional                               | Defaults to `true`; only `false` disables `ai-worker`'s `/health` endpoint                                                                |
-| `NODE_ENV`                | Recommended                            | Set `production` for normal hosting. When not `production`, `bot-client` refuses to boot unless `OUTBOUND_DM_ALLOWLIST` is set            |
-| `OUTBOUND_DM_ALLOWLIST`   | Required if `NODE_ENV` != `production` | Comma-separated Discord user IDs allowed to receive proactive DMs                                                                         |
-| `VOICE_ENGINE_URL`        | Optional                               | Base URL of self-hosted `voice-engine`, e.g. `http://127.0.0.1:8000`                                                                      |
-| `VOICE_ENGINE_API_KEY`    | Optional                               | Shared secret for `voice-engine` requests if enabled                                                                                      |
-| `PUBLIC_GATEWAY_URL`      | Optional                               | Public HTTPS URL for `api-gateway` (needed if Discord fetches stored avatars externally)                                                  |
-| `PUBLIC_SITE_URL`         | Optional                               | Base URL for website links in user-facing messages (defaults to `https://tzurot.org`)                                                     |
+- **Replace placeholders:** `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `BOT_OWNER_ID`, `OPENROUTER_API_KEY`, and `DATABASE_URL` (use the password you chose in Step 4).
+- **Set or clear `GUILD_ID`:** paste your test server ID for instant guild command updates, or leave it blank (`GUILD_ID=`, removing `your_test_guild_id`) for global commands.
+- **Fill in blank required values:** `INTERNAL_SERVICE_SECRET` and `REDIS_URL` (e.g. `redis://127.0.0.1:6379`).
+- **Uncomment and set:** `API_KEY_ENCRYPTION_KEY`, `AVATAR_STORAGE_PATH` (paste the expanded absolute path printed above, **not** `./data/avatars`), and `REDIS_IP_FAMILY=4` (on IPv4-only hosts).
+- **Switch `NODE_ENV`:** change `NODE_ENV=development` to `NODE_ENV=production` for normal hosting (otherwise `bot-client` refuses to boot unless `OUTBOUND_DM_ALLOWLIST` is set).
+
+Every variable below exists in `.env.example`:
+
+| Variable                  | Required                               | Notes                                                                                                                                    |
+| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `DISCORD_TOKEN`           | Yes (`bot-client`)                     | Bot token from the Discord Developer Portal                                                                                              |
+| `DISCORD_CLIENT_ID`       | Yes (command registration)             | Application ID from the Discord Developer Portal                                                                                         |
+| `GUILD_ID`                | Optional                               | Test server ID for instant guild-scoped slash command registration; leave blank (`GUILD_ID=`) for global commands                        |
+| `BOT_OWNER_ID`            | Recommended                            | Your Discord user ID (grants `/admin` and `/deny` access)                                                                                |
+| `DATABASE_URL`            | Yes                                    | PostgreSQL URL matching Step 4's password, e.g. `postgresql://tzurot:tzurot_dev_password@127.0.0.1:5432/tzurot`                          |
+| `REDIS_URL`               | Yes                                    | Redis URL, e.g. `redis://127.0.0.1:6379`                                                                                                 |
+| `REDIS_IP_FAMILY`         | Yes on IPv4-only hosts                 | Uncomment and set `4` on IPv4-only machines/VMs; defaults to `6` for Railway private networking                                          |
+| `INTERNAL_SERVICE_SECRET` | Yes                                    | Shared secret (`openssl rand -hex 32`) authenticating `bot-client` -> `api-gateway` requests                                             |
+| `API_KEY_ENCRYPTION_KEY`  | Recommended (required on Railway)      | Uncomment and set 64-hex-char key (`openssl rand -hex 32`) for encrypting stored BYOK API keys. Back it up or stored keys cannot recover |
+| `OPENROUTER_API_KEY`      | Yes (for host/guest AI replies)        | OpenRouter API key (or rely on users supplying BYOK keys via `/settings apikey set`)                                                     |
+| `GATEWAY_URL`             | Optional on one host / Yes across host | `bot-client` -> `api-gateway` URL. Defaults to `http://localhost:3000`; use `http://127.0.0.1:3000` on IPv4-only hosts                   |
+| `API_GATEWAY_PORT`        | Optional                               | Port `api-gateway` listens on (default `3000`)                                                                                           |
+| `AVATAR_STORAGE_PATH`     | Yes (outside Railway)                  | Uncomment and set an **absolute** writable path (e.g. expanded `$PWD/data/avatars`); relative paths and unwritable `/data/avatars` fail  |
+| `PORT`                    | Optional                               | Port for `ai-worker`'s health check server (default `3001`)                                                                              |
+| `ENABLE_HEALTH_SERVER`    | Optional                               | Defaults to `true`; only `false` disables `ai-worker`'s `/health` endpoint                                                               |
+| `NODE_ENV`                | Recommended                            | Change to `production` for normal hosting. When not `production`, `bot-client` refuses to boot unless `OUTBOUND_DM_ALLOWLIST` is set     |
+| `OUTBOUND_DM_ALLOWLIST`   | Required if `NODE_ENV` != `production` | Comma-separated Discord user IDs allowed to receive proactive DMs                                                                        |
+| `VOICE_ENGINE_URL`        | Optional                               | Base URL of self-hosted `voice-engine`, e.g. `http://127.0.0.1:8000`                                                                     |
+| `VOICE_ENGINE_API_KEY`    | Optional                               | Shared secret for `voice-engine` requests if enabled                                                                                     |
+| `PUBLIC_GATEWAY_URL`      | Optional                               | Public HTTPS URL for `api-gateway` (needed if Discord fetches stored avatars externally)                                                 |
+| `PUBLIC_SITE_URL`         | Optional                               | Base URL for website links in user-facing messages (defaults to `https://tzurot.org`)                                                    |
 
 > **Important:** The compiled Node.js services read `process.env` directly and do **not** auto-load `.env` via `dotenv`. Whenever you run migrations or start a service from a shell, export `.env` first:
 >
@@ -163,9 +172,11 @@ set -a && . ./.env && set +a
 pnpm ops db:deploy
 ```
 
+This also regenerates the Prisma client under `packages/common-types/src/generated/prisma` (gitignored).
+
 ### 7. Register Discord Slash Commands
 
-Outside Railway, `bot-client` does **not** auto-register slash commands on boot. Register them once (and re-run after updates that change commands):
+Outside Railway, `bot-client` does **not** auto-register slash commands on boot. With outbound HTTPS access to `discord.com` and a real `DISCORD_TOKEN` / `DISCORD_CLIENT_ID`, register them once (and re-run after updates that change commands):
 
 ```bash
 pnpm --filter @tzurot/bot-client deploy-commands
@@ -190,7 +201,7 @@ Verify health:
 curl -fsS http://127.0.0.1:3000/health
 ```
 
-Expected: HTTP 200 JSON containing `"status":"healthy"` with `"redis":true`, `"queue":true`, and `"avatarStorage":true`.
+Expected: HTTP 200 JSON containing `"status":"healthy"` with `"redis":true`, `"queue":true`, and `"avatarStorage":true` (`uptime` is reported in milliseconds).
 
 **2. `ai-worker`:**
 
@@ -199,7 +210,7 @@ set -a && . ./.env && set +a
 pnpm start:worker
 ```
 
-The first boot downloads the local embedding model (`Xenova/bge-small-en-v1.5`), which can take 30–60 seconds depending on network speed. Once ready, verify health:
+On a cold cache, the first boot downloads the local embedding model (`Xenova/bge-small-en-v1.5`), which can take 30–60 seconds depending on network speed. Later boots load from the local cache in under a second. Once ready, verify health:
 
 ```bash
 curl -fsS http://127.0.0.1:3001/health
@@ -214,7 +225,12 @@ set -a && . ./.env && set +a
 pnpm start:bot
 ```
 
-Watch the logs for the gateway health check succeeding and Discord login completing.
+Watch the logs for the gateway health check succeeding and Discord login completing. Outbound DNS and HTTPS/WSS access to `discord.com` is required — on an offline or firewalled host, `bot-client` stops at `getaddrinfo ENOTFOUND discord.com` before authentication.
+
+**Stopping services:**
+
+- In foreground terminals, press `Ctrl+C` in each terminal. Under `systemd`, run `systemctl stop <unit>`.
+- If you started a service detached via `pnpm start:*`, stop the child `node dist/index.js` process directly by PID (find it with `ps -ef | grep '[d]ist/index.js'` and `kill <pid>`). Killing only the outer `pnpm` wrapper can leave the child `node` process running and listening on its port. Avoid `pkill node` on shared machines.
 
 > **Running in containers instead:** Each service ships a standalone Dockerfile under `services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, `services/bot-client/Dockerfile`, and `services/voice-engine/Dockerfile`. Build them from the repository root and pass `--env-file .env` (plus a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`).
 
@@ -275,7 +291,7 @@ Railway hosts each service separately with managed networking, volumes, and auto
 ### Key Railway Configuration
 
 - Set **shared variables** so all services receive identical values for `INTERNAL_SERVICE_SECRET` and `API_KEY_ENCRYPTION_KEY` (both required on Railway — services refuse to boot without them).
-- Point `API_GATEWAY_URL` to Railway's internal network address: `http://api-gateway.railway.internal:3000`.
+- Point `GATEWAY_URL` to Railway's internal network address: `http://api-gateway.railway.internal:3000`.
 - Leave `REDIS_IP_FAMILY` unset (defaults to `6` for Railway private networking).
 - Slash commands register automatically on boot on Railway when `RAILWAY_ENVIRONMENT_NAME` is set.
 - Apply migrations before rolling out schema changes (`pnpm ops db:migrate --env dev` or `--env prod --force`).
