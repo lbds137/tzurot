@@ -101,7 +101,8 @@ function buildWarningDescription(preview: {
     `- **${counts.conversationMessages}** conversation message(s)`,
     `- **${counts.memories}** memories and **${counts.facts}** facts`,
     '- All settings, configs, API-key registrations, and feedback',
-    '- Also: facts any character recorded about you, wherever tagged with your username, a persona name, or a preferred name (a different label, like a nickname someone else coined, may persist; facts tagged with a name another user shares may be removed too)',
+    '- Also: facts any character recorded about you, wherever tagged with your username, a persona name, or a preferred name',
+    '- Matching is by name: a nickname someone else coined, or a name you no longer use, may persist. Another user who goes by the same name keeps the facts in their own memories; elsewhere, a fact about someone who shares your name may be removed too',
   ];
 
   if (shared.length > 0) {
