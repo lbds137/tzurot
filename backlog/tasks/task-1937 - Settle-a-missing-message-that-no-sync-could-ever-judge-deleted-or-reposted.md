@@ -1,11 +1,10 @@
 ---
 id: TASK-1937
 title: Settle a missing message that no sync could ever judge deleted or reposted
-status: In Progress
-assignee:
-  - '@tzurot-b'
+status: Done
+assignee: []
 created_date: '2026-12-24T04:24:53Z'
-updated_date: '2026-12-26T21:19:24Z'
+updated_date: '2026-12-27T01:54:38Z'
 labels:
   - area:db
   - size:M
@@ -28,3 +27,9 @@ Decided by the owner, 2026-12-24: when PluralKit still gives no answer after 24 
 
 Blocked by: TASK-1858 (PR 3070) must be on develop first; it adds the deferred verdict this settles.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3115 (9007de46a); partial index migration 20261226225925_add_proxy_repost_deferral_partial_index deployed to dev. Carried #3070 round 3 fixed; PR #3115 round 3 lows (3) recorded in next-pr-lows.md.
+<!-- SECTION:NOTES:END -->
