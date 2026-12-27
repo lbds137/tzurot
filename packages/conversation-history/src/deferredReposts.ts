@@ -11,13 +11,12 @@
  */
 
 import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
-import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PROXY_REPOST, SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type ProxyRepostDeferral } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { snowflakeToMs } from '@tzurot/common-types/utils/snowflakeTime';
+import { BUDGET_EXHAUSTED, SweepLookups } from './deferredRepostLookups.js';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
 import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 import {
@@ -25,8 +24,7 @@ import {
   findDeferredRepostRows,
   type DeferredRepostRow,
 } from './messageMetadataMerge.js';
-import { isMovedUserRow } from './movedUserRow.js';
-import { parseProxyRepostDeferral, pruneDeferredCandidates } from './proxyRepostDeferralStore.js';
+import { parseProxyRepostDeferral, updateDeferredAfterSweep } from './proxyRepostDeferralStore.js';
 import { moveRowsToCopy, type RateLimitState, type SettledCopies } from './proxyReposts.js';
 
 const logger = createLogger('deferred-reposts');
@@ -53,127 +51,6 @@ interface RepostMatch {
   originalId: string;
 }
 
-const BUDGET_EXHAUSTED = 'budget-exhausted' as const;
-
-type CopyAskOutcome =
-  | { kind: 'settled'; originalId: string | null; exact: boolean }
-  | { kind: 'undecided' }
-  | { kind: typeof BUDGET_EXHAUSTED };
-
-type OriginalAskOutcome =
-  | { kind: 'found'; copyId: string; originalId: string }
-  | { kind: 'undecided' }
-  | { kind: typeof BUDGET_EXHAUSTED };
-
-/** Per-sweep lookup budget, memoization, and shared 429 cooldown tracker. */
-class SweepLookups {
-  calls = 0;
-  private rateLimited = false;
-  private readonly copyAnswers = new Map<string, CopyAskOutcome>();
-  private readonly originalAnswers = new Map<string, OriginalAskOutcome>();
-
-  constructor(
-    private readonly deps: Pick<SettleDeferredDeps, 'lookup' | 'settled' | 'rateLimit'>,
-    private readonly now: number
-  ) {}
-
-  private isRateLimited(): boolean {
-    return (
-      this.rateLimited ||
-      (this.deps.rateLimit !== undefined && this.now < this.deps.rateLimit.until)
-    );
-  }
-
-  private markRateLimited(): void {
-    this.rateLimited = true;
-    if (this.deps.rateLimit !== undefined) {
-      this.deps.rateLimit.until = this.now + PROXY_REPOST.RATE_LIMIT_COOLDOWN_MS;
-    }
-  }
-
-  async askCopy(copyId: string): Promise<CopyAskOutcome> {
-    const remembered = this.deps.settled.get(copyId);
-    if (remembered !== null) {
-      return { kind: 'settled', originalId: remembered.originalId, exact: true };
-    }
-    const memoized = this.copyAnswers.get(copyId);
-    if (memoized !== undefined) {
-      return memoized;
-    }
-    if (this.isRateLimited()) {
-      return { kind: 'undecided' };
-    }
-    if (this.calls >= PROXY_REPOST.DEFERRED_SWEEP_MAX_LOOKUPS) {
-      return { kind: BUDGET_EXHAUSTED };
-    }
-    this.calls++;
-    const outcome = await this.fetchCopy(copyId);
-    this.copyAnswers.set(copyId, outcome);
-    return outcome;
-  }
-
-  private async fetchCopy(copyId: string): Promise<CopyAskOutcome> {
-    try {
-      const result = await this.deps.lookup(copyId);
-      if (result.kind === 'found') {
-        const exact = result.copyId === copyId;
-        if (exact) {
-          this.deps.settled.set(copyId, { originalId: result.originalId });
-        }
-        return { kind: 'settled', originalId: result.originalId, exact };
-      }
-      if (result.kind === 'unavailable') {
-        if (result.rateLimited) {
-          this.markRateLimited();
-        }
-        return { kind: 'undecided' };
-      }
-      const age = this.now - snowflakeToMs(BigInt(copyId));
-      if (age >= PROXY_REPOST.LOOKUP_GRACE_MS) {
-        this.deps.settled.set(copyId, { originalId: null });
-        return { kind: 'settled', originalId: null, exact: true };
-      }
-      return { kind: 'undecided' };
-    } catch (err) {
-      logger.warn({ err, copyId }, 'Deferred sweep candidate lookup failed');
-      return { kind: 'undecided' };
-    }
-  }
-
-  async askOriginal(originalId: string): Promise<OriginalAskOutcome> {
-    const memoized = this.originalAnswers.get(originalId);
-    if (memoized !== undefined) {
-      return memoized;
-    }
-    if (this.isRateLimited()) {
-      return { kind: 'undecided' };
-    }
-    if (this.calls >= PROXY_REPOST.DEFERRED_SWEEP_MAX_LOOKUPS) {
-      return { kind: BUDGET_EXHAUSTED };
-    }
-    this.calls++;
-    const outcome = await this.fetchOriginal(originalId);
-    this.originalAnswers.set(originalId, outcome);
-    return outcome;
-  }
-
-  private async fetchOriginal(originalId: string): Promise<OriginalAskOutcome> {
-    try {
-      const result = await this.deps.lookup(originalId);
-      if (result.kind === 'found') {
-        return { kind: 'found', copyId: result.copyId, originalId: result.originalId };
-      }
-      if (result.kind === 'unavailable' && result.rateLimited) {
-        this.markRateLimited();
-      }
-      return { kind: 'undecided' };
-    } catch (err) {
-      logger.warn({ err, originalId }, 'Deferred sweep original-id lookup failed');
-      return { kind: 'undecided' };
-    }
-  }
-}
-
 function newestValidDiscordId(ids: readonly string[]): string | null {
   let newest: bigint | null = null;
   for (const id of ids) {
@@ -198,22 +75,21 @@ function readDeferralOrFallback(row: DeferredRepostRow): ProxyRepostDeferral {
 }
 
 function wasMovedAfterDeferral(row: DeferredRepostRow, deferral: ProxyRepostDeferral): boolean {
-  if (deferral.deferredMessageId !== undefined) {
-    return row.discordMessageId[0] !== deferral.deferredMessageId;
-  }
-  return isMovedUserRow({ role: MessageRole.User, discordMessageId: row.discordMessageId });
+  return (
+    deferral.deferredMessageId !== undefined &&
+    row.discordMessageId[0] !== deferral.deferredMessageId
+  );
 }
+
+type CandidateJudgment =
+  | { match: RepostMatch }
+  | { match: null; undecided: boolean; budgetExhausted: boolean; ruledOutIds: string[] };
 
 async function judgeCandidates(
   row: DeferredRepostRow,
   candidateCopyIds: readonly string[],
   lookups: SweepLookups
-): Promise<{
-  matched: RepostMatch | null;
-  undecided: boolean;
-  budgetExhausted: boolean;
-  ruledOutIds: string[];
-}> {
+): Promise<CandidateJudgment> {
   let undecided = false;
   let budgetExhausted = false;
   const ruledOutIds: string[] = [];
@@ -238,126 +114,183 @@ async function judgeCandidates(
       continue;
     }
     if (exact) {
-      return {
-        matched: { copyId, originalId },
-        undecided,
-        budgetExhausted: false,
-        ruledOutIds,
-      };
+      return { match: { copyId, originalId } };
     }
     undecided = true;
   }
 
-  return { matched: null, undecided, budgetExhausted, ruledOutIds };
+  return { match: null, undecided, budgetExhausted, ruledOutIds };
 }
+
+type OriginalJudgment = RepostMatch | typeof BUDGET_EXHAUSTED | null;
 
 async function judgeByOriginal(
   row: DeferredRepostRow,
   lookups: SweepLookups,
   settled: SettledCopies
-): Promise<{ matched: RepostMatch | null; undecided: boolean; budgetExhausted: boolean }> {
+): Promise<OriginalJudgment> {
   const originalId = newestValidDiscordId(row.discordMessageId);
   if (originalId === null) {
-    return { matched: null, undecided: true, budgetExhausted: false };
+    return null;
   }
   const outcome = await lookups.askOriginal(originalId);
   if (outcome.kind === BUDGET_EXHAUSTED) {
-    return { matched: null, undecided: true, budgetExhausted: true };
+    return BUDGET_EXHAUSTED;
   }
   if (
     outcome.kind === 'found' &&
     row.discordMessageId.includes(outcome.originalId) &&
     isValidDiscordId(outcome.copyId) &&
-    outcome.copyId !== outcome.originalId &&
     !row.discordMessageId.includes(outcome.copyId)
   ) {
     settled.set(outcome.copyId, { originalId: outcome.originalId });
-    return {
-      matched: { copyId: outcome.copyId, originalId: outcome.originalId },
-      undecided: false,
-      budgetExhausted: false,
-    };
+    return { copyId: outcome.copyId, originalId: outcome.originalId };
   }
-  return { matched: null, undecided: true, budgetExhausted: false };
+  return null;
 }
 
-type RowSettlement = 'cleared' | 'kept' | 'gone' | typeof BUDGET_EXHAUSTED | 'still-deferred';
+async function tryUpdateDeferredAfterSweep(
+  prisma: PrismaClient,
+  rowId: string,
+  ruledOutIds: readonly string[],
+  checkedAt: string | undefined,
+  expectedFirstMessageId: string | undefined
+): Promise<void> {
+  if (ruledOutIds.length === 0 && checkedAt === undefined) {
+    return;
+  }
+  try {
+    await updateDeferredAfterSweep(prisma, {
+      rowId,
+      ruledOutIds,
+      checkedAt,
+      expectedFirstMessageId,
+    });
+  } catch (err) {
+    logger.warn({ err, messageId: rowId }, 'Failed to update deferred proxy-repost metadata');
+  }
+}
 
+type RowSettlement =
+  | { kind: 'cleared' }
+  | { kind: 'already-moved'; originalId: string }
+  | { kind: 'kept'; originalId: string }
+  | { kind: 'gone'; expectedFirstMessageId: string | undefined }
+  | typeof BUDGET_EXHAUSTED
+  | null;
+
+async function moveMatchedRow(
+  row: DeferredRepostRow,
+  match: RepostMatch,
+  prisma: PrismaClient
+): Promise<RowSettlement> {
+  try {
+    const moved = await moveRowsToCopy(prisma, {
+      channelId: row.channelId,
+      originalId: match.originalId,
+      copyId: match.copyId,
+    });
+    return moved > 0
+      ? { kind: 'kept', originalId: match.originalId }
+      : { kind: 'already-moved', originalId: match.originalId };
+  } catch (err) {
+    logger.error(
+      { err, channelId: row.channelId, messageId: row.id },
+      'Failed to move deferred reposted message'
+    );
+    return null;
+  }
+}
+
+/**
+ * Judge one deferred row in sweep order.
+ *
+ * Intentionally treats PluralKit 429 cooldown differently from our local
+ * per-sweep lookup cap (`BUDGET_EXHAUSTED`):
+ * - Under a 429 cooldown `SweepLookups` returns `'undecided'`, so a row at
+ *   `>= PROXY_REPOST.DEFERRED_SETTLE_AFTER_MS` still settles to `'gone'`
+ *   (PluralKit being rate-limited at 24h is still no answer from PluralKit).
+ * - Under `BUDGET_EXHAUSTED`, rows behind earlier rows (`!isFirstRow`) wait
+ *   for the next sweep rather than being forgotten without a lookup. Only the
+ *   head row (`isFirstRow`) at `>= 24h` that made zero pruning progress settles
+ *   to `'gone'` so a row with more candidates than the per-sweep budget cannot
+ *   block the queue indefinitely; when lookups ran or pruning progress was made,
+ *   ruled-out candidates and `lastCheckedAt` are persisted before returning.
+ */
 async function settleRow(
   row: DeferredRepostRow,
+  isFirstRow: boolean,
   lookups: SweepLookups,
   deps: SettleDeferredDeps,
   now: number
 ): Promise<RowSettlement> {
   const deferral = readDeferralOrFallback(row);
   if (wasMovedAfterDeferral(row, deferral)) {
-    return 'cleared';
+    return { kind: 'cleared' };
   }
 
+  const callsBefore = lookups.calls;
   const pastAgeLimit =
     now - Date.parse(deferral.deferredAt) >= PROXY_REPOST.DEFERRED_SETTLE_AFTER_MS;
   const candidateOutcome = await judgeCandidates(row, deferral.candidateCopyIds, lookups);
-  let matched = candidateOutcome.matched;
-  let undecided = candidateOutcome.undecided;
-  let budgetExhausted = candidateOutcome.budgetExhausted;
+  if (candidateOutcome.match !== null) {
+    return moveMatchedRow(row, candidateOutcome.match, deps.prisma);
+  }
 
-  if (
-    matched === null &&
-    !budgetExhausted &&
-    (deferral.copyMayFollow || deferral.candidateCopyIds.length === 0)
-  ) {
+  let { undecided, budgetExhausted } = candidateOutcome;
+  if (!budgetExhausted && deferral.copyMayFollow) {
     const originalOutcome = await judgeByOriginal(row, lookups, deps.settled);
-    matched = originalOutcome.matched;
-    undecided = undecided || originalOutcome.undecided;
-    budgetExhausted = originalOutcome.budgetExhausted;
+    if (originalOutcome !== null && originalOutcome !== BUDGET_EXHAUSTED) {
+      return moveMatchedRow(row, originalOutcome, deps.prisma);
+    }
+    undecided = true;
+    budgetExhausted = originalOutcome === BUDGET_EXHAUSTED;
   }
 
-  if (matched !== null) {
-    try {
-      await moveRowsToCopy(deps.prisma, {
-        channelId: row.channelId,
-        originalId: matched.originalId,
-        copyId: matched.copyId,
-      });
-      return 'kept';
-    } catch (err) {
-      logger.error(
-        { err, channelId: row.channelId, messageId: row.id },
-        'Failed to move deferred reposted message'
-      );
-      return 'still-deferred';
-    }
-  }
+  const checkedAt = lookups.calls > callsBefore ? new Date(now).toISOString() : undefined;
   if (budgetExhausted) {
+    if (isFirstRow && pastAgeLimit && candidateOutcome.ruledOutIds.length === 0) {
+      return { kind: 'gone', expectedFirstMessageId: deferral.deferredMessageId };
+    }
+    await tryUpdateDeferredAfterSweep(
+      deps.prisma,
+      row.id,
+      candidateOutcome.ruledOutIds,
+      checkedAt,
+      deferral.deferredMessageId
+    );
     return BUDGET_EXHAUSTED;
   }
-  if (!undecided && !deferral.copyMayFollow) {
-    return 'gone';
+  if ((!undecided && !deferral.copyMayFollow) || pastAgeLimit) {
+    return { kind: 'gone', expectedFirstMessageId: deferral.deferredMessageId };
   }
-  if (pastAgeLimit) {
-    return 'gone';
-  }
-  if (candidateOutcome.ruledOutIds.length > 0) {
-    try {
-      await pruneDeferredCandidates(deps.prisma, {
-        rowId: row.id,
-        ruledOutIds: candidateOutcome.ruledOutIds,
-        expectedFirstMessageId: deferral.deferredMessageId,
-      });
-    } catch (err) {
-      logger.warn(
-        { err, messageId: row.id },
-        'Failed to prune ruled-out deferred candidate copy ids'
-      );
+  await tryUpdateDeferredAfterSweep(
+    deps.prisma,
+    row.id,
+    candidateOutcome.ruledOutIds,
+    checkedAt,
+    deferral.deferredMessageId
+  );
+  return null;
+}
+
+function recordMovedIds(
+  movedChannelMessageIds: Set<string>,
+  row: DeferredRepostRow,
+  originalId: string
+): void {
+  for (const id of [...row.discordMessageId, originalId]) {
+    if (isValidDiscordId(id)) {
+      movedChannelMessageIds.add(`${row.channelId}:${id}`);
     }
   }
-  return 'still-deferred';
 }
 
 /**
  * Re-judge up to `PROXY_REPOST.DEFERRED_SWEEP_BATCH_SIZE` deferred user rows
- * oldest-first, keeping reposted rows, clearing rows already moved since
- * deferral, and forgetting rows ruled deleted or past the settlement age limit.
+ * least-recently-checked then oldest-first, keeping reposted rows, clearing rows
+ * already moved since deferral, and forgetting rows ruled deleted or past the
+ * settlement age limit.
  */
 export async function settleDeferredUserRows(
   deps: SettleDeferredDeps
@@ -370,27 +303,38 @@ export async function settleDeferredUserRows(
   }
 
   const lookups = new SweepLookups(deps, now);
+  const movedChannelMessageIds = new Set<string>();
   const alreadyMovedIds: string[] = [];
   const goneIds: string[] = [];
+  const expectedDeferralFirstId = new Map<string, string | undefined>();
   let kept = 0;
   let stillDeferred = 0;
   let cleared = 0;
 
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    const outcome = await settleRow(row, lookups, deps, now);
-    if (outcome === 'cleared') {
-      alreadyMovedIds.push(row.id);
+    if (row.discordMessageId.some(id => movedChannelMessageIds.has(`${row.channelId}:${id}`))) {
       cleared++;
-    } else if (outcome === 'kept') {
-      kept++;
-    } else if (outcome === 'gone') {
-      goneIds.push(row.id);
+      continue;
+    }
+    const outcome = await settleRow(row, index === 0, lookups, deps, now);
+    if (outcome === null) {
+      stillDeferred++;
     } else if (outcome === BUDGET_EXHAUSTED) {
       stillDeferred += rows.length - index;
       break;
+    } else if (outcome.kind === 'cleared') {
+      alreadyMovedIds.push(row.id);
+      cleared++;
+    } else if (outcome.kind === 'already-moved') {
+      recordMovedIds(movedChannelMessageIds, row, outcome.originalId);
+      cleared++;
+    } else if (outcome.kind === 'kept') {
+      recordMovedIds(movedChannelMessageIds, row, outcome.originalId);
+      kept++;
     } else {
-      stillDeferred++;
+      goneIds.push(row.id);
+      expectedDeferralFirstId.set(row.id, outcome.expectedFirstMessageId);
     }
   }
 
@@ -401,7 +345,9 @@ export async function settleDeferredUserRows(
   let forgotten = 0;
   for (let i = 0; i < goneIds.length; i += SYNC_LIMITS.MAX_MESSAGE_BATCH) {
     const batch = goneIds.slice(i, i + SYNC_LIMITS.MAX_MESSAGE_BATCH);
-    forgotten += await forgetDeletedMessages(deps.prisma, batch, [], deps.editHooks);
+    forgotten += await forgetDeletedMessages(deps.prisma, batch, [], deps.editHooks, {
+      expectedDeferralFirstId,
+    });
   }
 
   const result: SettleDeferredRepostsResult = {
