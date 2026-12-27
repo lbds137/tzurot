@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-27)**: 3.5.0 is live and the first erase of forgotten memories ran clean (862 due, 862 erased; `TASK-1916` Done). Then pick from the 🚢 Next Release plan in `planning/now.md`, starting with `TASK-1901` (small prod batch first, with the owner's yes for each prod run). Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.5.1 is live. Pick from the 🚢 Next Release plan in `planning/now.md`: first the fix that keeps quoted messages out of fact extraction, then its release (owner's yes), then the full `TASK-1901` run. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.5.0 — hourly PluralKit re-checks, timeout notices for replies lost in a restart, `/inspect` token counts without a known context window — merged to `main` 2026-12-27 13:30 UTC (PR 3129; one additive migration `20261226225925_add_proxy_repost_deferral_partial_index`, applied to prod before the merge). Before it: v3.4.0, merged 2026-12-27 01:01 UTC (PR 3119). Earlier versions: the git tags.
+> **Version**: v3.5.1 — fixes for memory, images, rerolls, z.ai keys and voice footers — merged to `main` 2026-12-27 16:27 UTC (PR 3137; no migration). Before it: v3.5.0, merged 2026-12-27 13:30 UTC (PR 3129). Earlier versions: the git tags. Unreleased on develop: nothing yet.
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 
@@ -11,6 +11,10 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **Owner, real Discord (2):** 3.3.0 step 5 (`/inspect` fits a phone screen) · 3.1.0 step 1 (reply to a real "joined the server" notice). Status: not run.
 - **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
 - **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
+
+## 🧪 3.5.1 watch (merged 2026-12-27 16:27 UTC, PR 3137; tiers per /tzurot-testing; no owner smoke)
+
+- **(watch, agent-checkable, prod post-deploy):** the share of fact-extraction calls cut at the new 290 s limit, against 8 of 20 at 180 s (#3134, `TASK-1970`) · an image that fails once at the provider is described on the second try (#3133) · the first voice reply after this deploy works (the ai-worker could not reach the voice engine at boot, as after 3.5.0; the voice engine was not redeployed).
 
 ## 🧪 3.5.0 watch (merged 2026-12-27 13:30 UTC, PR 3129; tiers per /tzurot-testing; no owner smoke)
 
@@ -97,18 +101,14 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **(needs-smoke, owner) audio transcript label (#2737):** upload an audio file to a trigger — the transcript block reads as shared media, not speech-to-text output.
 - **Watch — provenance joins (#2736, #2738):** the queue path restores trigger-attachment provenance and logs join misses instead of dropping them; a `join miss`-class line in ai-worker logs is the signal, silence is healthy.
 - **Watch — system-model truncation warn (#2715, TASK-798):** `System model response is likely truncated` now fires for every background caller at its cap. A burst tagged `appTitleSuffix: 'ArchiveSummary'` (cap 512) or the digest is expected, since how often those reach their caps is unmeasured; an `Extraction` or `RosterBlurb` hit means the 32768/8192 cap is too low. The length finish-reason branch is unverified on z.ai-direct.
-- **Follow-up named by the holistic review — TASK-1374 (vision negative cache keys on (model, attachment), not key; first pull after this soaks).**
 
 ## 🧪 beta.242 … beta.237 watch (shipped up to 11-03; beta.240 has one optional needs-smoke)
 
 - **Check — refused webhook names (#2710):** the first persona whose name Discord refuses should log `Webhook username refused, retrying with adjusted name` followed by a delivered message; a second send to that persona should go straight out under the cached name. Runtime-unverified end to end.
 - **Watch — OpenRouter harness-only 403 (#2702):** classified as model unavailable; fires only on that provider response.
 - **Check — stored summaries render (#2689):** a prod read on 11-01 found 39 rows with a stored summary not rendering (`failed` or `dead`), all recalled. After deploy, confirm a real affected row renders its summary; not runtime-confirmed yet. Count script: `docs/local/glm-audit/stranded-summaries.mjs` (read-only; its count will not fall, because the rows keep their status).
-- **Expected — `summaryNotes` telemetry rises (#2689):** notes from `failed`, `dead` and `pending` rows now count as summary notes. A small step up is not a regression.
 - **Watch — one NSFW prompt per multi-tag message (#2690):** logs should show one `Interaction blocked - user not NSFW verified` per message. The all-denied log now comes from logger `MultiTagCoordinatorHelpers`, so a saved Railway filter on the old name needs updating.
-- **Watch — bot-client batch pick error paths (#2665-#2672), single-delete schema (#2667), LangChain bumps (#2658), #2662 fallthrough footer:** error-path/observability only; silence is healthy.
 - **Optional needs-smoke (owner, beta.240, shipped 2026-10-26):** `/deny browse` → Select several → Remove 2 — confirm the confirm view lists real labels and the result stack renders one line per pick. Covers the largest new UI path (#2661, 5 review rounds). Status: not run.
-- **beta.238 / beta.237 (observability only):** `#2629` reasoning traces (first new traced memory shows 🧠 Reasoning); `#2626` prompt v2 (live; 10-17 backfill 1,534 rows, 0 overflow deaths); `#2622` render fallback; `#2592` job time budget (`LLM job budget exhausted before …`).
 
 ## 🧪 beta.235 smoke (owner, carried — tiers per /tzurot-testing)
 
