@@ -2,7 +2,7 @@
  * Integration test: BullMQ 6 job-scheduler registration over REAL Redis.
  *
  * Proves against live BullMQ 6 + Redis:
- *  (a) An empty queue gets exactly one job scheduler per REPEATABLE_JOB_SCHEDULE
+ *  (a) An empty queue gets exactly one job scheduler per JOB_SCHEDULE
  *      row, keyed by name, with each `next` equal to the next UTC tick of its
  *      cron pattern.
  *  (b) A seeded BullMQ 5 repeat entry (32-hex hash key in `bull:<q>:repeat` and
@@ -21,16 +21,13 @@ import { randomUUID } from 'node:crypto';
 import { Queue, Worker } from 'bullmq';
 import { Redis as IORedis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  REPEATABLE_JOB_SCHEDULE,
-  SCHEDULED_JOBS,
-} from '@tzurot/common-types/constants/scheduledJobs';
+import { JOB_SCHEDULE, SCHEDULED_JOBS } from '@tzurot/common-types/constants/scheduledJobs';
 import {
   createBullMQRedisConfig,
   parseRedisUrl,
   type BullMQRedisConfig,
 } from '@tzurot/common-types/utils/redis';
-import { registerRepeatableJobs } from './scheduledJobSchedule.js';
+import { registerJobSchedulers } from './scheduledJobSchedule.js';
 
 const POLL_OPTS = { timeout: 5_000, interval: 25 } as const;
 const MINUTE_MS = 60_000;
@@ -78,7 +75,7 @@ function nextUtcCronMillis(pattern: string, fromMs: number): number {
   throw new Error(`No matching UTC tick within 24h for pattern: ${pattern}`);
 }
 
-describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
+describe('registerJobSchedulers BullMQ 6 job schedulers (real Redis)', () => {
   let connection: BullMQRedisConfig | undefined;
   let rawRedis: IORedis | undefined;
   let queue: Queue | undefined;
@@ -139,14 +136,14 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
   it('(a) registers one scheduler per row on an empty queue, keyed by name, with next equal to the next UTC tick', async () => {
     const activeQueue = getQueue();
     const beforeMs = Date.now();
-    await registerRepeatableJobs(activeQueue);
+    await registerJobSchedulers(activeQueue);
     const afterMs = Date.now();
 
     const schedulers = await activeQueue.getJobSchedulers();
-    expect(schedulers).toHaveLength(REPEATABLE_JOB_SCHEDULE.length);
+    expect(schedulers).toHaveLength(JOB_SCHEDULE.length);
 
     const byKey = new Map(schedulers.map(s => [s.key, s]));
-    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name, pattern } of JOB_SCHEDULE) {
       const scheduler = byKey.get(name);
       expect(scheduler, `missing scheduler for ${name}`).toBeDefined();
       expect(scheduler?.name).toBe(name);
@@ -166,7 +163,7 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
   it('(b) removes a seeded BullMQ 5 hash-key repeat entry for a current row and leaves one scheduler per row', async () => {
     const activeQueue = getQueue();
     const redis = getRawRedis();
-    const targetRow = REPEATABLE_JOB_SCHEDULE[0];
+    const targetRow = JOB_SCHEDULE[0];
     const v5HashKey = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4';
     const repeatZsetKey = `bull:${activeQueue.name}:repeat`;
     const repeatMetaKey = `bull:${activeQueue.name}:repeat:${v5HashKey}`;
@@ -181,11 +178,11 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
     const before = await activeQueue.getJobSchedulers();
     expect(before.map(s => s.key)).toContain(v5HashKey);
 
-    await registerRepeatableJobs(activeQueue);
+    await registerJobSchedulers(activeQueue);
 
     const after = await activeQueue.getJobSchedulers();
-    expect(after).toHaveLength(REPEATABLE_JOB_SCHEDULE.length);
-    expect(after.map(s => s.key).sort()).toEqual(REPEATABLE_JOB_SCHEDULE.map(r => r.name).sort());
+    expect(after).toHaveLength(JOB_SCHEDULE.length);
+    expect(after.map(s => s.key).sort()).toEqual(JOB_SCHEDULE.map(r => r.name).sort());
     expect(after.find(s => s.key === v5HashKey)).toBeUndefined();
     expect(await redis.exists(repeatMetaKey)).toBe(0);
   });
@@ -193,14 +190,12 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
   it('(c) is idempotent when run twice, leaving one scheduler per row', async () => {
     const activeQueue = getQueue();
 
-    await registerRepeatableJobs(activeQueue);
-    await registerRepeatableJobs(activeQueue);
+    await registerJobSchedulers(activeQueue);
+    await registerJobSchedulers(activeQueue);
 
     const schedulers = await activeQueue.getJobSchedulers();
-    expect(schedulers).toHaveLength(REPEATABLE_JOB_SCHEDULE.length);
-    expect(schedulers.map(s => s.key).sort()).toEqual(
-      REPEATABLE_JOB_SCHEDULE.map(r => r.name).sort()
-    );
+    expect(schedulers).toHaveLength(JOB_SCHEDULE.length);
+    expect(schedulers.map(s => s.key).sort()).toEqual(JOB_SCHEDULE.map(r => r.name).sort());
   });
 
   it('(d) removes a scheduler with an unknown name along with its delayed job', async () => {
@@ -216,10 +211,10 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
     const delayedBefore = await activeQueue.getDelayed();
     expect(delayedBefore.some(job => job.name === unknownName)).toBe(true);
 
-    await registerRepeatableJobs(activeQueue);
+    await registerJobSchedulers(activeQueue);
 
     const schedulers = await activeQueue.getJobSchedulers();
-    expect(schedulers).toHaveLength(REPEATABLE_JOB_SCHEDULE.length);
+    expect(schedulers).toHaveLength(JOB_SCHEDULE.length);
     expect(schedulers.find(s => s.key === unknownName)).toBeUndefined();
 
     const delayedAfter = await activeQueue.getDelayed();
@@ -231,7 +226,7 @@ describe('registerRepeatableJobs BullMQ 6 job schedulers (real Redis)', () => {
     const targetName = SCHEDULED_JOBS.CLEANUP_CONVERSATION_RETENTION;
     const receivedNames: string[] = [];
 
-    await registerRepeatableJobs(activeQueue);
+    await registerJobSchedulers(activeQueue);
 
     const schedulerBefore = await activeQueue.getJobScheduler(targetName);
     expect(schedulerBefore).toBeDefined();

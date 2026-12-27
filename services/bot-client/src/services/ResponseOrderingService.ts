@@ -96,7 +96,7 @@ export class ResponseOrderingService {
    * Start periodic cleanup of stale pending jobs.
    *
    * NOTE: This setInterval is a known horizontal scaling blocker.
-   * TODO: Migrate to BullMQ repeatable jobs for multi-instance deployments.
+   * TODO: Migrate to BullMQ job schedulers for multi-instance deployments.
    */
   private startCleanupInterval(): void {
     this.cleanupInterval = setInterval(() => {

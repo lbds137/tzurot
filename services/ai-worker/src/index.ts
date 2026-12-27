@@ -18,14 +18,14 @@ import { NullVectorReembedder } from './jobs/NullVectorReembedder.js';
 import type { OwnerAlertPublisher } from './jobs/ownerAlertPublisher.js';
 import { setupBackgroundQueues, disposeBackgroundQueues } from './jobs/backgroundQueues.js';
 import type { ArchiveSummaryTrigger } from './services/archiveSummary/ArchiveSummaryTrigger.js';
-import { registerRepeatableJobs } from './jobs/scheduledJobSchedule.js';
+import { registerJobSchedulers } from './jobs/scheduledJobSchedule.js';
 import { buildScheduledJobHandlers } from './jobs/scheduledJobDispatch.js';
 import { runScheduledJob } from './jobs/scheduledJobRun.js';
 import { logZaiFreeTierBootCoherence } from './services/ZaiFreeTierAdmission.js';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { QUEUE_CONFIG, SCHEDULED_QUEUE_NAME } from '@tzurot/common-types/constants/queue';
-import { REPEATABLE_JOB_SCHEDULE } from '@tzurot/common-types/constants/scheduledJobs';
+import { JOB_SCHEDULE } from '@tzurot/common-types/constants/scheduledJobs';
 import { HealthStatus } from '@tzurot/common-types/constants/service';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { createPrismaClient, type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -252,12 +252,12 @@ async function setupScheduledJobs(
     logger.error({ err: error }, `Job ${job?.name} failed`);
   });
 
-  await registerRepeatableJobs(scheduledQueue);
+  await registerJobSchedulers(scheduledQueue);
 
   // Derived from the schedule table so this line can't silently omit a job.
   logger.info(
     {
-      schedule: Object.fromEntries(REPEATABLE_JOB_SCHEDULE.map(j => [j.name, j.pattern])),
+      schedule: Object.fromEntries(JOB_SCHEDULE.map(j => [j.name, j.pattern])),
     },
     'Scheduled jobs configured'
   );

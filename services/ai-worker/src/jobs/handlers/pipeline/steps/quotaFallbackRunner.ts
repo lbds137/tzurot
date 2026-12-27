@@ -503,9 +503,17 @@ async function executeRetarget(options: {
       { jobId: opts.jobId, err: originalError, retryErr: retryError },
       'Quota-fallback retry also failed; propagating original error (summary attached)'
     );
-    mergeFallbackFailure(originalError, retryError, info.toModel);
+    mergeFallbackFailure(originalError, {
+      attemptError: retryError,
+      provider: AIProvider.OpenRouter,
+      model: info.toModel,
+    });
     if (floorOutcome.kind === 'failed') {
-      mergeFallbackFailure(originalError, floorOutcome.floorError, floorOutcome.floorModel);
+      mergeFallbackFailure(originalError, {
+        attemptError: floorOutcome.floorError,
+        provider: AIProvider.OpenRouter,
+        model: floorOutcome.floorModel,
+      });
     }
     throw originalError;
   }

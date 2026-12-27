@@ -1,10 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { JobSchedulerJson, Queue } from 'bullmq';
-import {
-  SCHEDULED_JOBS,
-  REPEATABLE_JOB_SCHEDULE,
-} from '@tzurot/common-types/constants/scheduledJobs';
-import { registerRepeatableJobs } from './scheduledJobSchedule.js';
+import { SCHEDULED_JOBS, JOB_SCHEDULE } from '@tzurot/common-types/constants/scheduledJobs';
+import { registerJobSchedulers } from './scheduledJobSchedule.js';
 
 type FakeScheduler = Pick<JobSchedulerJson, 'key' | 'name' | 'pattern'>;
 
@@ -21,14 +18,14 @@ function createFakeQueue(existing: FakeScheduler[] = []) {
   return { queue, upsertJobScheduler, getJobSchedulers, removeJobScheduler };
 }
 
-describe('registerRepeatableJobs', () => {
+describe('registerJobSchedulers', () => {
   it('upserts every schedule row with its id, pattern, UTC tz, and job template', async () => {
     const { queue, upsertJobScheduler } = createFakeQueue();
 
-    await registerRepeatableJobs(queue);
+    await registerJobSchedulers(queue);
 
-    expect(upsertJobScheduler).toHaveBeenCalledTimes(REPEATABLE_JOB_SCHEDULE.length);
-    for (const { name, pattern } of REPEATABLE_JOB_SCHEDULE) {
+    expect(upsertJobScheduler).toHaveBeenCalledTimes(JOB_SCHEDULE.length);
+    for (const { name, pattern } of JOB_SCHEDULE) {
       expect(upsertJobScheduler).toHaveBeenCalledWith(
         name,
         { pattern, tz: 'UTC' },
@@ -46,7 +43,7 @@ describe('registerRepeatableJobs', () => {
       },
     ]);
 
-    await registerRepeatableJobs(queue);
+    await registerJobSchedulers(queue);
 
     expect(removeJobScheduler).toHaveBeenCalledTimes(1);
     expect(removeJobScheduler).toHaveBeenCalledWith('cleanup-stuck-imports');
@@ -62,7 +59,7 @@ describe('registerRepeatableJobs', () => {
       },
     ]);
 
-    await registerRepeatableJobs(queue);
+    await registerJobSchedulers(queue);
 
     expect(removeJobScheduler).toHaveBeenCalledTimes(1);
     expect(removeJobScheduler).toHaveBeenCalledWith(legacyHashKey);
@@ -77,7 +74,7 @@ describe('registerRepeatableJobs', () => {
       },
     ]);
 
-    await registerRepeatableJobs(queue);
+    await registerJobSchedulers(queue);
 
     expect(removeJobScheduler).not.toHaveBeenCalled();
   });
@@ -91,9 +88,9 @@ describe('registerRepeatableJobs', () => {
       },
     ]);
 
-    await registerRepeatableJobs(queue);
+    await registerJobSchedulers(queue);
 
-    expect(upsertJobScheduler).toHaveBeenCalledTimes(REPEATABLE_JOB_SCHEDULE.length);
+    expect(upsertJobScheduler).toHaveBeenCalledTimes(JOB_SCHEDULE.length);
     expect(removeJobScheduler).toHaveBeenCalledTimes(1);
     const lastUpsertOrder = Math.max(...upsertJobScheduler.mock.invocationCallOrder);
     const getOrder = getJobSchedulers.mock.invocationCallOrder[0];

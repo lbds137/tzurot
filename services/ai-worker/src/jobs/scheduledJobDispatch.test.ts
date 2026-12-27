@@ -8,10 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
-import {
-  REPEATABLE_JOB_SCHEDULE,
-  SCHEDULED_JOBS,
-} from '@tzurot/common-types/constants/scheduledJobs';
+import { JOB_SCHEDULE, SCHEDULED_JOBS } from '@tzurot/common-types/constants/scheduledJobs';
 import {
   buildScheduledJobHandlers,
   dispatchScheduledJob,
@@ -168,7 +165,7 @@ describe('scheduledJobDispatch', () => {
     const { deps } = buildDeps();
     const handlers = buildScheduledJobHandlers(deps);
     expect(Object.keys(handlers).sort()).toEqual(Object.values(SCHEDULED_JOBS).sort());
-    for (const { name } of REPEATABLE_JOB_SCHEDULE) {
+    for (const { name } of JOB_SCHEDULE) {
       expect(handlers, `handler for ${name}`).toHaveProperty([name]);
     }
   });

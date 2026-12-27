@@ -473,7 +473,7 @@ const DISTINCT_ROUTE_PAIRS: readonly (readonly [string, string])[] =
 /** Two-route differing-reason arm: `<routeA> <reason>, <routeB> <reason>` (distinct routes only). */
 const FAILED_TWO_ROUTE_REASONS = DISTINCT_ROUTE_PAIRS.map(
   ([a, b]) =>
-    `${a} (?:${REASON_ALTERNATION})${escapeFooterRegex(FOOTER_FAILED_JOINERS.comma)}${b} (?:${REASON_ALTERNATION})`
+    `${a}${escapeFooterRegex(FOOTER_FAILED_JOINERS.reason)}(?:${REASON_ALTERNATION})${escapeFooterRegex(FOOTER_FAILED_JOINERS.comma)}${b}${escapeFooterRegex(FOOTER_FAILED_JOINERS.reason)}(?:${REASON_ALTERNATION})`
 ).join('|');
 
 /** Optional single-reason tails: `, both routes`, `, both models`, or ` on <routeA> and <routeB>`. */

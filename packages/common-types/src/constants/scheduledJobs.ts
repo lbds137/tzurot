@@ -1,13 +1,13 @@
 /**
- * Scheduled-job name registry, repeatable-job cron schedule, and the list of
+ * Scheduled-job name registry, scheduled-job cron schedule, and the list of
  * jobs whose health is watched.
  *
- * ai-worker registers `REPEATABLE_JOB_SCHEDULE` and dispatches on
+ * ai-worker registers `JOB_SCHEDULE` and dispatches on
  * `SCHEDULED_JOBS`; bot-client reads `WATCHED_JOBS` to spot a job that has
  * stopped succeeding.
  *
- * Every repeatable job on ai-worker's scheduled queue must be a row in the
- * schedule: registration prunes any repeat entry that has no matching row.
+ * Every scheduled job on ai-worker's scheduled queue must be a row in the
+ * schedule: registration prunes any job scheduler that has no matching row.
  */
 
 import {
@@ -43,7 +43,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
 /**
- * Repeatable-job schedule. Minute offsets are deliberate: they spread the
+ * Scheduled-job cron schedule. Minute offsets are deliberate: they spread the
  * hourly/15-min jobs across the hour so runs don't stack on shared resources.
  * Conversation retention runs daily at 09:10 UTC — off-peak for the
  * primarily-US user base, offset off the hourly jobs' minute marks.
@@ -51,7 +51,7 @@ const DAY_MS = 24 * HOUR_MS;
  * `intervalMs` is the largest gap between two ticks of the pattern, pinned by
  * `scheduledJobs.test.ts`.
  */
-export const REPEATABLE_JOB_SCHEDULE: readonly {
+export const JOB_SCHEDULE: readonly {
   name: ScheduledJobName;
   pattern: string;
   intervalMs: number;
@@ -127,6 +127,6 @@ export const RETENTION_RUN_JOB = { name: 'retention-run', intervalMs: DAY_MS } a
 
 /** Every job whose health is watched, with the longest expected gap between successes. */
 export const WATCHED_JOBS: readonly { name: string; intervalMs: number }[] = [
-  ...REPEATABLE_JOB_SCHEDULE.map(({ name, intervalMs }) => ({ name, intervalMs })),
+  ...JOB_SCHEDULE.map(({ name, intervalMs }) => ({ name, intervalMs })),
   RETENTION_RUN_JOB,
 ];
