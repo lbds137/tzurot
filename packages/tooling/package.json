@@ -1,6 +1,6 @@
 {
   "name": "@tzurot/tooling",
-  "version": "3.5.1",
+  "version": "3.5.2",
   "private": true,
   "description": "Internal tooling and CLI for Tzurot monorepo operations",
   "type": "module",
