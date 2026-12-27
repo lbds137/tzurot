@@ -511,6 +511,20 @@ describe('renderSplitNoteBody', () => {
       expect(result.hasSharedText).toBe(true);
     });
 
+    it('MEM-ARCH-038: wraps the whole assistant excerpt as kind="forward" when it contains a literal "[Forwarded content: " marker', () => {
+      const doc = splitDoc({
+        userTurn: 'how are forwards stored?',
+        assistantTurn: 'They are stored using [Forwarded content: text] markers.',
+      });
+      const result = renderSplitNoteBody(doc);
+      expect(result.body).toBe(
+        'Alice: how are forwards stored?\n<shared_text kind="forward">They are stored using [Forwarded content: text] markers.</shared_text>'
+      );
+      expect(result.usedExcerpt).toBe(true);
+      expect(result.hasSharedText).toBe(true);
+      expect(result.sharedTextBlocks).toBe(0);
+    });
+
     it('MEM-ARCH-038: capping an assistant quote straddling the 700-char cap closes </shared_text> cleanly and never splits escaped entities', () => {
       const doc = splitDoc({
         userTurn: 'hi',

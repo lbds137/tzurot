@@ -334,6 +334,13 @@ describe('formatMemoriesMd', () => {
     expect(md).toContain('## Memory #1 — 2026-07-14 10:00 UTC\n\nolder plain memory');
   });
 
+  it('passes raw [Forwarded content: ...] memory text through unchanged', () => {
+    const raw = '{user}: [Forwarded content: Book club moved to 2pm]\n{assistant}: Noted!';
+    const md = formatMemoriesMd('Azura', [makeMemoryRow({ content: raw })]);
+
+    expect(md).toContain(`## Memory #1 — 2026-07-14 10:00 UTC\n\n${raw}`);
+  });
+
   it('renders a reasoning trace as a collapsed block under the memory content', () => {
     const md = formatMemoriesMd('Azura', [
       makeMemoryRow({
