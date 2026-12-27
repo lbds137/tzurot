@@ -23,4 +23,12 @@ Why: a reply can contain a link the character wrote itself, and Discord then bui
 What: first test on dev how Discord treats previews for webhook and direct-message sends, with and without the SuppressEmbeds flag. Then settle which replies keep previews.
 
 Acceptance: the dev test result is written here; if ordinary previews would be lost, the owner decides before anything is built.
+
+Dev test, 2026-12-27 (12 silent messages with made-up links to the dev gateway, matched against its request log; the same result for webhook, channel and direct-message sends): SuppressEmbeds hides the preview but Discord still loads the link. A plain link and a masked link are loaded. A link in angle brackets is not loaded and stays clickable.
+
+Owner decision 2026-12-27, "Only links it was given": a link keeps its preview when it stands word for word in the message being answered or in the character's own card. Any other link in a reply is sent in angle brackets.
+
+Build: match the whole link, not only the host. Links from memories, history, references and other people's cards do not count as given. Cover every place a reply is sent or edited (WebhookManager.sendAsPersonality, DiscordResponseSender.sendViaDM, editResponse/discordEdit.ts and regenerated replies), masked links, code blocks (left alone), links already in brackets, and the 2,000-character split, which needs room for the added brackets. Decide where the list of given links is computed: the worker knows the card and the message, the bot sends.
+
+Done when: unit tests cover those cases on every send path, and one more dev run (approved: up to 12 silent messages, deleted afterwards) shows no load for a link the character wrote, masked ones included, and a normal preview for a given one.
 <!-- SECTION:DESCRIPTION:END -->
