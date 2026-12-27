@@ -1,10 +1,10 @@
 ---
 id: TASK-1843
 title: Tell the user when restart recovery discards a single-reply job
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-22T01:11:14Z'
-updated_date: '2026-12-27T02:04:06Z'
+updated_date: '2026-12-27T02:41:31Z'
 labels:
   - area:bot-client
   - size:M
@@ -30,4 +30,6 @@ Acceptance: a test per discard reason pins either the notice or the recorded rea
 
 <!-- SECTION:NOTES:BEGIN -->
 Silence cutoff: 2h (EXPIRED_NOTICE_MAX_AGE_MS; SINGLE_JOB_CONTEXT_TTL_SEC=7200s so 40m-2h outages survive in Redis while re-adoption stays gated at 40m). Fetch bound: 10 expired-context channel fetches per boot (MAX_EXPIRED_DISCARD_NOTICES=10, keeping boot REST calls under Discord rate limits and RECOVERY_TIMEOUT_MS=30s; entries >2h skip before consuming budget).
+
+Merged in PR #3121 (2026-12-27). First cloud run green (tzb-1843-cf306dd09e-20261227T020851Z); 1 review round, 0 med+ findings (6 lows recorded on TASK-1775).
 <!-- SECTION:NOTES:END -->
