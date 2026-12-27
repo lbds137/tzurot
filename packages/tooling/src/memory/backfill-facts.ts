@@ -172,7 +172,9 @@ interface PrismaLike {
  * same `memories.facts_extracted_at IS NULL` record the extraction worker
  * checks and stamps, so backfill's "covered" answer and the worker's cannot
  * disagree (including zero-result episodes, which carry a timestamp despite
- * having no citing `memory_facts` rows).
+ * having no citing `memory_facts` rows). Chunked oversized episodes
+ * (`chunk_group_id IS NOT NULL`) are excluded to match live extraction in
+ * `LongTermMemoryService.ts`.
  */
 async function queryEligibleRows(
   prisma: PrismaLike,
@@ -185,7 +187,7 @@ async function queryEligibleRows(
   return prisma.$queryRawUnsafe<EligibleMemoryRow[]>(
     `SELECT id, personality_id, persona_id
      FROM memories
-     WHERE visibility = 'normal' AND persona_id IS NOT NULL ${coveredFilter} ${personalityFilter}
+     WHERE visibility = 'normal' AND persona_id IS NOT NULL AND chunk_group_id IS NULL ${coveredFilter} ${personalityFilter}
      ORDER BY personality_id, persona_id, created_at ASC`,
     ...params
   );

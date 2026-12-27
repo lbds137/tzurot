@@ -229,14 +229,40 @@ describe('cutQuotedTextFromExchange', () => {
     it('cuts an earlier deleted segment inside an outer block that also contains a nested referenced marker', () => {
       const text =
         '{user}: [Forwarded content: normal]\n\n[Referenced content: deleted quote\n\n[Referenced content: live quote]]\n{assistant}: ok';
+      // Expected under current rejoin rules: the surviving segment still carries the inner literal marker and is re-wrapped inside the outer `[Referenced content: ...]`.
       expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted quote']))).toBe(
         '{user}: [Forwarded content: normal]\n\n[Referenced content: [Referenced content: live quote]]\n{assistant}: ok'
+      );
+    });
+
+    it('keeps surviving outer segments while over-cutting an ambiguous nested marker before the outer block', () => {
+      const text =
+        '{user}: [Forwarded content: a [b]\n\n[Referenced content: x]]\n\n[Referenced content: deleted quote\n\nsurviving quote]\n{assistant}: ok';
+      expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted quote']))).toBe(
+        '{user}: [Forwarded content: a [b]\n\n[Referenced content: surviving quote]\n{assistant}: ok'
       );
     });
 
     it('leaves a forward containing an inner referenced marker unchanged when no needle matches', () => {
       const text = '{user}: [Forwarded content: look\n\n[Referenced content: x]]\n{assistant}: ok';
       expect(cutQuotedTextFromExchange(text, buildNeedles(['unrelated quote']))).toBe(text);
+    });
+  });
+
+  describe('ambiguous and legacy assistant-tail blocks', () => {
+    it('leaves the exchange unchanged when both user and assistant halves carry trailing referenced blocks', () => {
+      const text =
+        '{user}: hi\n\n[Referenced content: user quote]\n{assistant}: hello\n\n[Referenced content: assistant quote]';
+      expect(cutQuotedTextFromExchange(text, buildNeedles(['user quote', 'assistant quote']))).toBe(
+        text
+      );
+    });
+
+    it('cuts a matching deleted segment from a legacy assistant-tail referenced block when the user half has none', () => {
+      const text = '{user}: hi\n{assistant}: hello\n\n[Referenced content: deleted quote]';
+      expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted quote']))).toBe(
+        '{user}: hi\n{assistant}: hello'
+      );
     });
   });
 });

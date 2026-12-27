@@ -720,8 +720,7 @@
       "expectFacts": [],
       "allowedExtras": [
         "{user} has a coworker named Marcus",
-        "{user} shared a quote from Marcus about moving to Austin",
-        "{user}'s coworker Marcus is moving to Austin for a job at a robotics lab"
+        "{user} shared a quote from Marcus about moving to Austin"
       ],
       "expectSupersedesKnownIndex": []
     },
