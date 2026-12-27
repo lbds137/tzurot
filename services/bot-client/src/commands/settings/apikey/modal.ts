@@ -12,6 +12,7 @@
 import { type ModalSubmitInteraction, MessageFlags, EmbedBuilder } from 'discord.js';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { DISCORD_COLORS } from '@tzurot/common-types/constants/discord';
+import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { API_KEY_FORMATS } from '@tzurot/common-types/constants/wallet';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getProviderDisplayName } from '@tzurot/common-types/utils/providerDisplayName';
@@ -87,7 +88,11 @@ async function handleSetKeySubmit(
       );
 
       // Handle specific error cases with user-friendly messages
-      const friendlyMessage = getErrorMessage(result.status, { error: result.error }, provider);
+      const friendlyMessage = getErrorMessage(
+        result.status,
+        { error: result.error, code: result.code },
+        provider
+      );
       await replyError(interaction, friendlyMessage);
       return;
     }
@@ -146,13 +151,22 @@ async function handleSetKeySubmit(
  */
 function getErrorMessage(
   status: number,
-  errorData: { error?: string; message?: string },
+  errorData: { error?: string; message?: string; code?: string },
   provider: AIProvider
 ): string {
   const providerName = getProviderDisplayName(provider);
 
   switch (status) {
     case 400:
+      if (errorData.code === API_ERROR_SUBCODE.ACCOUNT_PROBLEM) {
+        // Account billing/status issue (e.g. z.ai 1113/1309): show the
+        // approved account copy without "check your API key" framing.
+        return renderSpec({
+          severity: 'warning',
+          outcome: 'failed',
+          text: errorData.message ?? errorData.error ?? 'Validation failed',
+        } satisfies MessageSpec);
+      }
       // Validation error (includes scoped-key permission errors)
       return validationReply(
         '**Validation Error**\n\n' +

@@ -309,6 +309,7 @@ describe('POST /api/user/wallet/set', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           error: 'VALIDATION_ERROR',
+          code: 'ACCOUNT_PROBLEM',
           message: 'z.ai reports an account billing or status issue — check your z.ai account',
         })
       );

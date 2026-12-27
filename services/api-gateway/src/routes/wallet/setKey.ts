@@ -10,6 +10,7 @@
 
 import { type Response, type RequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
+import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { WALLET_ERROR_MESSAGES } from '@tzurot/common-types/constants/wallet';
 import { SetWalletKeySchema } from '@tzurot/common-types/schemas/api/wallet';
 import { generateUserApiKeyUuid } from '@tzurot/common-types/utils/deterministicUuid';
@@ -43,11 +44,14 @@ function mapValidationErrorToResponse(validation: ApiKeyValidationResult): Error
         validation.error ?? 'API key is missing required permissions'
       );
     case 'ACCOUNT_PROBLEM':
-      // Account billing/status issue — use 400 so bot-client shows the
-      // descriptive message instead of hardcoded 401/402 copy
-      return ErrorResponses.validationError(
-        validation.error ?? WALLET_ERROR_MESSAGES.VALIDATION_FAILED
-      );
+      // Account billing/status issue — attach ACCOUNT_PROBLEM subcode so
+      // bot-client renders the approved account copy without "check your API key" framing.
+      return {
+        ...ErrorResponses.validationError(
+          validation.error ?? WALLET_ERROR_MESSAGES.VALIDATION_FAILED
+        ),
+        code: API_ERROR_SUBCODE.ACCOUNT_PROBLEM,
+      };
     case 'QUOTA_EXCEEDED':
       return ErrorResponses.paymentRequired(
         validation.error ?? WALLET_ERROR_MESSAGES.INSUFFICIENT_CREDITS
