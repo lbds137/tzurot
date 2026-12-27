@@ -1,9 +1,11 @@
 ---
 id: TASK-1942
 title: Show one line on the first reply after a timed privacy mode ends
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-24T09:25:40Z'
+updated_date: '2026-12-27T17:29:15Z'
 labels:
   - area:bot-client
   - size:M

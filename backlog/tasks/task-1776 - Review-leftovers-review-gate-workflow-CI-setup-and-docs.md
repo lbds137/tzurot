@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-27T15:15:20Z'
+updated_date: '2026-12-27T17:29:11Z'
 labels:
   - area:ci
   - size:M
@@ -84,4 +84,6 @@ From PR #3124 (TASK-1951, R4): (1) Reword "What the Clean-VM Proof Could Not Cov
 From PR #3125 (TASK-1957, R2): (1) Optional: reject stray positional args (cli.args) in release:migration-preview + test. (2) Print kebab-case flag names in handler's "accepts no options" error (packages/tooling/src/commands/release.ts). (3) Show full argv in it.each titles in release.test.ts (e.g. --env prod).
 From PR #3126 (TASK-1638, R2): (1) Document/remove gap where CI guard skips direct develop/main pushes (fixup-check if:). (2) Add if: ${{ !cancelled() }} (or separate job) so cloud-results step runs even if fixup step fails. (3) Call cloud-results-push-gate.sh from CI YAML instead of duplicating logic + drop unreachable cloud-results/* case branch. (4) Add probe rows for origin/main, rsha, ls-tree fallbacks and rename into cloud-results/. (5) Update SKILL.md:285-288,:309 (cloud verdict provides skip; report pushes get no local checks or CI). (6) Update .husky/pre-push numbering/summary for 0b gate. (7) Check gate message (not just non-zero exit) in husky probe reject rows. (8) Add git fetch origin hint to gate error message.
 From PR #3127 (TASK-975, R3): (1) Update stale why for deployment/watch-patterns.test.ts in packages/tooling/src/turbo-inputs-coverage.test.ts:176-179 (real Dockerfile read moved to dockerfile-sources.test.ts). (2) Optional: add direct stripTrailingSlash edge-case tests ('/', 'a//') in dockerfile-sources.test.ts.
+
+From PR #3135 (cloud-guard re-vendor e97571b00, 925725f6a, PASS): (1) rec_id post-check race narrowed not closed (opt re-check inside record() before mv); (2) rec_id also trips on unlocked allow-path touch "$rec" (add comment); (3) : >"$rec" follows symlinks and truncate failure loses z3 guarantee (note in die2 or write atomically); (4) o4 no-git PATH assumes /usr/bin (also link dirname "$(command -v python3)"); (5) o1/o2 overwrite $T/mvbin/mv (give order stub its own dir, e.g. $T/mvorder); (6) z4/z5 comment mentions 5s lock wait though mvbin fails before flock (fix comment); (7) broader Bearer rule over-strips prose/trailing punctuation (accept or add note).
 <!-- SECTION:NOTES:END -->
