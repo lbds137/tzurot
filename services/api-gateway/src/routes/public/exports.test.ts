@@ -6,18 +6,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
   );
   return {
     ...actual,
-    createLogger: () => ({
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    }),
+    createLogger: () => mockLogger,
   };
 });
 
@@ -186,6 +190,38 @@ describe('Public Export Download Route', () => {
       'attachment; filename="test-export.json"; filename*=UTF-8\'\'test-export.json'
     );
     expect(res.text).toBe(content);
+  });
+
+  it('logs a successful download without the file name', async () => {
+    // The file name embeds the username, which 00-critical.md bans from logs.
+    const content = JSON.stringify({ test: true });
+    mockPrisma.exportJob.findUnique.mockResolvedValue({
+      id: 'job-log-1',
+      status: 'completed',
+      fileContent: content,
+      fileData: null,
+      fileName: 'tzurot-account-export-canary_user_8c1d-2026-02-17.json',
+      fileSizeBytes: Buffer.byteLength(content),
+      format: 'json',
+      expiresAt: FUTURE_DATE,
+    });
+
+    const app = createApp();
+    const res = await request(app).get(`/${VALID_TOKEN}`);
+    expect(res.status).toBe(200);
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: 'job-log-1', format: 'json' }),
+      'File downloaded'
+    );
+    const everyLoggedCall = JSON.stringify([
+      ...mockLogger.debug.mock.calls,
+      ...mockLogger.info.mock.calls,
+      ...mockLogger.warn.mock.calls,
+      ...mockLogger.error.mock.calls,
+    ]);
+    expect(everyLoggedCall).not.toContain('canary_user_8c1d');
+    expect(everyLoggedCall).not.toContain('tzurot-account-export');
   });
 
   it('should serve markdown export with correct content type', async () => {

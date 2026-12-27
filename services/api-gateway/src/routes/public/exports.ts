@@ -99,7 +99,11 @@ export function createExportsRouter(prisma: PrismaClient): Router {
 
       res.status(StatusCodes.OK).send(body);
 
-      logger.info({ jobId: job.id, fileName, fileSizeBytes: job.fileSizeBytes }, 'File downloaded');
+      // The file name embeds the username, which 00-critical.md bans from logs.
+      logger.info(
+        { jobId: job.id, format: job.format, fileSizeBytes: job.fileSizeBytes },
+        'File downloaded'
+      );
     } catch (error) {
       // The token is a capability — never log it, even on error.
       logger.error({ err: error }, 'Download error');

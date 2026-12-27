@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { sanitizeLogMessage, sanitizeObject, redactSensitiveQueryValues } from './logSanitizer.js';
+import {
+  sanitizeLogMessage,
+  sanitizeObject,
+  sanitizeRequestObject,
+  redactSensitiveQueryValues,
+} from './logSanitizer.js';
 
 describe('logSanitizer', () => {
   describe('sanitizeLogMessage', () => {
@@ -442,6 +447,52 @@ describe('logSanitizer', () => {
       const result = redactSensitiveQueryValues(url);
       expect(result).not.toContain('canary-kilo-0011');
       expect(result).toBe('//[bad?[REDACTED]');
+    });
+  });
+
+  describe('sanitizeRequestObject - export download token in the path', () => {
+    const TOKEN = 'f'.repeat(64);
+
+    it('masks a 64-hex token after /exports/', () => {
+      const result = sanitizeRequestObject({ url: `/exports/${TOKEN}` }) as { url: string };
+      expect(result.url).toBe('/exports/[REDACTED]');
+    });
+
+    it('masks a short or mistyped segment too, not only a well-formed token', () => {
+      const result = sanitizeRequestObject({ url: '/exports/abc123' }) as { url: string };
+      expect(result.url).toBe('/exports/[REDACTED]');
+    });
+
+    it('masks the segment case-insensitively, because Express routes are', () => {
+      const result = sanitizeRequestObject({ url: `/Exports/${TOKEN}` }) as { url: string };
+      expect(result.url).toBe('/Exports/[REDACTED]');
+    });
+
+    it('keeps a query string while masking the path token and redacting a sensitive query value', () => {
+      const result = sanitizeRequestObject({
+        url: `/exports/${TOKEN}?token=canary-golf-0012&limit=5`,
+      }) as { url: string };
+      expect(result.url).toBe('/exports/[REDACTED]?token=[REDACTED]&limit=5');
+    });
+
+    it('masks the token when the URL is unparseable, where the query is redacted wholesale', () => {
+      const url = `http://[bad/exports/${TOKEN}?a=b`;
+      // Probe: this input must really fail WHATWG parsing, or the test is not
+      // exercising the unparseable-URL fallback.
+      expect(() => new URL(url, 'http://log-sanitizer.invalid')).toThrow();
+      const result = sanitizeRequestObject({ url }) as { url: string };
+      expect(result.url).not.toContain(TOKEN);
+      expect(result.url).toBe('http://[bad/exports/[REDACTED]?[REDACTED]');
+    });
+
+    it('leaves a path that merely contains "export" unchanged', () => {
+      const result = sanitizeRequestObject({ url: '/api/user/account/export' }) as { url: string };
+      expect(result.url).toBe('/api/user/account/export');
+    });
+
+    it('leaves a bare /exports with no segment after it unchanged', () => {
+      const result = sanitizeRequestObject({ url: '/exports' }) as { url: string };
+      expect(result.url).toBe('/exports');
     });
   });
 

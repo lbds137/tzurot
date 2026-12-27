@@ -320,9 +320,26 @@ export function redactSensitiveQueryValues(url: string): string {
 }
 
 /**
+ * Matches the one-time segment after `/exports/` (the download token). Case-
+ * insensitive because Express routes are. The segment is masked whatever its
+ * shape, so a wrong-length or mistyped token is masked too.
+ */
+const EXPORT_PATH_SEGMENT = /(\/exports\/)[^/?#]+/gi;
+
+/**
+ * Masks the export download token in a raw URL's path. It is a capability
+ * carried in the path, not in a query value, so the query redactor never sees it.
+ */
+function redactExportPathSegment(url: string): string {
+  return url.replace(EXPORT_PATH_SEGMENT, '$1[REDACTED]');
+}
+
+/**
  * Sanitizes a serialized request object: the key-based object redaction, plus
- * the query-string VALUE redaction that the key-based pass structurally cannot
- * see because `url` is a single opaque string.
+ * the URL redaction that the key-based pass structurally cannot see because
+ * `url` is a single opaque string. The URL redaction masks the export download
+ * token in the path, then redacts sensitive query values, so it applies whether
+ * or not the URL has a query string or parses.
  */
 export function sanitizeRequestObject(req: unknown): unknown {
   const sanitized = sanitizeObject(req);
@@ -333,7 +350,10 @@ export function sanitizeRequestObject(req: unknown): unknown {
   if (typeof record.url !== 'string') {
     return sanitized;
   }
-  return { ...record, url: redactSensitiveQueryValues(record.url) };
+  return {
+    ...record,
+    url: redactSensitiveQueryValues(redactExportPathSegment(record.url)),
+  };
 }
 
 /**
