@@ -22,6 +22,8 @@ Why: PRIVACY_POLICY.md, Memories and facts, says "What you tell a character in a
 
 Also: the Memory bullet still says of recent memories "that marks them deleted", which no longer explains itself now that forgotten memories are erased after about 30 days (PR 3113 review).
 
+Also: the policy does not say that a block outlives account deletion. The denylisted_entities row keeps the blocked Discord id so that deleting an account does not lift the block (found during TASK-1974, 2026-12-27).
+
 Owner question: may the policy sentence cover both directions, and may "marks them deleted" be reworded to say what happens to those memories?
 Recommendation: yes - for example "What you tell a character in one place, such as a DM, can come up when you talk to the same character somewhere else, such as a server", because it matches what the bot does.
 
