@@ -357,7 +357,7 @@ const FALLBACK_FAILURE_INFO = Symbol.for('tzurot.fallbackFailureInfo');
 interface FallbackFailureInfo {
   /** Capped summary of the fallback's failure; feeds technicalMessage (log-only). */
   summary: string;
-  /** Provider of the attempted fallback route (OpenRouter by construction). */
+  /** Provider of the attempted fallback route, supplied by the caller. */
   provider: string;
   /** Resolved error category of the attempt `provider` names. */
   category?: ApiErrorCategory;
@@ -383,8 +383,11 @@ function extractFallbackFailure(attemptError: unknown): {
 
 /**
  * Attach the fallback attempt's failure info to the error about to be
- * rethrown. Kept exported for test fixtures simulating a prior attachment;
- * runtime callers outside this module use {@link mergeFallbackFailure}.
+ * rethrown. Exported for test fixtures that need a prior failure without a
+ * category, because {@link mergeFallbackFailure} resolves a category on every
+ * call; runtime callers outside this module use {@link mergeFallbackFailure}.
+ *
+ * @internal
  */
 export function attachFallbackFailure(error: unknown, info: FallbackFailureInfo): void {
   if (error !== null && typeof error === 'object') {
@@ -395,16 +398,17 @@ export function attachFallbackFailure(error: unknown, info: FallbackFailureInfo)
 /**
  * Merge one rescue attempt's failure into the single-valued announce
  * attachment slot (the auto-promotion wrapper may already have used it —
- * merge rather than clobber, so no rescue attempt goes unannounced). When a
- * prior failure info is already attached, its `provider` and `category` are
- * kept (the first failed further attempt is the one named) and only the
- * summary is extended.
+ * merge rather than clobber, so no rescue attempt goes unannounced). When no
+ * prior failure info is attached, records the caller-supplied `provider`
+ * alongside the unwrapped summary and resolved category. When a prior failure
+ * info is already attached, its `provider` and `category` are kept (the first
+ * failed further attempt is the one named) and only the summary is extended.
  */
 export function mergeFallbackFailure(
   originalError: unknown,
-  attemptError: unknown,
-  model: string
+  options: { attemptError: unknown; provider: AIProvider; model: string }
 ): void {
+  const { attemptError, provider, model } = options;
   const { summary, category } = extractFallbackFailure(attemptError);
   const prior = getFallbackFailureInfo(originalError);
   if (prior !== undefined) {
@@ -416,7 +420,7 @@ export function mergeFallbackFailure(
   }
   attachFallbackFailure(originalError, {
     summary,
-    provider: AIProvider.OpenRouter,
+    provider,
     category,
   });
 }

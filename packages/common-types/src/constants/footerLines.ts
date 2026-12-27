@@ -292,7 +292,7 @@ function formatFailedNoticeBody(primaryReason: string, input: FooterInput): stri
     if (primaryReason === fallbackReason) {
       return `${primaryReason}${FOOTER_FAILED_JOINERS.on}${primaryRoute}${FOOTER_FAILED_JOINERS.and}${fallbackRoute}`;
     }
-    return `${primaryRoute} ${primaryReason}${FOOTER_FAILED_JOINERS.comma}${fallbackRoute} ${fallbackReason}`;
+    return `${primaryRoute}${FOOTER_FAILED_JOINERS.reason}${primaryReason}${FOOTER_FAILED_JOINERS.comma}${fallbackRoute}${FOOTER_FAILED_JOINERS.reason}${fallbackReason}`;
   }
   return `${primaryReason}${FOOTER_BOTH_ROUTES_SUFFIX}`;
 }

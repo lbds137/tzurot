@@ -14,7 +14,7 @@
  * - `ai-requests`: waiting/delayed jobs (incl. failed-and-backing-off retries)
  *   PARK in the paused queue instead of being processed mid-migration, and
  *   resume afterward — no job loss, no schema exposure.
- * - `scheduled-jobs`: ai-worker's repeatable cron jobs (pending-memory
+ * - `scheduled-jobs`: ai-worker's scheduled cron jobs (pending-memory
  *   processing every 10min, hourly cleanups) hit Prisma on a fixed schedule
  *   with no flag check; pausing the queue stops their ticks from being
  *   processed during the window.
