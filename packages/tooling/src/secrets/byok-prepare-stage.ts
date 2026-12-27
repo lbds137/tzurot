@@ -59,6 +59,8 @@ import {
   type redeployRailwayServiceReusingImageWithSource,
   type upsertRailwayVariable,
 } from '../deployment/railway-api.js';
+import type { listRailwayLiveDeploymentIds } from '../deployment/railway-deployment-status.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { effectiveNext } from './byok-consistency.js';
 import {
   assertByokServicesDeploymentReady,
@@ -72,10 +74,8 @@ import {
   type ByokServiceIds,
   type StageUpsertPhase,
 } from './byok-stage-helpers.js';
-import type { listRailwayLiveDeploymentIds } from '../deployment/railway-deployment-status.js';
 import type { checkDeployedCodeDecryptsWithNext } from './deployed-code-gate.js';
 import type { waitForDeploymentRemoved } from './deployment-removal-wait.js';
-import type { RemoteEnvironment } from '../utils/env-runner.js';
 import type { RedeployFailure } from './redeploy-repair-text.js';
 import type { redeployAndWaitForService, RedeployWaitWording } from './service-redeploy-wait.js';
 
