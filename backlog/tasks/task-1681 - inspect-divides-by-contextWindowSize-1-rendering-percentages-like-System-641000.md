@@ -3,11 +3,10 @@ id: TASK-1681
 title: >-
   /inspect divides by contextWindowSize || 1, rendering percentages like System
   641000%
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-06T09:50:37Z'
-updated_date: '2026-12-27T01:53:30Z'
+updated_date: '2026-12-27T02:39:04Z'
 labels:
   - area:bot-client
   - size:S
