@@ -1523,6 +1523,37 @@ describe('collectOpenAdvisories', () => {
     ]);
   });
 
+  it('classifies an advisory blocked by a >= selector root pnpm.overrides key as override-ceiling', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return 'packages:\n  minimatch@11.0.10:\n    resolution: {}\n';
+      }
+      return JSON.stringify({
+        pnpm: {
+          overrides: {
+            'minimatch@>=7.0.0 <11.0.10': '>=11.0.10 <12.0.0',
+          },
+        },
+      });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      rawAlertLine({
+        package: 'minimatch',
+        severity: 'high',
+        vulnerableRange: '>= 7.0.0, < 12.0.0',
+        firstPatched: '12.0.0',
+        ghsaId: 'GHSA-minimatch-ge',
+      }) as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    expect(surface.advisories[0].scope).toBe('override-ceiling');
+    expect(surface.advisories[0].blockingOverrides).toEqual([
+      { key: 'minimatch@>=7.0.0 <11.0.10', range: '>=11.0.10 <12.0.0' },
+    ]);
+  });
+
   it('keeps advisories whose firstPatched fits inside the ceiling as transitive or direct+transitive and omits blockingOverrides', () => {
     vi.mocked(readFileSync).mockImplementation(((path: string) => {
       if (String(path).endsWith('pnpm-lock.yaml')) {

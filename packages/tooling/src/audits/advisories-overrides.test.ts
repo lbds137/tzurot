@@ -2,6 +2,10 @@
  * Unit tests for root `pnpm.overrides` parsing and ceiling-crossing detection.
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { validRange } from 'semver';
 import { describe, it, expect } from 'vitest';
 import {
   parseOverrideKey,
@@ -30,6 +34,46 @@ describe('parseOverrideKey', () => {
       packageName: '@scope/pkg',
       selectorRange: '<1.0.0',
     });
+    expect(parseOverrideKey('pkg@>=1.0.0 <2.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '>=1.0.0 <2.0.0',
+    });
+    expect(parseOverrideKey('@scope/pkg@>=1.0.0 <2.0.0')).toEqual({
+      packageName: '@scope/pkg',
+      selectorRange: '>=1.0.0 <2.0.0',
+    });
+    expect(parseOverrideKey('parent>pkg@>=1.0.0 <2.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '>=1.0.0 <2.0.0',
+    });
+    expect(parseOverrideKey('@scope/parent>@scope/pkg@>=1.0.0 <2.0.0')).toEqual({
+      packageName: '@scope/pkg',
+      selectorRange: '>=1.0.0 <2.0.0',
+    });
+    expect(parseOverrideKey('parent@>=1.0.0 <2.0.0>pkg@>=2.0.0 <3.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '>=2.0.0 <3.0.0',
+    });
+    expect(parseOverrideKey('parent > pkg@>=1.0.0 <2.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '>=1.0.0 <2.0.0',
+    });
+    expect(parseOverrideKey('pkg@>1.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '>1.0.0',
+    });
+    expect(parseOverrideKey('pkg@>=1.0.0 || >2.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '>=1.0.0 || >2.0.0',
+    });
+    expect(parseOverrideKey('pkg@<2.0.0 >1.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '<2.0.0 >1.0.0',
+    });
+    expect(parseOverrideKey('pkg@ > 1.0.0')).toEqual({
+      packageName: 'pkg',
+      selectorRange: '> 1.0.0',
+    });
   });
 
   it('returns null for empty or malformed keys', () => {
@@ -39,6 +83,8 @@ describe('parseOverrideKey', () => {
     expect(parseOverrideKey('@scope/@1.0.0')).toBeNull();
     expect(parseOverrideKey('pkg@')).toBeNull();
     expect(parseOverrideKey('@> ')).toBeNull();
+    expect(parseOverrideKey('=1.1.0 <2.0.8')).toBeNull();
+    expect(parseOverrideKey('bad pkg@>=1.0.0')).toBeNull();
   });
 });
 
@@ -87,6 +133,63 @@ describe('parsePnpmOverrides', () => {
     expect(parsePnpmOverrides(JSON.stringify({ pnpm: {} }))).toEqual([]);
     expect(parsePnpmOverrides(JSON.stringify({ pnpm: { overrides: null } }))).toEqual([]);
     expect(parsePnpmOverrides(JSON.stringify({ pnpm: { overrides: [] } }))).toEqual([]);
+  });
+
+  it('parses real root package.json >= selector entries with exact package names and ranges', () => {
+    const raw = JSON.stringify({
+      pnpm: {
+        overrides: {
+          'proxy-addr@>=1.1.0 <2.0.8': '>=2.0.8 <3.0.0',
+          'minimatch@>=7.0.0 <11.0.10': '>=11.0.10 <12.0.0',
+          'protobufjs@>=8.0.0 <8.0.1': '>=8.0.1 <9.0.0',
+        },
+      },
+    });
+
+    expect(parsePnpmOverrides(raw)).toEqual([
+      {
+        key: 'proxy-addr@>=1.1.0 <2.0.8',
+        packageName: 'proxy-addr',
+        selectorRange: '>=1.1.0 <2.0.8',
+        targetRange: '>=2.0.8 <3.0.0',
+      },
+      {
+        key: 'minimatch@>=7.0.0 <11.0.10',
+        packageName: 'minimatch',
+        selectorRange: '>=7.0.0 <11.0.10',
+        targetRange: '>=11.0.10 <12.0.0',
+      },
+      {
+        key: 'protobufjs@>=8.0.0 <8.0.1',
+        packageName: 'protobufjs',
+        selectorRange: '>=8.0.0 <8.0.1',
+        targetRange: '>=8.0.1 <9.0.0',
+      },
+    ]);
+  });
+
+  it('parses every valid semver override in the real repo root package.json', () => {
+    const rootPkgPath = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      '../../../../package.json'
+    );
+    const raw = readFileSync(rootPkgPath, 'utf-8');
+    const parsed = JSON.parse(raw) as { pnpm?: { overrides?: Record<string, unknown> } };
+    const rawOverrides = parsed.pnpm?.overrides ?? {};
+    const expectedCount = Object.values(rawOverrides).filter(
+      value =>
+        typeof value === 'string' &&
+        value.trim().length > 0 &&
+        !value.trim().startsWith('$') &&
+        validRange(value.trim()) !== null
+    ).length;
+
+    const entries = parsePnpmOverrides(raw);
+    expect(expectedCount).toBeGreaterThan(0);
+    expect(entries).toHaveLength(expectedCount);
+    for (const entry of entries) {
+      expect(entry.packageName).toMatch(/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/);
+    }
   });
 });
 
