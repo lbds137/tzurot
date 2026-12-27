@@ -66,9 +66,9 @@ const SIMILARITY_SUPERSESSION_THRESHOLD = 0.88;
 /** Model-call timeout — extraction is background work, generous is fine.
  * GLM-5.2's reasoning on dense multi-episode batches was observed exceeding
  * 60s consistently (a too-tight timeout turns a slow batch into a poison
- * batch: timeout → busy → delay cycle, never completing). The eval harness
- * runs the same calls at 120s; 180s adds headroom for the heaviest windows. */
-const EXTRACTION_TIMEOUT_MS = 180_000;
+ * batch: timeout → busy → delay cycle, never completing). 180s still cut
+ * calls whose siblings took 160s. Kept under the 300s fetch waits for headers. */
+const EXTRACTION_TIMEOUT_MS = 290_000;
 
 /**
  * Output-token cap for one extraction call. Sized off measured prod
