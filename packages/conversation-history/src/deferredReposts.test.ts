@@ -696,8 +696,31 @@ describe('settleDeferredUserRows (unit)', () => {
       ['row-corrupt-moved'],
       [],
       undefined,
-      { expectedDeferralFirstId: new Map([['row-corrupt-moved', undefined]]) }
+      { expectedDeferralFirstId: new Map([['row-corrupt-moved', copy]]) }
     );
+  });
+
+  it('falls back to row.discordMessageId[0] as expectedFirstMessageId when deferredMessageId is absent on sweep updates', async () => {
+    const orig = sf(100);
+    const ruledOutCopy = sf(200);
+    const recent = new Date(NOW - 60_000).toISOString();
+    mockFindDeferredRepostRows.mockResolvedValue([
+      makeRow('row-no-deferred-id', [orig], {
+        deferredAt: recent,
+        candidateCopyIds: [ruledOutCopy],
+        copyMayFollow: true,
+      }),
+    ]);
+
+    const result = await settleDeferredUserRows({ prisma, lookup, settled, now: NOW });
+
+    expect(result.stillDeferred).toBe(1);
+    expect(mockUpdateDeferredAfterSweep).toHaveBeenCalledWith(prisma, {
+      rowId: 'row-no-deferred-id',
+      ruledOutIds: [ruledOutCopy],
+      checkedAt: new Date(NOW).toISOString(),
+      expectedFirstMessageId: orig,
+    });
   });
 
   it('picks the newest valid Discord id (skipping invalid ids) and stays undecided when no valid id exists', async () => {
@@ -709,21 +732,6 @@ describe('settleDeferredUserRows (unit)', () => {
       id === newer ? { kind: 'found', copyId: copy, originalId: newer } : { kind: 'not-found' }
     );
 
-    mockFindDeferredRepostRows.mockResolvedValue([
-      makeRow('row-mixed-ids', ['bad', older, newer, ''], {
-        deferredAt: recent,
-        deferredMessageId: older,
-        candidateCopyIds: [],
-        copyMayFollow: true,
-      }),
-      makeRow('row-no-valid-ids', ['bad', ''], {
-        deferredAt: recent,
-        candidateCopyIds: [],
-        copyMayFollow: true,
-      }),
-    ]);
-
-    // Make row-mixed-ids NOT cleared by setting deferredMessageId to first element 'bad'.
     mockFindDeferredRepostRows.mockResolvedValue([
       makeRow('row-mixed-ids', ['bad', older, newer, ''], {
         deferredAt: recent,

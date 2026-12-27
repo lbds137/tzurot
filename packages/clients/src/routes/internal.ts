@@ -427,7 +427,7 @@ const baseInternalRoutes = {
     input: z.object({}),
     output: SettleDeferredRepostsResponseSchema,
     serviceOnly: true,
-    timeoutMs: 30_000,
+    timeoutMs: 60_000,
     externalCallBudgetMs: PROXY_REPOST.DEFERRED_SWEEP_LOOKUP_BUDGET_MS,
   },
 

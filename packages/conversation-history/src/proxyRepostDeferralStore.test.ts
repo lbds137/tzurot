@@ -685,7 +685,7 @@ describe('updateDeferredAfterSweep', () => {
           copyMayFollow: true,
         },
       },
-      { operation: 'proxy-repost-deferral-sweep-update' }
+      { operation: 'proxy-repost-deferral-sweep-update', bumpUpdatedAt: false }
     );
   });
 
@@ -742,7 +742,7 @@ describe('updateDeferredAfterSweep', () => {
           copyMayFollow: false,
         },
       },
-      { operation: 'proxy-repost-deferral-sweep-update' }
+      { operation: 'proxy-repost-deferral-sweep-update', bumpUpdatedAt: false }
     );
   });
 
