@@ -1,7 +1,7 @@
 ---
 name: tzurot-orchestration
 description: 'Orchestrator mode: when to delegate implementation to a worker agent, the spec template every worker gets, and the full-diff review gate before any commit; and the cloud dispatch mode (one cloud unit beside one local unit). Invoke with /tzurot-orchestration at the start of any implementation unit run in orchestrator mode — the moment a task fix shape is known, before the first src Edit/Write.'
-lastUpdated: '2026-12-23'
+lastUpdated: '2026-12-26'
 ---
 
 # Orchestrator Mode
@@ -286,8 +286,7 @@ implementation spec's `## Task` section adds three things:
    `.husky/pre-push`'s sanctioned skip class for WIP/throwaway pushes
    (the hook's "Scratch branch detected - skipping all checks" branch) —
    a report-only temp branch pushing a non-consumed ref is that class,
-   and the ref's own CI run (ci.yml triggers on `branches: ['**']`)
-   still covers the tree, so the skip costs no coverage. The feature
+   and `ci.yml` ignores `cloud-results/**` so report pushes burn no CI. The feature
    branch is never rewritten locally or
    remotely, and no command in the spec is on `00-critical.md`
    § Destructive Commands' ask-first list. The SAME report content goes
@@ -335,18 +334,13 @@ refs/heads/cloud-results/<unit-name>/r<N>` — non-empty means the round
 ran). The initial launch writes `r1`; the spec's `## Task` section
 names the unit's round number N explicitly, and each review-round
 resume of the unit bumps N — the driver supplies it, so a resumed
-session never guesses. The CI cost is real: each report push starts a CI run (ci.yml
-triggers on every branch push) and re-runs the VM pre-push gate; what the
-design guarantees is that the PR branch's own tip never moves on a
-report-only round, so the PR's CI checks and review state are untouched
-and nothing re-reviews the PR. After the PR merges, closes, or is
-abandoned, the driver deletes the unit's sibling refs in ONE command
+session never guesses. Report pushes to `cloud-results/*` are ignored
+by `ci.yml` (no CI burn) and never move the PR branch's own tip, so
+the PR's CI checks and review state are untouched. After the PR merges,
+closes, or is abandoned, the driver deletes the unit's sibling refs in
+ONE command
 (`git ls-remote origin 'refs/heads/cloud-results/<unit-name>/*'`, then
-`git push origin --delete refs/heads/cloud-results/<unit-name>/r1 refs/heads/cloud-results/<unit-name>/r2 …` — the delete push runs the local pre-push hook once; from a synced
-develop checkout it exits at the empty-changed-files step before any
-gate (executed against origin in PR #2879 round 6 with a throwaway ref,
-so run the cleanup from a synced develop; TASK-1638 piece 3 would also
-classify `cloud-results/*` deletes as scratch)) — leftover sibling refs
+`git push origin --delete refs/heads/cloud-results/<unit-name>/r1 refs/heads/cloud-results/<unit-name>/r2 …` — the pre-push hook classifies `cloud-results/*` deletes as `scratch` and skips checks) — leftover sibling refs
 surface as dangling branches in the session-start sweep, so the deletion
 is part of the unit's lifecycle. The main tree
 is not on the pushed branch, so the

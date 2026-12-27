@@ -2,8 +2,11 @@ name: CI
 
 on:
   push:
-    # Run on all branches - simplest approach for one-person project
-    branches: ['**']
+    # Run on all branches except cloud-results/** sibling report refs (TASK-1638).
+    # GitHub Actions forbids combining `branches` and `branches-ignore`.
+    branches:
+      - '**'
+      - '!cloud-results/**'
   # Release PRs (develop -> main) only. When develop's tip is a bot merge, its
   # one ci.yml run is the post-merge workflow_dispatch run, and GitHub never
   # attaches dispatch check runs to a commit's or PR's status rollup, so main's
@@ -151,6 +154,32 @@ jobs:
           fi
 
           echo "No fixup/squash commits — branch is merge-ready."
+
+      - name: Block cloud-results outside cloud-test/* and cloud-results/*
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/cloud-test/* | refs/heads/cloud-results/*)
+              echo "Skipping cloud-results check on $GITHUB_REF."
+              exit 0
+              ;;
+          esac
+
+          if git rev-parse --verify origin/develop >/dev/null 2>&1; then
+            BASE=$(git merge-base HEAD origin/develop)
+          else
+            BASE=$(git merge-base HEAD origin/main)
+          fi
+
+          LEAKED=$(git -c core.quotepath=false diff --name-only --diff-filter=AMCRT "$BASE" HEAD | grep '^cloud-results/' || true)
+          if [ -n "$LEAKED" ]; then
+            echo "::error::Branch touches cloud-results/, which is allowed only on cloud-test/* and cloud-results/*."
+            echo ""
+            echo "Offending paths:"
+            echo "$LEAKED"
+            exit 1
+          fi
+
+          echo "No cloud-results/ paths added or modified."
 
   hook-posix-parse:
     needs: changes
