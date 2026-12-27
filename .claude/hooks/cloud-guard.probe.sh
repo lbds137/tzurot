@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fixture check for .claude/hooks/cloud-guard.sh (TASK-383 L3) and the .claude/settings.json commands that register it.
-# Ported from deck-platform tests/cloud-guard.probe.sh at d2887a5e (base cases, not re-diffed here); the "a refused
-# test-only run is reported on its run branch" block is ported from the same path at fb5616c1d. Run it after ANY edit to either file.
+# Ported from deck-platform tests/cloud-guard.probe.sh at d2887a5e (base cases), fb5616c1d (refusal marker),
+# and dd9751fd (TASK-1073 AC5 batch A + PR #494 review fixes). Run it after ANY edit to either file.
 # Hermetic: a stub gate (CLOUD_GUARD_GATE_CMD), a throwaway CLOUD_GUARD_STATE, hook input JSON on stdin. Nothing is fetched.
 set -u
 # No case reads the runner's stdin unpiped; this keeps one that forgets its pipe from hanging the probe.
@@ -17,6 +17,8 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok:   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL: $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# Bounded wait for the gate stub to have started (it logs its argv on entry): 200 × 0.05 s, then FAIL.
+waitgate() { local i=0; until [ -s "$GATE_LOG" ] || [ $i -ge 200 ]; do sleep 0.05; i=$((i + 1)); done; [ -s "$GATE_LOG" ] || bad "the gate never started: $GATE_LOG empty after 200 waits"; }
 
 # The registered settings commands: exactly one cloud-guard command per event. .claude/settings.json carries many
 # hooks, so a loose match could read the wrong one; a count other than one exits 1 and the probe stops here.
@@ -42,9 +44,12 @@ printf '%s\n' "$*" >>"$GATE_LOG"
 case "${GATE_MODE:-go}" in
   go) echo "cloud-gate: go week=10% gate 75% (reading 1 min old)" ;;
   stop) echo "cloud-gate: stop: week=77% gate 75% (reading 1 min old)"; exit 1 ;;
+  stopcreds) echo "cloud-gate: stop: origin fetch failed: https://user:secret@example.invalid/x.git Bearer abcdef123456 glpat-1234567890abcd xoxb-1234567890abcd"; exit 1 ;;
   goexit1) echo "cloud-gate: go week=10%"; exit 1 ;;
   silent0) exit 0 ;;
   slow) sleep 2; echo "cloud-gate: go week=10% (slow)" ;;
+  slow5) sleep 11; echo "cloud-gate: go week=10% gate 75% (slow5)" ;;
+  slowstop) sleep 11; echo "cloud-gate: stop: week=77% gate 75% (slowstop)"; exit 1 ;;
   gone) echo "cloud-gate: gone" ;;
   errgo) echo "cloud-gate: go week=10%" >&2 ;;
   noisego) echo "warning: noise" >&2; echo "cloud-gate: go week=10%" ;;
@@ -116,6 +121,14 @@ check "go only on stderr, stdout empty: deny, stderr quoted" 'denied && printf "
 fresh
 GATE_MODE=hang CLOUD_GUARD_GATE_S=1 run_pre s3
 check "a gate that outlives its budget: deny (exit 124 recorded)" 'denied && grep -q "(exit 124)" "$CLOUD_GUARD_STATE/s3.decision"'
+# The gate budget plus the marker push must fit the hook's 120 s, so the seam caps at 95 (gate 99 + push 25
+# already exceeds it); 95 itself is accepted, 96 is not, and a refused seam runs no gate at all.
+fresh
+out=$(GATE_MODE=go CLOUD_GUARD_GATE_S=95 pre s3d 2>&1); rc=$?
+check "CLOUD_GUARD_GATE_S 95 (the cap): accepted, judges" '[ $rc -eq 0 ] && [ -z "$out" ] && [ "$(calls)" = 1 ]'
+fresh
+GATE_MODE=go CLOUD_GUARD_GATE_S=96 pre s3e >/dev/null 2>"$T/se"; rc=$?
+check "CLOUD_GUARD_GATE_S 96 (past the 95 cap): exit 2, gate not run" '[ $rc -eq 2 ] && [ "$(calls)" = 0 ] && grep -q "must be 1 to 95" "$T/se"'
 fresh
 out=$(GATE_MODE=noisego pre s3); rc=$?
 check "stderr noise beside a go on stdout: allow" '[ $rc -eq 0 ] && [ -z "$out" ] && grep -q "^allow	[0-9]*	cloud-gate: go week" "$CLOUD_GUARD_STATE/s3.decision"'
@@ -331,8 +344,47 @@ fresh; mprompt m4 test-only "cloud-test/$mrun-d"; GATE_MODE=go mpre m4
 check "an admitted run pushes no marker" '[ $rc -eq 0 ] && [ "$(mrefs)" = "$n0" ]'
 fresh; mprompt m5 test-only "cloud-test/$mrun-e"; git -C "$mr" remote set-url origin "$T/gone.git"; GATE_MODE=stop mpre m5
 check "a marker that can't be pushed still denies, and says so" 'denied && grep -q "refusal marker NOT pushed (exit" <<<"$se"'
+git -C "$mr" remote set-url origin "$T/morigin.git"   # the rows below push again: undo the broken origin above
 fresh; mprompt m6 test-only "cloud-test/$mrun-f"; hin m6 SessionStart ',"source":"clear"' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start
 check "a /clear drops the marker with the class" '[ ! -e "$CLOUD_GUARD_STATE/m6.marker" ] && [ ! -e "$CLOUD_GUARD_STATE/m6.class" ]'
+# The pushed refused.txt carries none of the shared credential shapes (strip_creds):
+# a glpat-, an xox-, a Bearer value, or URL userinfo in the gate's own stop line never reach the run branch.
+fresh; mprompt m7 test-only "cloud-test/$mrun-g"; GATE_MODE=stopcreds mpre m7
+mt=$(git -C "$T/morigin.git" show "cloud-test/$mrun-g:cloud-results/$mrun-g/refused.txt" 2>&1)
+check "the pushed refused.txt strips glpat-, xox- and Bearer shapes (and URL userinfo)" \
+  'denied && grep -q "refusal marker pushed to" <<<"$se" && grep -q "\[stripped\]" <<<"$mt" \
+   && ! grep -qE "glpat-1234567890abcd|xoxb-1234567890abcd|Bearer abcdef123456|user:secret@|user:secret" <<<"$mt"'
+# A marker line naming a branch git itself refuses (the regex accepts it, the push would fail) is not recorded:
+# why on stderr, the prompt still exits 0.
+fresh
+printf '{"session_id":"m8","prompt":"# Cloud unit: x\\nLaunch class: test-only\\nRefusal marker: cloud-test/%s-a..b %s\\n"}' "$mrun" "$msha" \
+  | CLAUDE_CODE_REMOTE=true bash "$G" --user-prompt-submit 2>"$T/m8.err"; rc=$?
+check "a marker branch git refuses (a..b) is not recorded, why on stderr, never blocking" \
+  '[ $rc -eq 0 ] && [ ! -e "$CLOUD_GUARD_STATE/m8.marker" ] && [ "$(cat "$CLOUD_GUARD_STATE/m8.class")" = test-only ] && grep -q "not a valid git branch name" "$T/m8.err"'
+printf '{"session_id":"m9","prompt":"# Cloud unit: x\\nLaunch class: test-only\\nRefusal marker: cloud-test/%s-a.lock %s\\n"}' "$mrun" "$msha" \
+  | CLAUDE_CODE_REMOTE=true bash "$G" --user-prompt-submit >/dev/null 2>"$T/m9.err"; rc=$?
+check "a marker branch git refuses (.lock) is not recorded either" \
+  '[ $rc -eq 0 ] && [ ! -e "$CLOUD_GUARD_STATE/m9.marker" ] && grep -q "not a valid git branch name" "$T/m9.err"'
+# A /clear mid-judgment must not swap another unit's marker into the deny path: the marker (like the class)
+# is captured at judgment start, under the lock. The judgment holds the lock through the 11 s slowstop gate; the
+# clear rm -f's the marker before its lock wait, the new unit's prompt hook records its own branch, and the
+# deny must still push to the branch the judged unit recorded — not the new unit's.
+nrun1=lbl-0123456789-20261223T000001Z
+nrun2=lbl-0123456789-20261223T000002Z
+fresh; mprompt n1 test-only "cloud-test/$nrun1"
+# mpre in the background: its stderr lands in $T/se (read after the wait below); GATE_MODE prefixes the
+# whole function, so both pipeline segments see it (a prefix on hin alone would not reach the guard).
+( GATE_MODE=slowstop mpre n1 ) & njob=$!
+waitgate   # the gate has started: past the marker capture, inside the 11 s gate
+printf '{"session_id":"n1","source":"clear"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start 2>/dev/null; ncr=$?
+mprompt n1 test-only "cloud-test/$nrun2"   # the same session id: a /clear keeps it, the new unit's prompt re-registers
+wait "$njob"
+check "clear mid-judgment: exit 2 (its 5 s wait lost), a fresh marker for the new unit stands, the mark not consumed" \
+  '[ "$ncr" -eq 2 ] && [ "$(cat "$CLOUD_GUARD_STATE/n1.marker")" = "cloud-test/$nrun2 $msha" ] && [ -e "$CLOUD_GUARD_STATE/n1.pending" ]'
+check "the mid-flight judgment pushes the OLD unit's captured marker branch, not the new one" \
+  'grep -q "^deny	" "$CLOUD_GUARD_STATE/n1.decision" && grep -q "refusal marker pushed to cloud-test/$nrun1" <<<"$(cat "$T/se")" \
+   && git -C "$T/morigin.git" rev-parse --verify -q "refs/heads/cloud-test/$nrun1" >/dev/null \
+   && [ -z "$(git -C "$T/morigin.git" for-each-ref "refs/heads/cloud-test/$nrun2")" ]'
 
 # --- the vendor layout: .claude/hooks/cloud-guard.sh beside cloud-gate.sh (seyag, tzurot)
 mkdir -p "$T/p4/.claude/hooks" && cp "$G" "$T/p4/.claude/hooks/cloud-guard.sh" && cp "$T/stub/gate" "$T/p4/.claude/hooks/cloud-gate.sh"
@@ -345,6 +397,15 @@ so=$(hin v2 PreToolUse | GATE_MODE=stop CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_D
 check "vendor layout, stop: denies" 'denied && [ "$(calls)" = 2 ]'
 so=$(hin v3 PreToolUse | GATE_MODE=stop CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$T/p4" env -u CLOUD_GUARD_GATE_CMD bash "$CLOUD_GUARD_STATE/cloud-guard" --pre-tool-use 2>"$T/se"); rc=$?; se=$(cat "$T/se")
 check "vendor layout, hooks dropped: the state fallback judges through its cloud-gate (stop denies)" 'denied && [ "$(calls)" = 3 ]'
+# The vendor layout carries no lib/: the in-step strip_creds fallback serves, and the pushed refused.txt
+# is stripped by the shared list's shapes all the same. (Placed after the state-fallback row above: the
+# fresh and the prompt hook here reset what that row's gate count is pinned to.)
+fresh; mprompt v8 test-only "cloud-test/$mrun-h"
+so=$(hin v8 PreToolUse | GATE_MODE=stopcreds CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$mr" env -u CLOUD_GUARD_GATE_CMD bash "$V" --pre-tool-use 2>"$T/se"); rc=$?; se=$(cat "$T/se")
+mt=$(git -C "$T/morigin.git" show "cloud-test/$mrun-h:cloud-results/$mrun-h/refused.txt" 2>&1)
+check "vendor layout: the strip_creds fallback strips the pushed refused.txt too" \
+  'denied && grep -q "refusal marker pushed to" <<<"$se" && grep -q "\[stripped\]" <<<"$mt" \
+   && ! grep -qE "glpat-1234567890abcd|xoxb-1234567890abcd|Bearer abcdef123456" <<<"$mt"'
 # Both names beside a .sh guard: the .sh gate judges (the guard prefers its own suffix); a directory under the first name is skipped.
 printf '#!/usr/bin/env bash\necho "cloud-gate: stop: wrong gate"; exit 1\n' >"$T/p4/.claude/hooks/cloud-gate"
 fresh
@@ -365,6 +426,53 @@ check "settings PreToolUse, guard exits 3: mapped to exit 2" '[ $rc -eq 2 ]'
 UPS=$(cmd UserPromptSubmit | sed -n 1p)
 printf 'not json' | CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$T/p2" bash -c "$UPS" >/dev/null 2>&1; rc=$?
 check "settings UserPromptSubmit never blocks a prompt" '[ $rc -eq 0 ]'
+
+# --- strip_creds: upstream lib/cloud-refusal-store.sh is not vendored here, so the inline/lib sync
+# --- assertion is skipped; an inherited exported strip_creds is dropped, and a lib/ planted in the
+# --- state dir's parent is never sourced by the state-bundle copy.
+fresh; mprompt fb0 test-only "cloud-test/$mrun-i"
+so=$(hin fb0 PreToolUse | bash -c 'strip_creds() { cat; }; export -f strip_creds; GATE_MODE=stopcreds CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$1" bash "$2" --pre-tool-use' _ "$mr" "$G" 2>"$T/se"); rc=$?; se=$(cat "$T/se")
+mt=$(git -C "$T/morigin.git" show "cloud-test/$mrun-i:cloud-results/$mrun-i/refused.txt" 2>&1)
+check "an inherited exported strip_creds is dropped (inline fallback still strips)" \
+  'denied && grep -q "refusal marker pushed to" <<<"$se" && grep -q "\[stripped\]" <<<"$mt" \
+   && ! grep -qE "glpat-1234567890abcd|xoxb-1234567890abcd|Bearer abcdef123456|user:secret@|user:secret" <<<"$mt"'
+mkdir -p "$T/plant/lib" "$T/plant/state"
+printf 'touch "%s/plant/marker"\n' "$T" >"$T/plant/lib/cloud-refusal-store.sh"
+( export CLOUD_GUARD_STATE="$T/plant/state"; pre fb1 >/dev/null 2>&1 )
+( export CLOUD_GUARD_STATE="$T/plant/state"; hin fb1 PreToolUse | CLAUDE_CODE_REMOTE=true bash "$CLOUD_GUARD_STATE/cloud-guard" --pre-tool-use >/dev/null 2>&1 )
+check "state-bundle copy: a lib/ planted in the state dir's parent is never sourced" '[ ! -e "$T/plant/marker" ]'
+
+# --- a /clear whose mark rebuild fails leaves the standing mark standing and reports (the mktemp+mv build,
+# --- the same atomic shape record() uses): the standing allow does NOT survive the clear — the next tool
+# --- call judges afresh. The recreate is failed hermetically with a PATH-shimmed mv (the disk-full shape);
+# --- an rm-then-recreate would have deleted the mark before any failure could occur.
+mkdir -p "$T/mvbin" && realmv=$(command -v mv)
+printf '#!/bin/bash\np=${@: -1}\ncase $p in *.pending) exit 1 ;; esac\nexec %q "$@"\n' "$realmv" >"$T/mvbin/mv" && chmod +x "$T/mvbin/mv"
+fresh
+pre z1 >/dev/null   # the standing allow
+: >"$CLOUD_GUARD_STATE/z1.pending"   # a standing mark: this clear must replace it, or leave it standing
+printf '{"session_id":"z1","source":"clear"}' | CLAUDE_CODE_REMOTE=true PATH="$T/mvbin:$PATH" bash "$G" --session-start 2>"$T/z1.err"; zrc=$?
+check "a /clear whose mark rebuild fails: exit 2 naming the mark, and the standing mark still stands" \
+  '[ $zrc -eq 2 ] && grep -q "can.t write the re-judgment mark" "$T/z1.err" && [ -e "$CLOUD_GUARD_STATE/z1.pending" ]'
+GATE_MODE=stop pre z1 >/dev/null; rc=$?
+check "with the standing mark, the allow does not survive the failed clear: the next call judges afresh" \
+  '[ $rc -ne 0 ] && grep -q "^deny	" "$CLOUD_GUARD_STATE/z1.decision" && [ ! -e "$CLOUD_GUARD_STATE/z1.pending" ]'
+
+# --- a /clear that lands between the unlocked needs_judging and the final record read:
+# --- the call is blocked in words that say what happened, and the session's next tool call judges afresh.
+# --- The window is driven on a copy of the guard with a sleep before that read — the real window is a race.
+fresh
+pre e1 >/dev/null   # an allow record, no pending mark: the unlocked check sees a decision
+awk '{ if (!d && $0 ~ /read -r dec _ line <"\$rec"/) { print "sleep 3"; d=1 } print }' "$G" >"$T/stub/guard-e"
+check "the e1 stub carries the sleep 3 insertion (the window this row drives)" 'grep -q "^sleep 3$" "$T/stub/guard-e"'
+( sleep 1; printf '{"session_id":"e1","source":"clear"}' | CLAUDE_CODE_REMOTE=true bash "$G" --session-start ) & ejob=$!
+so=$(hin e1 PreToolUse | CLAUDE_CODE_REMOTE=true bash "$T/stub/guard-e" --pre-tool-use 2>"$T/e1.err"); rc=$?
+wait "$ejob"
+check "a /clear landing mid-call (unlocked check to read): blocked, in words that say what happened" \
+  '[ $rc -eq 2 ] && [ -z "$so" ] && grep -q "a /clear landed during this call" "$T/e1.err" && grep -q "judges afresh" "$T/e1.err"'
+GATE_MODE=stop pre e1 >/dev/null; rc=$?
+check "after the mid-call /clear the next tool call judges afresh" \
+  '[ $rc -ne 0 ] && grep -q "^deny	" "$CLOUD_GUARD_STATE/e1.decision"'
 
 echo "cloud-guard probe: $pass ok, $fail failed"
 [ "$fail" -eq 0 ]
