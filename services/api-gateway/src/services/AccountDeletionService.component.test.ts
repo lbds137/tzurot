@@ -896,6 +896,7 @@ describe('AccountDeletionService namesake fact sweep (component, PGLite)', () =>
 
   let pglite: PGlite;
   let prisma: PrismaClient;
+  let summary: Awaited<ReturnType<AccountDeletionService['deleteAccount']>>;
 
   beforeAll(async () => {
     pglite = createTestPGlite();
@@ -994,7 +995,7 @@ describe('AccountDeletionService namesake fact sweep (component, PGLite)', () =>
       })),
     });
 
-    await service.deleteAccount(NS_USER_A, NS_DISCORD_A, 'self-serve');
+    summary = await service.deleteAccount(NS_USER_A, NS_DISCORD_A, 'self-serve');
   });
 
   afterAll(async () => {
@@ -1005,6 +1006,10 @@ describe('AccountDeletionService namesake fact sweep (component, PGLite)', () =>
   it.each(cases)('$label', async ({ statement, expected }) => {
     const fact = await prisma.memoryFact.findFirst({ where: { statement } });
     expect(fact === null ? 'goes' : 'stays').toBe(expected);
+  });
+
+  it('counts every swept fact, including the one under the deleted persona', () => {
+    expect(summary.factsSweptByTag).toBe(cases.filter(c => c.expected === 'goes').length);
   });
 });
 
