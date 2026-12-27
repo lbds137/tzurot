@@ -732,4 +732,110 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
       (moved11.messageMetadata as Record<string, unknown> | null)?.proxyRepostDeferral
     ).toBeUndefined();
   });
+
+  it('leaves updated_at unchanged when a sweep stamps lastCheckedAt or prunes ruled-out candidates', async () => {
+    const stampOnlyOrig = await userRow(0);
+    const pruneOrig = await userRow(10);
+    const ruledOutCopy = idAt(11);
+    const historicalUpdatedAt = new Date('2026-06-01T08:00:00.000Z');
+
+    const stampRow = await rowOf(stampOnlyOrig);
+    const pruneRow = await rowOf(pruneOrig);
+    await prisma.$executeRaw`
+      UPDATE conversation_history
+      SET message_metadata = ${JSON.stringify({
+        proxyRepostDeferral: {
+          deferredAt: NOW.toISOString(),
+          deferredMessageId: stampOnlyOrig,
+          candidateCopyIds: [],
+          copyMayFollow: true,
+        },
+      })}::jsonb,
+          updated_at = ${historicalUpdatedAt}
+      WHERE id = ${stampRow.id}::uuid
+    `;
+    await prisma.$executeRaw`
+      UPDATE conversation_history
+      SET message_metadata = ${JSON.stringify({
+        proxyRepostDeferral: {
+          deferredAt: NOW.toISOString(),
+          deferredMessageId: pruneOrig,
+          candidateCopyIds: [ruledOutCopy],
+          copyMayFollow: true,
+        },
+      })}::jsonb,
+          updated_at = ${historicalUpdatedAt}
+      WHERE id = ${pruneRow.id}::uuid
+    `;
+
+    const sweepTime = NOW.getTime() + 60 * 60_000;
+    const summary = await sync.settleDeferredRows(sweepTime);
+    expect(summary).toEqual({
+      scanned: 2,
+      kept: 0,
+      forgotten: 0,
+      stillDeferred: 2,
+      cleared: 0,
+    });
+
+    const afterStamp = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: stampRow.id },
+      select: { updatedAt: true, messageMetadata: true },
+    });
+    const afterPrune = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: pruneRow.id },
+      select: { updatedAt: true, messageMetadata: true },
+    });
+    expect(afterStamp.updatedAt.toISOString()).toBe(historicalUpdatedAt.toISOString());
+    expect(
+      (afterStamp.messageMetadata as { proxyRepostDeferral?: { lastCheckedAt?: string } })
+        ?.proxyRepostDeferral?.lastCheckedAt
+    ).toBe(new Date(sweepTime).toISOString());
+    expect(afterPrune.updatedAt.toISOString()).toBe(historicalUpdatedAt.toISOString());
+    expect(
+      (
+        afterPrune.messageMetadata as {
+          proxyRepostDeferral?: { lastCheckedAt?: string; candidateCopyIds?: string[] };
+        }
+      )?.proxyRepostDeferral
+    ).toMatchObject({
+      lastCheckedAt: new Date(sweepTime).toISOString(),
+      candidateCopyIds: [],
+    });
+  });
+
+  it('protects a row without deferredMessageId when a concurrent move lands before forgetDeletedMessages', async () => {
+    const original = await userRow(0);
+    const copy = idAt(1);
+    const { memoryId } = await memoryWithFactOf(original);
+    const row = await rowOf(original);
+    // Corrupt deferral lacks deferredMessageId; fallback guard must use row.discordMessageId[0].
+    await prisma.$executeRaw`
+      UPDATE conversation_history
+      SET message_metadata = ${JSON.stringify({
+        proxyRepostDeferral: { deferredAt: 'not-a-date' },
+      })}::jsonb
+      WHERE id = ${row.id}::uuid
+    `;
+
+    // Simulate a concurrent move that updates discordMessageId without removing the corrupt key
+    // during the sweep's lookup, before the locked recheck runs.
+    onLookup = async () => {
+      await prisma.conversationHistory.update({
+        where: { id: row.id },
+        data: { discordMessageId: [copy, original] },
+      });
+    };
+
+    const settledAt = row.createdAt.getTime() + PROXY_REPOST.DEFERRED_SETTLE_AFTER_MS + 60_000;
+    const summary = await sync.settleDeferredRows(settledAt);
+    expect(summary.forgotten).toBe(0);
+
+    const after = await rowOf(original);
+    expect(after.deletedAt).toBeNull();
+    expect(after.discordMessageId).toEqual([copy, original]);
+    expect((await prisma.memory.findUniqueOrThrow({ where: { id: memoryId } })).visibility).toBe(
+      'normal'
+    );
+  });
 });
