@@ -25,6 +25,13 @@ import {
   parseSessionValue,
   scanSessionKeys,
 } from './memoryModeSessionKeys.js';
+import {
+  type EndedMarkerReads,
+  type TargetEndedMarkers,
+  modeEndedKeysFor,
+  parseModeEndedValue,
+  queueModeEndedMarker,
+} from './modeEndedStore.js';
 
 const logger = createLogger('sessionModeStore');
 
@@ -90,6 +97,57 @@ export async function readSwitches(
   return {
     character: targetSessions(characterKeys, values.slice(0, 2), discordUserId, personalityId),
     all: targetSessions(allKeys, values.slice(2), discordUserId, 'all'),
+  };
+}
+
+function targetEndedMarkers(
+  keys: [string, string],
+  values: readonly (string | null | undefined)[]
+): TargetEndedMarkers {
+  return {
+    fresh: parseModeEndedValue(keys[0], values[0]),
+    incognito: parseModeEndedValue(keys[1], values[1]),
+  };
+}
+
+/**
+ * Read live switches and timed ended markers for a character and `'all'` in
+ * ONE MGET, so expiry evaluation agrees with the turn's live privacy mode.
+ */
+export async function readSwitchesAndEndedMarkers(
+  redis: Redis,
+  discordUserId: string,
+  personalityId: string
+): Promise<{ live: SwitchReads; markers: EndedMarkerReads }> {
+  const allKeys = keysFor(discordUserId, 'all');
+  const allEndedKeys = modeEndedKeysFor(discordUserId, 'all');
+  if (personalityId === 'all') {
+    const values = await redis.mget([...allKeys, ...allEndedKeys]);
+    const all = targetSessions(allKeys, values.slice(0, 2), discordUserId, 'all');
+    const allMarkers = targetEndedMarkers(allEndedKeys, values.slice(2, 4));
+    return {
+      live: { character: all, all },
+      markers: { character: allMarkers, all: allMarkers },
+    };
+  }
+
+  const characterKeys = keysFor(discordUserId, personalityId);
+  const characterEndedKeys = modeEndedKeysFor(discordUserId, personalityId);
+  const values = await redis.mget([
+    ...characterKeys,
+    ...allKeys,
+    ...characterEndedKeys,
+    ...allEndedKeys,
+  ]);
+  return {
+    live: {
+      character: targetSessions(characterKeys, values.slice(0, 2), discordUserId, personalityId),
+      all: targetSessions(allKeys, values.slice(2, 4), discordUserId, 'all'),
+    },
+    markers: {
+      character: targetEndedMarkers(characterEndedKeys, values.slice(4, 6)),
+      all: targetEndedMarkers(allEndedKeys, values.slice(6, 8)),
+    },
   };
 }
 
@@ -169,12 +227,15 @@ export async function setSessionMode(
   const value = JSON.stringify(session);
 
   const [freshKey, incognitoKey] = keysFor(discordUserId, personalityId);
+  const [freshEndedKey, incognitoEndedKey] = modeEndedKeysFor(discordUserId, personalityId);
   // MULTI is not a rollback: if a SET fails while running, a queued DEL still
   // applies. A rejected expiry would do that; `expiresAt` is always now plus a
   // fixed duration. Out of memory is refused before anything runs.
   const tx = redis.multi();
   queueSwitch(tx, freshKey, switches.fresh ? value : null, expiresAt);
   queueSwitch(tx, incognitoKey, switches.incognito ? value : null, expiresAt);
+  queueModeEndedMarker(tx, freshEndedKey, switches.fresh ? expiresAt : null);
+  queueModeEndedMarker(tx, incognitoEndedKey, switches.incognito ? expiresAt : null);
   const replies = await tx.exec();
   if (replies === null) {
     throw new Error('Memory mode write was not applied');

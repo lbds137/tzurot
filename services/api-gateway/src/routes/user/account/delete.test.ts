@@ -56,6 +56,11 @@ vi.mock('../../../services/MemoryModeSessionManager.js', () => ({
   },
 }));
 
+const clearModeEndedMarkersMock = vi.hoisted(() => vi.fn().mockResolvedValue(0));
+vi.mock('../../../services/modeEndedStore.js', () => ({
+  clearAllModeEndedMarkers: clearModeEndedMarkersMock,
+}));
+
 const deleteAvatarsMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('../../../utils/avatarPaths.js', () => ({
   deleteAllAvatarVersions: deleteAvatarsMock,
@@ -239,9 +244,10 @@ describe('Account Deletion Routes', () => {
         // purges, and a user deleting their own account is not one.
         null
       );
-      // Both memory modes (incognito + fresh) get their sessions swept
+      // Both memory modes (incognito + fresh) and ended markers get swept
       expect(memoryModeMock.disableAll).toHaveBeenCalledTimes(2);
       expect(memoryModeMock.disableAll).toHaveBeenCalledWith('discord-user-123');
+      expect(clearModeEndedMarkersMock).toHaveBeenCalledWith(deps.redis, 'discord-user-123');
       expect(deps.cacheInvalidationService?.invalidatePersonality).toHaveBeenCalledWith('x1');
       expect(deps.cacheInvalidationService?.invalidatePersonality).toHaveBeenCalledWith('shared-1');
       expect(deps.channelActivationInvalidation?.invalidateChannel).toHaveBeenCalledWith(
@@ -285,6 +291,7 @@ describe('Account Deletion Routes', () => {
       await handleDeleteAccount(makeDeps())(req, res, vi.fn());
 
       expect(memoryModeMock.disableAll).toHaveBeenCalledTimes(2);
+      expect(clearModeEndedMarkersMock).toHaveBeenCalledWith(expect.anything(), 'discord-user-123');
       const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(payload.success).toBe(true);
     });
