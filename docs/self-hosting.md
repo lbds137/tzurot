@@ -145,7 +145,7 @@ Every variable below exists in `.env.example`:
 | `INTERNAL_SERVICE_SECRET` | Yes                                    | Shared secret (`openssl rand -hex 32`) authenticating `bot-client` -> `api-gateway` requests                                             |
 | `API_KEY_ENCRYPTION_KEY`  | Recommended (required on Railway)      | Uncomment and set 64-hex-char key (`openssl rand -hex 32`) for encrypting stored BYOK API keys. Back it up or stored keys cannot recover |
 | `OPENROUTER_API_KEY`      | Yes (for host/guest AI replies)        | OpenRouter API key (or rely on users supplying BYOK keys via `/settings apikey set`)                                                     |
-| `GATEWAY_URL`             | Optional on one host / Yes across host | `bot-client` -> `api-gateway` URL. Defaults to `http://localhost:3000`; use `http://127.0.0.1:3000` on IPv4-only hosts                   |
+| `GATEWAY_URL`             | Optional locally / Yes across hosts    | `bot-client` -> `api-gateway` URL. Defaults to `http://localhost:3000`; use `http://127.0.0.1:3000` on IPv4-only hosts                   |
 | `API_GATEWAY_PORT`        | Optional                               | Port `api-gateway` listens on (default `3000`)                                                                                           |
 | `AVATAR_STORAGE_PATH`     | Yes (outside Railway)                  | Uncomment and set an **absolute** writable path (e.g. expanded `$PWD/data/avatars`); relative paths and unwritable `/data/avatars` fail  |
 | `PORT`                    | Optional                               | Port for `ai-worker`'s health check server (default `3001`)                                                                              |
