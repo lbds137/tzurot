@@ -38,6 +38,28 @@ describe('groupEpisodesByPersona', () => {
     expect(groups.get('a')).toMatchObject({ ids: ['1', '2'], texts: ['ok'] });
   });
 
+  it('does not let an omitted episode advance newestSourceAt (omitted-first or omitted-last)', () => {
+    const omittedFirst = groupEpisodesByPersona(
+      [row('1', UNSPLITTABLE, 'a', 10), row('2', 'ok', 'a', 2), row('3', 'older', 'a', 1)],
+      false
+    );
+    expect(omittedFirst.groups.get('a')).toMatchObject({
+      ids: ['1', '2', '3'],
+      texts: ['ok', 'older'],
+      newestSourceAt: new Date(Date.UTC(2026, 0, 2)),
+    });
+
+    const omittedLast = groupEpisodesByPersona(
+      [row('1', 'ok', 'a', 2), row('2', UNSPLITTABLE, 'a', 10)],
+      false
+    );
+    expect(omittedLast.groups.get('a')).toMatchObject({
+      ids: ['1', '2'],
+      texts: ['ok'],
+      newestSourceAt: new Date(Date.UTC(2026, 0, 2)),
+    });
+  });
+
   it('forced mode leaves an unreadable episode out entirely, and creates no group for it', () => {
     const { groups, omittedCount } = groupEpisodesByPersona(
       [row('1', UNSPLITTABLE, 'a', 1), row('2', 'ok', 'a', 2), row('3', UNSPLITTABLE, 'b', 3)],

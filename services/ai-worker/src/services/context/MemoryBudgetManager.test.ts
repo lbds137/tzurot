@@ -220,6 +220,7 @@ describe('MemoryBudgetManager', () => {
         expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith('split', {
           foreign: false,
           superseded: false,
+          sharedText: false,
         });
       });
 
@@ -241,6 +242,7 @@ describe('MemoryBudgetManager', () => {
         expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith('split', {
           foreign: true,
           superseded: false,
+          sharedText: false,
         });
       });
 
@@ -270,6 +272,68 @@ describe('MemoryBudgetManager', () => {
         expect(getMemoryWrapperOverheadText).toHaveBeenCalledWith(undefined, {
           foreign: false,
           superseded: true,
+          sharedText: false,
+        });
+      });
+
+      it('sizes the wrapper with sharedText:true when a split candidate carries quoted or forwarded text', () => {
+        const quoteCandidate: MemoryDocument[] = [
+          {
+            pageContent: '{user}: > lyric\n{assistant}: nice',
+            metadata: {
+              score: 0.9,
+              userTurn: '> lyric',
+              archiveRender: { mode: 'split', linkedFacts: [] },
+            },
+          },
+        ];
+        manager.selectMemoriesWithinBudget(quoteCandidate, 10000);
+        expect(getMemoryWrapperOverheadText).toHaveBeenLastCalledWith('split', {
+          foreign: false,
+          superseded: false,
+          sharedText: true,
+        });
+
+        const assistantQuoteCandidate: MemoryDocument[] = [
+          {
+            pageContent: '{user}: hi\n{assistant}: > quoted\nreply',
+            metadata: {
+              score: 0.9,
+              userTurn: 'hi',
+              assistantTurn: '> quoted\nreply',
+              chunkGroupId: null,
+              archiveRender: { mode: 'split', linkedFacts: [] },
+            },
+          },
+        ];
+        manager.selectMemoriesWithinBudget(assistantQuoteCandidate, 10000);
+        expect(getMemoryWrapperOverheadText).toHaveBeenLastCalledWith('split', {
+          foreign: false,
+          superseded: false,
+          sharedText: true,
+        });
+
+        const summarizedAssistantQuote: MemoryDocument[] = [
+          {
+            pageContent: '{user}: hi\n{assistant}: > quoted\nreply',
+            metadata: {
+              score: 0.9,
+              userTurn: 'hi',
+              assistantTurn: '> quoted\nreply',
+              chunkGroupId: null,
+              archiveRender: {
+                mode: 'split',
+                linkedFacts: [],
+                assistantSummary: 'Summary without quotes.',
+              },
+            },
+          },
+        ];
+        manager.selectMemoriesWithinBudget(summarizedAssistantQuote, 10000);
+        expect(getMemoryWrapperOverheadText).toHaveBeenLastCalledWith('split', {
+          foreign: false,
+          superseded: false,
+          sharedText: false,
         });
       });
     });

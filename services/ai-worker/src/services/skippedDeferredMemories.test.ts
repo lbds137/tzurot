@@ -79,6 +79,37 @@ describe('buildSkippedDeferredMemories', () => {
     );
   });
 
+  it('forwards historyEntry.isForwarded onto skippedContext without inheriting the primary turn flag', async () => {
+    const context = {
+      ...makeContext(
+        [
+          historyRow({ discordMessageId: ['m-fwd'], isForwarded: true }),
+          historyRow({ discordMessageId: ['m-plain'] }),
+        ],
+        [
+          { messageId: 'm-fwd', authorId: 'author-1', turnMode: TRACE_MODE },
+          { messageId: 'm-plain', authorId: 'author-2', turnMode: TRACE_MODE },
+        ]
+      ),
+      isForwarded: true,
+    };
+
+    await buildSkippedDeferredMemories(deps, 'p1', context, 'the reply', undefined);
+
+    expect(mockBuildDeferred).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        context: expect.objectContaining({ userId: 'author-1', isForwarded: true }),
+      })
+    );
+    expect(mockBuildDeferred).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        context: expect.objectContaining({ userId: 'author-2', isForwarded: undefined }),
+      })
+    );
+  });
+
   it('drops a trigger whose history row is missing or empty', async () => {
     const context = makeContext(
       [historyRow({ discordMessageId: ['m-2'], content: '   ' })],

@@ -237,5 +237,6 @@ export function buildRawAssemblyInputs(
     rawExtendedContextVoiceMessages: raw?.voiceAttachments,
     knownChannelEnvironments: buildKnownChannelEnvironments(message.client),
     rawBlockDeniedDiscordIds: refs?.rawBlockDeniedDiscordIds,
+    rawIsForwarded: isForwardedMessage(message) || undefined,
   };
 }

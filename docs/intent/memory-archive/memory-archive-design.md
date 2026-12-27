@@ -55,14 +55,18 @@ failed.
 `doc.metadata?.archiveRender?.mode`: split-mode notes render through
 `renderSplitNoteBody` (`services/ai-worker/src/services/prompt/MemoryNoteSplitRender.ts`),
 which pipelines the stored `userTurn` through `stripLegacyLocationSpans` →
-`stripQuoteLines` (drops `> `-prefixed lines) → `capUserTurn` (3,000-char cap,
-see below) → `escapeXmlContent`, prefixes the speaker label when
+`parseSharedSegments` (classifies `> `/`>>> ` quotes and `[Forwarded content: ...]`
+forwards) → `capSharedSegments` (3,000-char cap, see below) →
+`renderSharedSegments(..., escapeXmlContent)` (wrapping quoted/forwarded blocks
+in `<shared_text kind="quote|forward">`), prefixes the speaker label when
 `subjectName` is present, and appends a "Recorded about this exchange:"
 bullet list of linked facts sorted salience-descending when any exist. A
 legacy row with no stored `userTurn` renders its verbatim `pageContent`
 through the SAME strip → cap → escape pipeline, with no speaker label, no
-quote stripping, and no facts section — `usedFallback: true` in the returned
-stats. `formatMemoriesContext` selects `MEMORY_ARCHIVE_SPLIT_INSTRUCTION` only
+shared-text wrapping, and no facts section — `usedFallback: true` in the returned
+stats. When any rendered split note carries `<shared_text>`,
+`buildMemoryArchiveXml` appends `MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE` to
+`<instruction>`. `formatMemoriesContext` selects `MEMORY_ARCHIVE_SPLIT_INSTRUCTION` only
 when EVERY rendered note is split, otherwise `MEMORY_ARCHIVE_INSTRUCTION`, via
 `buildMemoryArchiveXml`. A doc retrieved under `shareLtmAcrossPersonalities`
 whose `personalityId` differs from the responder's (a foreign note,
@@ -107,7 +111,7 @@ verbatim-mode facts are untouched.
 text and returns the `ArchiveRenderSummary` (interface in
 `MemoryNoteSplitRender.ts`) in the same single pass — mode, note count,
 `verbatimFallbackNotes` (D5's `verbatim_fallback_renders`), capped-note count,
-quote-lines-stripped count, linked-fact count — logged as IDs/counts only
+`sharedTextBlocks` count, linked-fact count — logged as IDs/counts only
 (never memory or fact text) by `PromptBuilder.buildVolatilePrefix` beside the
 existing `'Volatile prefix composition'` line.
 

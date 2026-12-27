@@ -334,6 +334,23 @@ describe('buildRawAssemblyInputs', () => {
     expect(raw?.rawMentionedUsers).toBeUndefined();
     expect(raw?.rawExtendedContextMessages).toBeUndefined();
   });
+
+  it('sets rawIsForwarded: true for forwarded triggers and undefined for normal triggers', () => {
+    const normal = buildRawAssemblyInputs(makeMessage([], 'plain'), undefined);
+    expect(normal.rawIsForwarded).toBeUndefined();
+
+    const forwardedByRef = buildRawAssemblyInputs(
+      makeForwardedMessage('forwarded body', { withReferenceType: true }),
+      undefined
+    );
+    expect(forwardedByRef.rawIsForwarded).toBe(true);
+
+    const forwardedBySnapshot = buildRawAssemblyInputs(
+      makeForwardedMessage('snapshot-only body'),
+      undefined
+    );
+    expect(forwardedBySnapshot.rawIsForwarded).toBe(true);
+  });
 });
 
 describe('buildRawAssemblyInputs — producer↔schema conformance', () => {

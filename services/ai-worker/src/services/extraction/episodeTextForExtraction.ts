@@ -1,36 +1,49 @@
 import {
   ASSISTANT_SEPARATOR,
+  isWrappedForwardedContent,
+  parseSharedSegments,
+  renderSharedSegments,
   splitMemoryContent,
-  stripQuoteLines,
   USER_PREFIX,
 } from '@tzurot/common-types/utils/memoryContentSplit';
+import { escapeXmlContent } from '@tzurot/common-types/utils/promptSanitizer';
 
 const REFERENCED_MARKER = '[Referenced content: ';
 
 /**
  * The episode text fact extraction may read: the turns as the user and the
- * character wrote them. A referenced-content block and `> ` quote lines are
- * removed from the user turn only. Returns null when a referenced block cannot
- * be split out cleanly. Content that is not a templated turn is returned
- * unchanged unless it has a marker, which makes it null.
+ * character wrote them, with `[Referenced content: ...]` blocks stripped and
+ * user-side `>`/`>>>` quotes and forwarded turns wrapped in
+ * `<shared_text kind="quote|forward">`. Content is XML-escaped for the
+ * extraction data fence. Returns null when a referenced block cannot be split
+ * out cleanly. Off-template text without a referenced marker passes through on
+ * purpose (XML-escaped) so legacy free-form notes still yield facts.
  */
 export function episodeTextForExtraction(content: string): string | null {
   const hasMarker = content.includes(REFERENCED_MARKER);
   const split = splitMemoryContent(content);
   if (split === null) {
-    return hasMarker ? null : content;
+    // Off-template text without a marker passes through on purpose (legacy
+    // free-form notes still yield facts), XML-escaped for the data fence.
+    return hasMarker ? null : escapeXmlContent(content);
   }
-  if (
-    hasMarker &&
-    (split.referenced === null ||
+  if (hasMarker) {
+    if (isWrappedForwardedContent(split.user)) {
+      // Real outer referenced content was already split off by splitMemoryContent;
+      // an inner literal `[Referenced content: ` inside a forward stays inside
+      // the forward rather than dropping the episode.
+      if (split.assistant.includes(REFERENCED_MARKER)) {
+        return null;
+      }
+    } else if (
+      split.referenced === null ||
       split.user.includes(REFERENCED_MARKER) ||
-      split.assistant.includes(REFERENCED_MARKER))
-  ) {
-    return null;
+      split.assistant.includes(REFERENCED_MARKER)
+    ) {
+      return null;
+    }
   }
-  const user = stripQuoteLines(split.user);
-  if (split.referenced === null && user.strippedCount === 0) {
-    return content;
-  }
-  return `${USER_PREFIX}${user.text}${ASSISTANT_SEPARATOR}${split.assistant}`;
+  const formattedUser = renderSharedSegments(parseSharedSegments(split.user), escapeXmlContent);
+  const formattedAssistant = escapeXmlContent(split.assistant);
+  return `${USER_PREFIX}${formattedUser}${ASSISTANT_SEPARATOR}${formattedAssistant}`;
 }

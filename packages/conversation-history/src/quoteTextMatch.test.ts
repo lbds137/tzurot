@@ -180,4 +180,42 @@ describe('cutQuotedTextFromExchange', () => {
     const noBlock = '{user}: hi\n{assistant}: plain reply';
     expect(cutQuotedTextFromExchange(noBlock, needles)).toBe(noBlock);
   });
+
+  describe('forwarded user turns', () => {
+    it('leaves a forward containing an inner referenced marker unchanged when there is no outer block', () => {
+      const text =
+        '{user}: [Forwarded content: look\n\n[Referenced content: deleted secret]]\n{assistant}: ok';
+      expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted secret']))).toBe(text);
+    });
+
+    it('cuts only the real outer referenced block when a forward also contains an inner marker', () => {
+      const text =
+        '{user}: [Forwarded content: look\n\n[Referenced content: x]]\n\n[Referenced content: deleted quote]\n{assistant}: ok';
+      expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted quote']))).toBe(
+        '{user}: [Forwarded content: look\n\n[Referenced content: x]]\n{assistant}: ok'
+      );
+    });
+
+    it('cuts only the outer block on a forward ending with ] or containing [Forwarded content: x]', () => {
+      const endingBracket =
+        '{user}: [Forwarded content: see [note]]\n\n[Referenced content: deleted quote]\n{assistant}: ok';
+      expect(cutQuotedTextFromExchange(endingBracket, buildNeedles(['deleted quote']))).toBe(
+        '{user}: [Forwarded content: see [note]]\n{assistant}: ok'
+      );
+
+      const nestedMarker =
+        '{user}: [Forwarded content: [Forwarded content: x]]\n\n[Referenced content: deleted quote]\n{assistant}: ok';
+      expect(cutQuotedTextFromExchange(nestedMarker, buildNeedles(['deleted quote']))).toBe(
+        '{user}: [Forwarded content: [Forwarded content: x]]\n{assistant}: ok'
+      );
+    });
+
+    it('fails closed on a forward holding "]\\n\\n[Referenced content: x]" before a real outer deleted block', () => {
+      const text =
+        '{user}: [Forwarded content: a [b]\n\n[Referenced content: x]]\n\n[Referenced content: deleted quote]\n{assistant}: ok';
+      expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted quote']))).toBe(
+        '{user}: [Forwarded content: a [b]\n{assistant}: ok'
+      );
+    });
+  });
 });

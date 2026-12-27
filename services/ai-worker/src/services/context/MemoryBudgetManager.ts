@@ -13,6 +13,7 @@
 
 import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { hasSharedTextSegments } from '@tzurot/common-types/utils/memoryContentSplit';
 import { countTextTokens } from '@tzurot/common-types/utils/tokenCounter';
 import {
   formatSingleMemory,
@@ -26,6 +27,26 @@ import { measureHistoryEntryTokens, measureHistoryEntryRealTokens } from './hist
 import type { RealRenderSettings } from './RealMessagesBuilder.js';
 
 const logger = createLogger('MemoryBudgetManager');
+
+/** True when a renderable split-mode candidate will emit at least one `<shared_text>` tag. */
+function candidateHasSharedText(doc: MemoryDocument): boolean {
+  const render = doc.metadata?.archiveRender;
+  const userTurn = doc.metadata?.userTurn;
+  if (render?.mode !== 'split' || userTurn === undefined) {
+    return false;
+  }
+  if (hasSharedTextSegments(userTurn)) {
+    return true;
+  }
+  const hasSummary = render.assistantSummary !== undefined && render.assistantSummary.length > 0;
+  const isChunk = doc.metadata?.chunkGroupId !== null && doc.metadata?.chunkGroupId !== undefined;
+  return (
+    render.foreign !== true &&
+    !isChunk &&
+    !hasSummary &&
+    hasSharedTextSegments(doc.metadata?.assistantTurn)
+  );
+}
 
 /**
  * Result of memory selection within budget
@@ -114,8 +135,9 @@ export class MemoryBudgetManager {
     const superseded = renderableCandidates.some(
       m => m.metadata?.supersession?.superseded === true
     );
+    const sharedText = renderableCandidates.some(candidateHasSharedText);
     const wrapperOverhead = countTextTokens(
-      getMemoryWrapperOverheadText(mode, { foreign, superseded })
+      getMemoryWrapperOverheadText(mode, { foreign, superseded, sharedText })
     );
     const budgetRemaining = tokenBudget - wrapperOverhead;
 

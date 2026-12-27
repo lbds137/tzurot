@@ -87,6 +87,17 @@ describe('MemoryPersistenceService', () => {
 
       expect(result).toContain('[Referenced content: Line 1\nLine 2\nLine 3]');
     });
+
+    it('should wrap forwarded content and preserve trailing referenced content', () => {
+      expect(service.buildContentForEmbedding('Forwarded note', undefined, true)).toBe(
+        '[Forwarded content: Forwarded note]'
+      );
+      expect(service.buildContentForEmbedding('Forwarded note', 'Quoted text', true)).toBe(
+        '[Forwarded content: Forwarded note]\n\n[Referenced content: Quoted text]'
+      );
+      expect(service.buildContentForEmbedding('Normal note', undefined, false)).toBe('Normal note');
+      expect(service.buildContentForEmbedding('', undefined, true)).toBe('');
+    });
   });
 
   describe('storeInteraction', () => {
@@ -183,6 +194,25 @@ describe('MemoryPersistenceService', () => {
 
       expect(mockLongTermMemory.storeInteraction).not.toHaveBeenCalled();
     });
+
+    it('should wrap userMessage as forwarded content when context.isForwarded is true', async () => {
+      const personality = createMockPersonality();
+      const context = createMockContext({ isForwarded: true });
+
+      await service.storeInteraction({
+        personality,
+        context,
+        contentForStorage: 'Book club at 2pm',
+        responseContent: 'Got it!',
+        referencedMessagesTextForSearch: 'Prior ref',
+      });
+
+      expect(mockLongTermMemory.storeInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userMessage: '[Forwarded content: Book club at 2pm]\n\n[Referenced content: Prior ref]',
+        })
+      );
+    });
   });
 
   describe('buildDeferredMemoryData', () => {
@@ -258,6 +288,20 @@ describe('MemoryPersistenceService', () => {
       });
 
       expect(result?.contentForEmbedding).toBe('Question\n\n[Referenced content: Referenced text]');
+    });
+
+    it('should wrap contentForEmbedding as forwarded content when context.isForwarded is true', async () => {
+      const context = createMockContext({ isForwarded: true });
+
+      const result = await service.buildDeferredMemoryData({
+        context,
+        personalityId: 'personality-123',
+        contentForStorage: 'Book club at 2pm',
+        responseContent: 'Got it!',
+        referencedMessagesTextForSearch: undefined,
+      });
+
+      expect(result?.contentForEmbedding).toBe('[Forwarded content: Book club at 2pm]');
     });
 
     it('should return null when no persona found', async () => {

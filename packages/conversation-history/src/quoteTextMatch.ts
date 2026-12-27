@@ -19,6 +19,8 @@ const MIN_CONTAINMENT_NEEDLE_LENGTH = 40;
 const USER_PREFIX = '{user}: ';
 const ASSISTANT_SEPARATOR = '\n{assistant}: ';
 const REFERENCED_BLOCK_MARKER = '\n\n[Referenced content: ';
+const FORWARDED_CONTENT_PREFIX = '[Forwarded content: ';
+const FORWARDED_REFERENCED_BOUNDARY = ']\n\n[Referenced content: ';
 
 /** One deleted message quoted by a surviving history row, with its stored snapshot text(s). */
 export interface StoredQuotedReference {
@@ -159,7 +161,14 @@ function dropMatchingSegments(blockBody: string, needles: readonly DeletedNeedle
 }
 
 function referencedBlockStart(section: string): number {
-  return section.endsWith(']') ? section.lastIndexOf(REFERENCED_BLOCK_MARKER) : -1;
+  if (!section.endsWith(']')) {
+    return -1;
+  }
+  if (section.startsWith(FORWARDED_CONTENT_PREFIX)) {
+    const idx = section.indexOf(FORWARDED_REFERENCED_BOUNDARY);
+    return idx === -1 ? -1 : idx + 1;
+  }
+  return section.lastIndexOf(REFERENCED_BLOCK_MARKER);
 }
 
 /**
@@ -171,6 +180,25 @@ function cutReferencedBlock(
   blockStart: number,
   needles: readonly DeletedNeedle[]
 ): string {
+  const lastStart = section.lastIndexOf(REFERENCED_BLOCK_MARKER);
+  if (section.startsWith(FORWARDED_CONTENT_PREFIX) && lastStart > blockStart) {
+    // Ambiguous forward whose body also held `]\n\n[Referenced content: ` before
+    // a real outer block: test needles against the real outer block, and when a
+    // deleted quote matches, cut fail-closed from the FIRST boundary onward so
+    // the surviving prefix stays a closed `[Forwarded content: ...]` forward.
+    const outerBody = section.slice(lastStart + REFERENCED_BLOCK_MARKER.length, -1);
+    const outerSegments = outerBody.split('\n\n');
+    const outerSurvivors = dropMatchingSegments(outerBody, needles);
+    if (outerSurvivors.length === outerSegments.length) {
+      return section;
+    }
+    const prefix = section.slice(0, blockStart);
+    if (outerSurvivors.length === 0) {
+      return prefix;
+    }
+    return `${prefix}${REFERENCED_BLOCK_MARKER}${outerSurvivors.join('\n\n')}]`;
+  }
+
   const blockBody = section.slice(blockStart + REFERENCED_BLOCK_MARKER.length, -1);
   const survivors = dropMatchingSegments(blockBody, needles);
   const prefix = section.slice(0, blockStart);
