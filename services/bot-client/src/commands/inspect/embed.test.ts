@@ -555,6 +555,48 @@ describe('buildDiagnosticEmbed', () => {
     expect(tokenField?.value).toContain('Sycophancy risk');
   });
 
+  it('pins the full Token Budget field value when the context window is known', () => {
+    const payload = createMockPayload();
+    payload.tokenBudget.contextWindowSize = 100000;
+    payload.tokenBudget.systemPromptTokens = 5000;
+    payload.tokenBudget.memoryTokensUsed = 10000;
+    payload.tokenBudget.historyTokensUsed = 20000;
+
+    const embed = buildDiagnosticEmbed(payload);
+    const tokenField = embed.toJSON().fields?.find(f => f.name.includes('Token Budget'));
+    expect(tokenField?.value).toBe('`System: 5% | Memory: 10% | History: 20%`');
+  });
+
+  it('renders absolute token counts and "window unknown" when contextWindowSize is 0', () => {
+    const payload = createMockPayload();
+    payload.tokenBudget.contextWindowSize = 0;
+    payload.tokenBudget.systemPromptTokens = 6410;
+    payload.tokenBudget.memoryTokensUsed = 1000;
+    payload.tokenBudget.historyTokensUsed = 2000;
+
+    const embed = buildDiagnosticEmbed(payload);
+    const tokenField = embed.toJSON().fields?.find(f => f.name.includes('Token Budget'));
+    expect(tokenField?.value).toBe(
+      '`System: 6,410 | Memory: 1,000 | History: 2,000 tokens (window unknown)`'
+    );
+  });
+
+  it('omits the >70% sycophancy warning when the window is unknown even with large history tokens', () => {
+    const payload = createMockPayload();
+    payload.tokenBudget.contextWindowSize = 0;
+    payload.tokenBudget.systemPromptTokens = 500;
+    payload.tokenBudget.memoryTokensUsed = 1000;
+    payload.tokenBudget.historyTokensUsed = 90000;
+
+    const embed = buildDiagnosticEmbed(payload);
+    const tokenField = embed.toJSON().fields?.find(f => f.name.includes('Token Budget'));
+    expect(tokenField?.value).toBe(
+      '`System: 500 | Memory: 1,000 | History: 90,000 tokens (window unknown)`'
+    );
+    expect(tokenField?.value).not.toContain('Sycophancy');
+    expect(tokenField?.value).not.toContain('%');
+  });
+
   it('should set footer to interactive hint', () => {
     const payload = createMockPayload();
     const embed = buildDiagnosticEmbed(payload);

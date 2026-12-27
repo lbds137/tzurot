@@ -168,6 +168,47 @@ describe('parseIdentifier', () => {
     expect(result).toEqual({ type: 'messageId', value: '9876543210987654321' });
   });
 
+  it.each([
+    [
+      'https discord.com',
+      'https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'bare discord.com',
+      'discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'https discordapp.com',
+      'https://discordapp.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'bare discordapp.com',
+      'discordapp.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'https ptb.discord.com',
+      'https://ptb.discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'bare ptb.discord.com',
+      'ptb.discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'https canary.discord.com',
+      'https://canary.discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'bare canary.discord.com',
+      'canary.discord.com/channels/111111111111111111/222222222222222222/333333333333333333',
+    ],
+    [
+      'https discordapp.com @me',
+      'https://discordapp.com/channels/@me/222222222222222222/333333333333333333',
+    ],
+  ])('parses %s message link to messageId', (_label, url) => {
+    expect(parseIdentifier(url)).toEqual({ type: 'messageId', value: '333333333333333333' });
+  });
+
   it('should detect UUIDs as request IDs', () => {
     const result = parseIdentifier('a1b2c3d4-e5f6-7890-abcd-ef1234567890');
     expect(result).toEqual({ type: 'requestId', value: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' });

@@ -765,6 +765,96 @@ describe('buildTokenBudgetView', () => {
     expect(desc).not.toContain('mistral');
     expect(notesOf(result)).not.toContain('mistral');
   });
+
+  it('omits bars, percentages, Free row, and >70% note when context window is unknown (legacy payload)', () => {
+    const payload = createMockPayload();
+    payload.tokenBudget.contextWindowSize = 0;
+    payload.tokenBudget.systemPromptTokens = 40;
+    payload.tokenBudget.memoryTokensUsed = 10;
+    payload.tokenBudget.historyTokensUsed = 100;
+    payload.tokenBudget.crossChannelMessagesIncluded = 2;
+    const result = buildTokenBudgetView(payload, 'req-123', OWNER_CTX);
+
+    const desc = result.embeds![0].data.description ?? '';
+    expect(desc).toBe(
+      [
+        '**Context window:** unknown',
+        '```',
+        'System        40',
+        'Memory        10',
+        'History      100',
+        '```',
+      ].join('\n')
+    );
+    expect(desc).not.toContain('%');
+    expect(desc).not.toContain('█');
+    expect(desc).not.toContain('░');
+    expect(desc).not.toContain('Free');
+
+    const notes = notesOf(result);
+    expect(notes).not.toContain('over 70%');
+    expect(notes).toContain('Cross-channel: 2 msgs included from other channels');
+    expect(notes).toContain('Dropped for budget: 1 memories, 5 history messages');
+  });
+
+  it('omits bars, percentages, Free row, and >70% note when context window is unknown (tier-restructured payload)', () => {
+    const payload = createMockPayload();
+    payload.tokenBudget.contextWindowSize = 0;
+    payload.tokenBudget.systemPromptTokens = 40;
+    payload.tokenBudget.currentMessageTokens = 50;
+    payload.tokenBudget.factTokensUsed = 10;
+    payload.tokenBudget.factsIncluded = 4;
+    payload.tokenBudget.memoryTokensUsed = 20;
+    payload.tokenBudget.historyTokensUsed = 100;
+    payload.tokenBudget.crossChannelMessagesIncluded = 3;
+    const result = buildTokenBudgetView(payload, 'req-123', OWNER_CTX);
+
+    const desc = result.embeds![0].data.description ?? '';
+    expect(desc).toBe(
+      [
+        '**Context window:** unknown',
+        '```',
+        'System        40',
+        'Message       20',
+        'Facts         10',
+        'Memory        20',
+        'History      100',
+        '```',
+      ].join('\n')
+    );
+    expect(desc).not.toContain('%');
+    expect(desc).not.toContain('█');
+    expect(desc).not.toContain('░');
+    expect(desc).not.toContain('Free');
+
+    const notes = notesOf(result);
+    expect(notes).not.toContain('over 70%');
+    expect(notes).toContain('Cross-channel: 3 msgs included from other channels');
+    expect(notes).toContain('Facts: 4 included in the prompt');
+    expect(notes).toContain('Dropped for budget: 1 memories, 5 history messages');
+  });
+
+  it('formats comma-separated counts safely for realistic token sizes when context window is unknown', () => {
+    const payload = createMockPayload();
+    payload.tokenBudget.contextWindowSize = 0;
+    payload.tokenBudget.systemPromptTokens = 6410;
+    payload.tokenBudget.memoryTokensUsed = 1000;
+    payload.tokenBudget.historyTokensUsed = 92000;
+    const result = buildTokenBudgetView(payload, 'req-123', OWNER_CTX);
+
+    const desc = result.embeds![0].data.description ?? '';
+    expect(desc).toBe(
+      [
+        '**Context window:** unknown',
+        '```',
+        'System     6,410',
+        'Memory     1,000',
+        'History   92,000',
+        '```',
+      ].join('\n')
+    );
+    expect(notesOf(result)).not.toContain('over 70%');
+  });
 });
 
 describe('buildVoiceAttributionView', () => {
