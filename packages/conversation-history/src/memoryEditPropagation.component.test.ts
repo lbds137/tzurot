@@ -586,6 +586,53 @@ describe('memoryEditPropagation (PGLite component)', () => {
     expect(fact.visibility).toBe('normal');
   });
 
+  it('leaves a forwarded-wrapped memory and its facts untouched when previousUserContent is the unwrapped text', async () => {
+    const extractedAt = new Date('2026-01-01T00:00:00Z');
+    const wrapped = '{user}: [Forwarded content: Book club at 2pm]\n{assistant}: reply';
+    await prisma.memory.create({
+      data: {
+        id: MEM_1,
+        personaId: PERSONA_ID,
+        personalityId: PERSONALITY_ID,
+        content: wrapped,
+        messageIds: ['discord-msg-forwarded'],
+        senders: [],
+        factsExtractedAt: extractedAt,
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: FACT_ACTIVE,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        statement: 'Curated fact',
+        sourceMemoryIds: [MEM_1],
+      },
+    });
+    const { hooks, written, enqueued } = makeHooks();
+
+    await propagateUserEditToMemories(
+      prisma,
+      {
+        channelId: CHANNEL_ID,
+        personalityId: PERSONALITY_ID,
+        personaId: PERSONA_ID,
+        discordMessageIds: ['discord-msg-forwarded'],
+        previousUserContent: 'Book club at 2pm',
+        newUserContent: 'edited text',
+      },
+      hooks
+    );
+
+    expect(written).toEqual([]);
+    expect(enqueued).toEqual([]);
+    const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_1 } });
+    expect(mem.content).toBe(wrapped);
+    expect(mem.factsExtractedAt).toEqual(extractedAt);
+    const fact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_ACTIVE } });
+    expect(fact.visibility).toBe('normal');
+  });
+
   it('retireFactsOfMemories returns 0 for an empty list without touching the DB', async () => {
     await expect(retireFactsOfMemories(prisma, [])).resolves.toBe(0);
   });

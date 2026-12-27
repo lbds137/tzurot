@@ -130,6 +130,16 @@ describe('rewriteUserInExchangeText', () => {
     ).toBeNull();
   });
 
+  it('returns null for a forwarded-wrapped turn whose unwrapped text equals previousUser (CAS guard)', () => {
+    expect(
+      rewriteUserInExchangeText(
+        '{user}: [Forwarded content: Book club at 2pm]\n{assistant}: reply',
+        'Book club at 2pm',
+        'edited text'
+      )
+    ).toBeNull();
+  });
+
   it('returns null for text outside the template', () => {
     expect(rewriteUserInExchangeText('not a memory', 'not a memory', 'new')).toBeNull();
   });
