@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Message } from 'discord.js';
 import { TextChannel } from 'discord.js';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { SlotDeliveryService, type SlotDeliveryContext } from './SlotDeliveryService.js';
@@ -717,6 +718,44 @@ describe('SlotDeliveryService', () => {
       const slot = buildSlotContext();
 
       await expect(service.persistPartialDelivery(partial, result, slot)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('endedMode', () => {
+    const endedMode: ModeEndedNotice = {
+      endedMode: 'offRecord',
+      remainingMode: 'normal',
+      scope: 'character',
+      endedAt: '2026-12-27T12:30:00.000Z',
+      ackMarkers: [
+        {
+          target: '550e8400-e29b-41d4-a716-446655440002',
+          switchName: 'incognito',
+          endsAt: '2026-12-27T12:30:00.000Z',
+        },
+      ],
+    };
+
+    it('passes endedMode to sendResponse on deliverSuccess when set and omits it when unset', async () => {
+      await service.deliverSuccess(buildSuccessResult(), buildSlotContext({ endedMode }));
+      expect(responseSender.sendResponse).toHaveBeenLastCalledWith(
+        expect.objectContaining({ endedMode })
+      );
+
+      await service.deliverSuccess(buildSuccessResult(), buildSlotContext());
+      const lastCall = vi.mocked(responseSender.sendResponse).mock.calls.at(-1)?.[0];
+      expect(lastCall).not.toHaveProperty('endedMode');
+    });
+
+    it('never passes endedMode to sendResponse on deliverError', async () => {
+      await service.deliverError(
+        'Error occurred',
+        { requestId: 'req-err', success: false, error: 'boom' },
+        buildSlotContext({ endedMode })
+      );
+
+      const lastCall = vi.mocked(responseSender.sendResponse).mock.calls.at(-1)?.[0];
+      expect(lastCall).not.toHaveProperty('endedMode');
     });
   });
 
