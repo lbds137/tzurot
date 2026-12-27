@@ -3,9 +3,11 @@ id: TASK-1985
 title: >-
   Text a person shares with > or a forward counts for facts and recall, marked
   as shared
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-27T19:47:36Z'
+updated_date: '2026-12-27T21:57:55Z'
 labels:
   - area:ai-worker
   - size:M
