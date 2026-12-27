@@ -96,6 +96,38 @@ describe('resolveUserContext', () => {
     expect(result.turnMode).toEqual(turnMode);
   });
 
+  it('passes optional endedMode through unchanged', async () => {
+    const endedMode = {
+      endedMode: 'incognito' as const,
+      remainingMode: 'normal' as const,
+      scope: 'character' as const,
+      endedAt: '2026-12-27T12:00:00.000Z',
+      ackMarkers: [
+        {
+          target: '550e8400-e29b-41d4-a716-446655440002',
+          switchName: 'incognito' as const,
+          endsAt: '2026-12-27T12:00:00.000Z',
+        },
+      ],
+    };
+    const deps = depsWith(vi.fn().mockResolvedValue({ ok: true, data: { ...OK_DATA, endedMode } }));
+    const user = { id: 'discord-123', username: 'alice' };
+
+    const result = await resolveUserContext(user, createMockPersonality(), 'Alice', deps);
+
+    expect(result.endedMode).toEqual(endedMode);
+  });
+
+  it('throws when the routing-context response omits turnMode', async () => {
+    const { turnMode: _omitted, ...withoutTurnMode } = OK_DATA;
+    const deps = depsWith(vi.fn().mockResolvedValue({ ok: true, data: withoutTurnMode }));
+    const user = { id: 'discord-123', username: 'alice' };
+
+    await expect(resolveUserContext(user, createMockPersonality(), 'Alice', deps)).rejects.toThrow(
+      'Routing context response missing turnMode'
+    );
+  });
+
   it('parses an ISO contextEpoch into a Date', async () => {
     const deps = depsWith(
       vi.fn().mockResolvedValue({

@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { buildFooterLines } from '@tzurot/common-types/constants/footerLines';
+import { stripBotFooters } from '@tzurot/common-types/utils/discord';
 import type { Redis } from 'ioredis';
 
 const mockResolveRoutingContext = vi.fn();
@@ -44,6 +46,11 @@ vi.mock('@tzurot/identity', async () => {
 import { handleRoutingContextCreate } from './routingContextCreate.js';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 import { MemoryModeSessionManager } from '../../services/MemoryModeSessionManager.js';
+import {
+  ackModeEndedMarkers,
+  buildModeEndedKey,
+  serializeModeEndedValue,
+} from '../../services/modeEndedStore.js';
 
 const VALID_BODY = {
   discordId: '278863839632818186',
@@ -64,9 +71,26 @@ const store = new Map<string, string>();
 const fakeRedis = {
   get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
   mget: vi.fn((keys: string[]) => Promise.resolve(keys.map(key => store.get(key) ?? null))),
-  setex: vi.fn((key: string, _ttl: number, value: string) =>
-    Promise.resolve(store.set(key, value))
-  ),
+  setex: vi.fn((key: string, _ttl: number, value: string) => {
+    store.set(key, value);
+    return Promise.resolve('OK');
+  }),
+  del: vi.fn((...keys: string[]) => {
+    let deleted = 0;
+    for (const key of keys) {
+      if (store.delete(key)) {
+        deleted += 1;
+      }
+    }
+    return Promise.resolve(deleted);
+  }),
+  eval: vi.fn((_script: string, _numKeys: number, key: string, expectedValue: string) => {
+    if (store.get(key) === expectedValue) {
+      store.delete(key);
+      return Promise.resolve(1);
+    }
+    return Promise.resolve(0);
+  }),
 };
 const redis = fakeRedis as unknown as Redis;
 
@@ -115,6 +139,103 @@ describe('POST /api/internal/v1/routing-context', () => {
       leavesTrace: false,
       knowsYou: true,
     });
+    expect(response.body).not.toHaveProperty('endedMode');
+  });
+
+  it('returns endedMode after a timed mode expires and omits it after ack', async () => {
+    mockResolveRoutingContext.mockResolvedValue(RESOLVED);
+    const endedAt = new Date(Date.now() - 60_000).toISOString();
+    store.set(
+      buildModeEndedKey(VALID_BODY.discordId, VALID_BODY.personalityId, 'incognito'),
+      serializeModeEndedValue(endedAt)
+    );
+
+    const first = await request(buildApp()).post('/internal/v1/routing-context').send(VALID_BODY);
+
+    expect(first.status).toBe(200);
+    expect(first.body.turnMode).toEqual({
+      usesPast: true,
+      leavesTrace: true,
+      knowsYou: true,
+    });
+    expect(first.body.endedMode).toEqual({
+      endedMode: 'offRecord',
+      remainingMode: 'normal',
+      scope: 'character',
+      endedAt,
+      ackMarkers: [
+        {
+          target: VALID_BODY.personalityId,
+          switchName: 'incognito',
+          endsAt: endedAt,
+        },
+      ],
+    });
+
+    await ackModeEndedMarkers(redis, VALID_BODY.discordId, first.body.endedMode.ackMarkers);
+
+    const second = await request(buildApp()).post('/internal/v1/routing-context').send(VALID_BODY);
+
+    expect(second.status).toBe(200);
+    expect(second.body).not.toHaveProperty('endedMode');
+  });
+
+  it('real chain: expired timed session -> routing-context -> approved footer line -> stripBotFooters -> ack -> omitted', async () => {
+    mockResolveRoutingContext.mockResolvedValue(RESOLVED);
+    const baseMs = Date.parse('2026-12-27T12:00:00.000Z');
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseMs);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(baseMs);
+    try {
+      await new MemoryModeSessionManager(redis, 'incognito').enable(
+        VALID_BODY.discordId,
+        VALID_BODY.personalityId,
+        '30m'
+      );
+      const endedAtMs = baseMs + 30 * 60 * 1000;
+      const endedAt = new Date(endedAtMs).toISOString();
+      const unix = Math.floor(endedAtMs / 1000);
+
+      // Simulate Redis TTL expiring the live key while the ended marker remains.
+      vi.setSystemTime(endedAtMs + 1_000);
+      nowSpy.mockReturnValue(endedAtMs + 1_000);
+      store.delete(`incognito:${VALID_BODY.discordId}:${VALID_BODY.personalityId}`);
+
+      const first = await request(buildApp()).post('/internal/v1/routing-context').send(VALID_BODY);
+      expect(first.status).toBe(200);
+      const ended = first.body.endedMode;
+      expect(ended).toMatchObject({
+        endedMode: 'offRecord',
+        remainingMode: 'normal',
+        scope: 'character',
+        endedAt,
+      });
+
+      const lines = buildFooterLines({
+        style: 'off',
+        modeEnded: {
+          endedMode: ended.endedMode,
+          remainingMode: ended.remainingMode,
+          scope: ended.scope,
+          characterName: 'Nyx',
+          endedAt: ended.endedAt,
+        },
+      });
+      const expectedLine = `🤫 Off the record with Nyx ended <t:${unix}:R>. From this reply on, chats are remembered again.`;
+      expect(lines).toEqual([expectedLine]);
+      expect(stripBotFooters(`Hello!\n-# ${lines[0]}`)).toBe('Hello!');
+
+      const deleted = await ackModeEndedMarkers(redis, VALID_BODY.discordId, ended.ackMarkers);
+      expect(deleted).toBe(1);
+
+      const second = await request(buildApp())
+        .post('/internal/v1/routing-context')
+        .send(VALID_BODY);
+      expect(second.status).toBe(200);
+      expect(second.body).not.toHaveProperty('endedMode');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns 503 and no mode when the store fails twice', async () => {

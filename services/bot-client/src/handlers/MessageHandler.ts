@@ -59,6 +59,24 @@ export interface MessageHandlerDeps {
   maintenanceFlag: MaintenanceFlag;
 }
 
+/** Build the response-sender payload for a successful slash-command delivery. */
+function buildSlashSendPayload(
+  content: string,
+  result: LLMGenerationResult,
+  jobContext: SlashJobContext
+): Parameters<DiscordResponseSender['sendResponse']>[0] {
+  return {
+    content,
+    personality: jobContext.personality,
+    channel: jobContext.channel,
+    guildId: jobContext.guildId,
+    clientId: jobContext.clientId,
+    recipientUserId: jobContext.userId,
+    ...buildResultMetadataPassthrough(result),
+    ...(jobContext.endedMode !== undefined && { endedMode: jobContext.endedMode }),
+  };
+}
+
 export class MessageHandler {
   private readonly processors: IMessageProcessor[];
   private readonly responseSender: DiscordResponseSender;
@@ -405,26 +423,18 @@ export class MessageHandler {
     const {
       channel,
       guildId,
-      clientId,
       personality,
       personaId,
       userMessageTime,
       isWeighInMode,
-      userId,
       triggerMessageIds,
       turnMode,
     } = jobContext;
 
     try {
-      const { chunkMessageIds } = await this.responseSender.sendResponse({
-        content,
-        personality,
-        channel,
-        guildId,
-        clientId,
-        recipientUserId: userId,
-        ...buildResultMetadataPassthrough(result),
-      });
+      const { chunkMessageIds } = await this.responseSender.sendResponse(
+        buildSlashSendPayload(content, result, jobContext)
+      );
 
       // Persist the assistant response to conversation history — including
       // weigh-in/chime-in responses, so they survive once they age out of the

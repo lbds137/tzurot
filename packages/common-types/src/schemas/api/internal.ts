@@ -16,6 +16,7 @@ import {
 import { guildMemberInfoSchema } from '../../types/schemas/discord.js';
 import { SYNC_LIMITS } from '../../constants/timing.js';
 import { DISCORD_SNOWFLAKE } from '../../constants/discord.js';
+import { ModeEndedMarkerRefSchema, ModeEndedNoticeSchema } from '../../types/memory-modes.js';
 import { AccountExportJobStatusSchema } from './account.js';
 
 // ============================================================================
@@ -496,6 +497,8 @@ export const RoutingContextResponseSchema = z.object({
   contextEpoch: z.string().datetime().nullable(),
   /** The user's privacy mode for this turn, read once on arrival. */
   turnMode: turnModeSchema,
+  /** One-time notice when a timed privacy mode expired since the last reply. */
+  endedMode: ModeEndedNoticeSchema.optional(),
 });
 
 export type RoutingContextResponse = z.infer<typeof RoutingContextResponseSchema>;
@@ -990,5 +993,23 @@ export const PresetChangeNoticeAckRequestSchema = z.object({
 });
 
 export const PresetChangeNoticeAckResponseSchema = z.object({
+  deleted: z.number().int().nonnegative(),
+});
+
+// ============================================================================
+// POST /internal/mode-ended/ack
+// Service-only: names timed privacy-mode ended markers that were shown, so the
+// gateway compare-and-deletes exactly those marker versions.
+// ============================================================================
+
+/** Most ended-mode markers one ack request may carry (char + all × 2 switches). */
+export const MODE_ENDED_ACK_MAX_MARKERS = 4;
+
+export const ModeEndedAckRequestSchema = z.object({
+  discordId: DiscordSnowflakeSchema,
+  markers: z.array(ModeEndedMarkerRefSchema).min(1).max(MODE_ENDED_ACK_MAX_MARKERS),
+});
+
+export const ModeEndedAckResponseSchema = z.object({
   deleted: z.number().int().nonnegative(),
 });

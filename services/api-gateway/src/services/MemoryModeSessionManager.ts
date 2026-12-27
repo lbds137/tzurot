@@ -22,6 +22,7 @@ import {
   type MemoryModeDuration,
   type MemoryModeStatusResponse,
   MEMORY_MODE_DURATIONS,
+  MODE_ENDED_RETENTION_SECONDS,
 } from '@tzurot/common-types/types/memory-modes';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
@@ -30,6 +31,7 @@ import {
   parseSessionValue,
   scanSessionKeys,
 } from './memoryModeSessionKeys.js';
+import { buildModeEndedKey, serializeModeEndedValue } from './modeEndedStore.js';
 
 const logger = createLogger('MemoryModeSessionManager');
 
@@ -96,13 +98,20 @@ export class MemoryModeSessionManager {
     };
 
     const ttlSeconds = getTtlSeconds(duration);
+    const endedKey = buildModeEndedKey(userId, personalityId, this.mode);
 
-    if (ttlSeconds !== null) {
-      // Set with expiration
+    if (ttlSeconds !== null && expiresAt !== null) {
+      // Set with expiration and keep an ended marker for 24h past expiry
       await this.redis.setex(key, ttlSeconds, JSON.stringify(session));
+      await this.redis.setex(
+        endedKey,
+        ttlSeconds + MODE_ENDED_RETENTION_SECONDS,
+        serializeModeEndedValue(expiresAt)
+      );
     } else {
-      // No expiration (forever)
+      // No expiration (forever): remove any older timed ended marker
       await this.redis.set(key, JSON.stringify(session));
+      await this.redis.del(endedKey);
     }
 
     logger.info(
@@ -130,6 +139,7 @@ export class MemoryModeSessionManager {
   async disable(userId: string, personalityId: string): Promise<boolean> {
     const key = this.buildKey(userId, personalityId);
     const deleted = await this.redis.del(key);
+    await this.redis.del(buildModeEndedKey(userId, personalityId, this.mode));
 
     const wasActive = deleted > 0;
     logger.info(
