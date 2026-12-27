@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-27)**: 3.5.2 is live. Now: the full `TASK-1901` run (approved 2026-12-27), then the next units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.5.2 is live. The full `TASK-1901` run is on hold while the owner settles whether quoted text and forwards should give facts (2026-12-27). Next: the units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
 > **Version**: v3.5.2 — quoted text stays out of learned facts, data-export links are masked in request logs — merged to `main` 2026-12-27 19:42 UTC (PR 3143; no migration). Before it: v3.5.1, merged 2026-12-27 16:27 UTC (PR 3137). Earlier versions: the git tags. Unreleased on develop: the one-line notice after a timed privacy mode ends (#3140, `TASK-1942`).
 
