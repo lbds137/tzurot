@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Message } from 'discord.js';
 import type { TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import {
   ApiErrorCategory,
@@ -18,6 +19,7 @@ import {
 } from '@tzurot/common-types/constants/error';
 import {
   buildSlotContext,
+  buildSubmittedSlotOutcome,
   buildSyntheticErrorResult,
   buildRuntimeEntry,
   markTimedOutSlots,
@@ -180,6 +182,56 @@ describe('toSnapshot', () => {
     const snap = toSnapshot(entry);
 
     expect(snap.slots.map(slot => slot.turnMode)).toEqual([sessionMode, freshMode]);
+    clearTimeout(entry.timeoutHandle);
+  });
+
+  it('forwards endedMode through submitted outcome, partition, snapshot, and slot context', () => {
+    const endedMode: ModeEndedNotice = {
+      endedMode: 'incognito',
+      remainingMode: 'fresh',
+      scope: 'character',
+      endedAt: '2026-12-27T12:30:00.000Z',
+      ackMarkers: [
+        {
+          target: '550e8400-e29b-41d4-a716-446655440002',
+          switchName: 'incognito',
+          endsAt: '2026-12-27T12:30:00.000Z',
+        },
+      ],
+    };
+    const personality = buildPersonality('Alice');
+    const resolved = { personality, source: 'mention' as const, isAutoResponse: false };
+    const withEnded = buildSubmittedSlotOutcome(
+      {
+        kind: 'submitted',
+        jobId: 'job-Alice',
+        trackingContext: { personaId: 'persona-Alice', endedMode } as never,
+      },
+      resolved
+    );
+    const withoutEnded = buildSubmittedSlotOutcome(
+      {
+        kind: 'submitted',
+        jobId: 'job-Bob',
+        trackingContext: { personaId: 'persona-Bob' } as never,
+      },
+      { personality: buildPersonality('Bob'), source: 'mention', isAutoResponse: false }
+    );
+
+    expect(withEnded.endedMode).toEqual(endedMode);
+    expect(withoutEnded).not.toHaveProperty('endedMode');
+
+    const { runtimeSlots } = partitionSlotSubmissions([withEnded, withoutEnded]);
+    expect(runtimeSlots[0].endedMode).toEqual(endedMode);
+    expect(runtimeSlots[1]).not.toHaveProperty('endedMode');
+
+    const entry = buildEntry({ slots: runtimeSlots });
+    const snap = toSnapshot(entry);
+    expect(snap.slots[0].endedMode).toEqual(endedMode);
+    expect(snap.slots[1]).not.toHaveProperty('endedMode');
+
+    expect(buildSlotContext(entry, runtimeSlots[0]).endedMode).toEqual(endedMode);
+    expect(buildSlotContext(entry, runtimeSlots[1])).not.toHaveProperty('endedMode');
     clearTimeout(entry.timeoutHandle);
   });
 

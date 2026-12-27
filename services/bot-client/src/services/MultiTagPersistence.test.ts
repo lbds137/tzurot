@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import { TURN_MODE_ALL_OFF } from '@tzurot/common-types/types/schemas/message';
 import { MultiTagPersistence, type CoordinatorEntrySnapshot } from './MultiTagPersistence.js';
 
@@ -224,6 +225,39 @@ describe('MultiTagPersistence', () => {
         TURN_MODE_ALL_OFF,
       ]);
       expect(result.slots[2]).not.toHaveProperty('turnMode');
+    });
+
+    it('preserves valid slot endedMode, omits absent ones, and drops malformed ones without losing the entry', async () => {
+      const endedMode: ModeEndedNotice = {
+        endedMode: 'incognito',
+        remainingMode: 'offRecord',
+        scope: 'character',
+        endedAt: '2026-12-27T12:30:00.000Z',
+        ackMarkers: [
+          {
+            target: '550e8400-e29b-41d4-a716-446655440002',
+            switchName: 'fresh',
+            endsAt: '2026-12-27T12:30:00.000Z',
+          },
+        ],
+      };
+      const [first, second] = buildEntry().slots;
+      const entry = buildEntry({
+        slots: [
+          { ...first, endedMode },
+          { ...second, slotIndex: 1, jobId: 'job-B' },
+          { ...first, slotIndex: 2, jobId: 'job-C', endedMode: { endedMode: 'bogus' } as never },
+        ],
+      });
+      mockRedis.scan.mockResolvedValueOnce(['0', [`${REDIS_KEY_PREFIXES.MULTI_TAG_ENTRY}group-1`]]);
+      mockRedis.mget.mockResolvedValueOnce([JSON.stringify(entry)]);
+
+      const results = await persistence.scanAllEntries();
+
+      expect(results).toHaveLength(1);
+      expect(results[0].slots[0].endedMode).toEqual(endedMode);
+      expect(results[0].slots[1]).not.toHaveProperty('endedMode');
+      expect(results[0].slots[2].endedMode).toBeUndefined();
     });
 
     it('skips malformed JSON without crashing the scan', async () => {

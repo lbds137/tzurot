@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import type { Message, MessageContextMenuCommandInteraction } from 'discord.js';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import { TURN_MODE_ALL_OFF } from '@tzurot/common-types/types/schemas/message';
 import {
   type MessageJobContext,
@@ -474,6 +475,53 @@ describe('write → recover sequencing', () => {
     expect(recovered).toHaveLength(1);
     expect(recovered[0].turnMode).toEqual(TURN_MODE_ALL_OFF);
   });
+
+  const ENDED_MODE: ModeEndedNotice = {
+    endedMode: 'incognito',
+    remainingMode: 'normal',
+    scope: 'character',
+    endedAt: '2026-12-27T12:30:00.000Z',
+    ackMarkers: [
+      {
+        target: '550e8400-e29b-41d4-a716-446655440002',
+        switchName: 'incognito',
+        endsAt: '2026-12-27T12:30:00.000Z',
+      },
+    ],
+  };
+
+  it.each([
+    ['message', messageContext],
+    ['slash', slashContext],
+  ])('a %s context keeps its endedMode notice across the round trip', async (_kind, build) => {
+    const [recovered] = await roundTrip({ ...build(), endedMode: ENDED_MODE });
+
+    expect(recovered.endedMode).toEqual(ENDED_MODE);
+  });
+
+  it.each([
+    ['message', messageContext],
+    ['slash', slashContext],
+  ])('a %s context without endedMode round-trips without one', async (_kind, build) => {
+    const [recovered] = await roundTrip(build());
+
+    expect(recovered).not.toHaveProperty('endedMode');
+  });
+
+  it.each([
+    ['message', messageContext],
+    ['slash', slashContext],
+  ])(
+    'a %s snapshot with a malformed endedMode drops only the notice without losing the job',
+    async (_kind, build) => {
+      const recovered = await roundTrip({ ...build(), endedMode: ENDED_MODE }, stored => {
+        stored.endedMode = { endedMode: 'invalid' };
+      });
+
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0].endedMode).toBeUndefined();
+    }
+  );
 
   it('a system-default persona survives the round trip', async () => {
     // `personaId: ''` means "system default — no real persona", a legitimate
