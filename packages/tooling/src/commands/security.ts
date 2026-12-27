@@ -1,11 +1,11 @@
 /**
  * Security commands: enumerate open GitHub Dependabot advisories with the
- * six-way scope classification (`direct`, `direct-stale-lockfile`,
- * `transitive`, `direct+transitive`, `legacy-manifest`,
+ * seven-way scope classification (`direct`, `direct-stale-lockfile`,
+ * `transitive`, `direct+transitive`, `override-ceiling`, `legacy-manifest`,
  * `fixed-on-develop-pending-release`) that decides whether a Dependabot PR, a
- * normal bump, a legacy-manifest edit, a manual `pnpm.overrides` bump, or only
- * merging `develop` to `main` is needed. Implementation in
- * ../audits/advisories.ts.
+ * normal bump, raising a `pnpm.overrides` ceiling, a legacy-manifest edit, a
+ * manual `pnpm.overrides` bump, or only merging `develop` to `main` is needed.
+ * Implementation in ../audits/advisories.ts.
  */
 
 import type { CAC } from 'cac';
@@ -19,7 +19,7 @@ export function registerSecurityCommands(cli: CAC): void {
   cli
     .command(
       'security:advisories',
-      'List open Dependabot advisories with fix versions + scope (direct / direct-stale-lockfile / transitive / direct+transitive / legacy-manifest / fixed-on-develop-pending-release)'
+      'List open Dependabot advisories with fix versions + scope (direct / direct-stale-lockfile / transitive / direct+transitive / override-ceiling / legacy-manifest / fixed-on-develop-pending-release)'
     )
     .option('--json', 'Emit the advisory surface as JSON')
     .option(

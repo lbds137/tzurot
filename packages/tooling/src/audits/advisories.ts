@@ -4,14 +4,18 @@
  *
  * Reads the GitHub Dependabot *alerts* API — the same source
  * {@link collectSecuritySurface} counts — and keeps the full per-advisory
- * detail: severity, the first patched version, manifest path, and six-way
+ * detail: severity, the first patched version, manifest path, and seven-way
  * actionable scope: `direct`, `direct-stale-lockfile`, `transitive`,
- * `direct+transitive`, `legacy-manifest`, or `fixed-on-develop-pending-release`.
+ * `direct+transitive`, `override-ceiling`, `legacy-manifest`, or
+ * `fixed-on-develop-pending-release`.
  *
  * The scope is the actionable signal. `fixed-on-develop-pending-release` marks
  * workspace npm alerts that resolve vulnerable in `origin/main`'s lockfile but
  * have no vulnerable copy in `origin/develop`'s lockfile — already fixed on
  * `develop` and closing once merged to `main` (excluded from `--strict`).
+ * `override-ceiling` marks workspace npm alerts whose `firstPatched` version
+ * crosses an upper-bound ceiling in root `package.json`'s `pnpm.overrides` —
+ * `pnpm install` stays pinned below the fix until that cap is manually raised.
  * Dependabot opens PRs for `direct` deps automatically (including unparseable
  * ranges, which fall back to name-based `direct` so they remain `--strict`-
  * gating), and `direct-stale-lockfile` means every vulnerable lockfile copy
@@ -27,11 +31,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import chalk from 'chalk';
 import { PLANNING_DIR } from '../dev/boardPaths.js';
 import { GH_TIMEOUT_MS, describeGhFailure } from './health-extras.js';
+import { type BlockingOverride, findBlockingOverrides } from './advisories-overrides.js';
 import {
   type AdvisoryScope,
   type BranchLockfileKeys,
@@ -39,14 +42,21 @@ import {
   DIRECT_STALE_LOCKFILE,
   FIXED_ON_DEVELOP_PENDING_RELEASE,
   LEGACY_MANIFEST,
+  OVERRIDE_CEILING,
   classifyScope,
+  collectResolvedVersions,
+  collectVulnerableVersions,
   derivePendingRelease,
-  isExcludedDir,
   isExcludedManifestPath,
   parseLockfilePackageKeys,
 } from './advisories-scope.js';
+import {
+  collectDirectDependencies,
+  readLockfilePackageKeys,
+  readRootPnpmOverrides,
+} from './advisories-workspace.js';
 
-/** One open Dependabot advisory, enriched with its six-way actionable scope. */
+/** One open Dependabot advisory, enriched with its seven-way actionable scope. */
 export interface Advisory {
   /** Vulnerable package name (e.g. `protobufjs`). */
   package: string;
@@ -73,11 +83,19 @@ export interface Advisory {
   manifestPath?: string;
   /**
    * Pending release name when `scope` is `fixed-on-develop-pending-release`
-   * and derivable from `origin/develop` metadata (omitted otherwise).
+   * and derivable from `origin/develop` metadata (omitted otherwise). Either a
+   * `v`-prefixed semver from bumped `origin/develop:package.json` (e.g.
+   * `v3.0.0-beta.261`) or the raw `Next Release` heading label from `now.md`
+   * (e.g. `beta.261` or `v3.0.0-beta.262`).
    */
   pendingRelease?: string;
   /**
-   * Six-way actionable scope:
+   * Root `pnpm.overrides` entries whose upper bound blocks `firstPatched`.
+   * Populated when `scope` is `override-ceiling` and omitted otherwise.
+   */
+  blockingOverrides?: BlockingOverride[];
+  /**
+   * Seven-way actionable scope:
    * - `legacy-manifest`: alert manifest sits under an excluded directory (e.g.
    *   `tzurot-legacy/package.json`) — edit that manifest directly; root
    *   `pnpm.overrides` cannot reach it.
@@ -85,6 +103,10 @@ export interface Advisory {
    *   `origin/main`'s lockfile with no vulnerable copy in `origin/develop`'s
    *   lockfile — already fixed on `develop`, closes once merged to `main`, and
    *   excluded from `--strict`.
+   * - `override-ceiling`: workspace npm alert whose `firstPatched` version
+   *   crosses an upper-bound ceiling in root `package.json`'s `pnpm.overrides`
+   *   — `pnpm install` stays pinned below the fix until the cap is manually
+   *   raised.
    * - `direct`: npm dep declared in the workspace, and no resolved lockfile
    *   version falls in the vulnerable range (or the vulnerable range does not
    *   parse — deliberate fallback so the alert stays open and `--strict`-gating
@@ -209,115 +231,8 @@ function parseAlertNdjson(ndjson: string): RawAdvisory[] {
   return advisories;
 }
 
-/** Merge one package.json dependency block into the workspace declaration map. */
-function addDependencyBlock(
-  deps: Map<string, string[]>,
-  block: Record<string, unknown> | undefined
-): void {
-  if (block === undefined) {
-    return;
-  }
-  for (const [name, range] of Object.entries(block)) {
-    const ranges = deps.get(name) ?? [];
-    if (typeof range === 'string') {
-      ranges.push(range);
-    }
-    deps.set(name, ranges);
-  }
-}
-
-/**
- * Collect every dependency name and its declared version ranges across all
- * workspace package.json files. The declaration map records dependency KEYS,
- * not resolved package names — a package.json-level npm alias
- * (`"foo": "npm:realname@^1"`) is recorded under `foo`, so an advisory against
- * `realname` classifies `transitive` even though the alias pins it directly.
- */
-function collectDirectDependencies(rootDir: string): Map<string, string[]> {
-  const deps = new Map<string, string[]>();
-  for (const file of findPackageJsonFiles(rootDir)) {
-    let pkg: {
-      dependencies?: Record<string, unknown>;
-      devDependencies?: Record<string, unknown>;
-      peerDependencies?: Record<string, unknown>;
-      optionalDependencies?: Record<string, unknown>;
-    };
-    try {
-      pkg = JSON.parse(readFileSync(file, 'utf-8')) as typeof pkg;
-    } catch {
-      // A malformed/unreadable package.json (mid-merge-conflict, a WIP file, a
-      // permission hiccup) contributes no dep entries — skip it rather than let
-      // the throw discard the already-fetched advisory list (fail visible-not-blank).
-      continue;
-    }
-    for (const block of [
-      pkg.dependencies,
-      pkg.devDependencies,
-      pkg.peerDependencies,
-      pkg.optionalDependencies,
-    ]) {
-      addDependencyBlock(deps, block);
-    }
-  }
-  return deps;
-}
-
-/** Recursively find package.json files under the monorepo, skipping excluded dirs. */
-function findPackageJsonFiles(rootDir: string): string[] {
-  const results: string[] = [];
-  const walk = (dir: string): void => {
-    let entries: string[];
-    try {
-      entries = readdirSync(dir);
-    } catch {
-      return; // unreadable dir — skip, never throw the whole collection
-    }
-    for (const entry of entries) {
-      const full = join(dir, entry);
-      if (entry === 'package.json') {
-        results.push(full);
-        continue;
-      }
-      if (isExcludedDir(entry)) {
-        continue;
-      }
-      let isDirectory: boolean;
-      try {
-        isDirectory = statSync(full).isDirectory();
-      } catch {
-        continue; // dangling symlink / race — skip this entry, don't mask the report
-      }
-      if (isDirectory) {
-        walk(full);
-      }
-    }
-  };
-  walk(rootDir);
-  return results;
-}
-
 const GIT_SHOW_TIMEOUT_MS = 10_000;
 const GIT_SHOW_MAX_BUFFER = 10 * 1024 * 1024;
-
-/**
- * Read the `packages:` map of `pnpm-lock.yaml` and return the resolved
- * version keys, once per {@link collectOpenAdvisories} call — every advisory
- * looks up its versions from this same list rather than re-reading the file.
- *
- * Fail-soft by design: an unreadable or unparseable lockfile (a WIP file, a
- * merge-conflict marker) must not abort the whole advisory report — it simply
- * contributes no version keys, the same "fail visible-not-blank" contract
- * {@link collectDirectDependencies} already applies to package.json reads
- * (pinned by "classifies direct, without throwing, when the package is
- * declared but the lockfile read throws").
- */
-function readLockfilePackageKeys(rootDir: string): string[] {
-  try {
-    return parseLockfilePackageKeys(readFileSync(join(rootDir, 'pnpm-lock.yaml'), 'utf-8'));
-  } catch {
-    return [];
-  }
-}
 
 /** Bounded fail-soft reader for a file at a git ref (`<ref>:<path>`). */
 function readGitRefFile(rootDir: string, refSpec: string): string | null {
@@ -352,11 +267,12 @@ function readBranchLockfiles(rootDir: string): BranchLockfileKeys | undefined {
 }
 
 /**
- * Enumerate open Dependabot advisories, enriched with their six-way actionable
- * scope. Never throws — the alerts API is unreadable under the Actions token
- * (no workflow scope grants the Dependabot-alerts read; `security-events` is
- * code and secret scanning only) and in local checkouts without `gh` auth, and
- * the caller (health report, preflight) must degrade rather than break.
+ * Enumerate open Dependabot advisories, enriched with their seven-way
+ * actionable scope. Never throws — the alerts API is unreadable under the
+ * Actions token (no workflow scope grants the Dependabot-alerts read;
+ * `security-events` is code and secret scanning only) and in local checkouts
+ * without `gh` auth, and the caller (health report, preflight) must degrade
+ * rather than break.
  */
 export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
   try {
@@ -367,11 +283,13 @@ export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
     }
     const directDeps = collectDirectDependencies(rootDir);
     const packageKeys = readLockfilePackageKeys(rootDir);
+    const overrides = readRootPnpmOverrides(rootDir);
     const needsBranchCheck = rawAdvisories.some(
       raw => raw.ecosystem === 'npm' && !isExcludedManifestPath(raw.manifestPath)
     );
     const branchLockfiles = needsBranchCheck ? readBranchLockfiles(rootDir) : undefined;
     const advisories = rawAdvisories.map(raw => {
+      const scope = classifyScope(raw, directDeps, packageKeys, branchLockfiles, overrides);
       const enriched: Advisory = {
         package: raw.package,
         ecosystem: raw.ecosystem,
@@ -379,10 +297,20 @@ export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
         vulnerableRange: raw.vulnerableRange,
         firstPatched: raw.firstPatched,
         ghsaId: raw.ghsaId,
-        scope: classifyScope(raw, directDeps, packageKeys, branchLockfiles),
+        scope,
       };
       if (typeof raw.manifestPath === 'string' && raw.manifestPath.length > 0) {
         enriched.manifestPath = raw.manifestPath;
+      }
+      if (scope === OVERRIDE_CEILING) {
+        const versions = collectResolvedVersions(packageKeys, raw.package);
+        const vulnerableVersions = collectVulnerableVersions(versions, raw.vulnerableRange);
+        enriched.blockingOverrides = findBlockingOverrides(
+          raw,
+          overrides,
+          versions,
+          vulnerableVersions
+        );
       }
       return enriched;
     });
@@ -429,10 +357,12 @@ function compareAdvisories(a: Advisory, b: Advisory): number {
  * pending-release notice ahead of `firstPatched === null` (removing an unfixed
  * package on `develop` still resolves it). Excluded manifests
  * (`legacy-manifest`) must be edited directly regardless of ecosystem; for
- * workspace npm advisories, `direct` defers to Dependabot,
- * `direct-stale-lockfile` needs a normal direct bump or lockfile refresh, and
- * `transitive` / `direct+transitive` need a manual `pnpm.overrides` bump.
- * Non-npm workspace advisories get a generic pointer without `pnpm.overrides`.
+ * workspace npm advisories, `override-ceiling` requires raising the blocking
+ * `pnpm.overrides` upper bound after reviewing breaking changes, `direct`
+ * defers to Dependabot, `direct-stale-lockfile` needs a normal direct bump or
+ * lockfile refresh, and `transitive` / `direct+transitive` need a manual
+ * `pnpm.overrides` bump. Non-npm workspace advisories get a generic pointer
+ * without `pnpm.overrides`.
  */
 export function recommendedAction(advisory: Advisory): string {
   if (advisory.scope === FIXED_ON_DEVELOP_PENDING_RELEASE) {
@@ -452,6 +382,13 @@ export function recommendedAction(advisory: Advisory): string {
   }
   if (advisory.ecosystem !== 'npm') {
     return `Fix available (>=${advisory.firstPatched}) — update via the ${advisory.ecosystem} manifest`;
+  }
+  if (advisory.scope === OVERRIDE_CEILING) {
+    const entries =
+      advisory.blockingOverrides !== undefined && advisory.blockingOverrides.length > 0
+        ? advisory.blockingOverrides.map(o => `${o.key}: "${o.range}"`).join(', ')
+        : 'root pnpm.overrides';
+    return `Raise override ceiling to allow >=${advisory.firstPatched} (blocked by ${entries}; review breaking changes before raising the cap)`;
   }
   if (advisory.scope === 'direct') {
     return `Dependabot PR expected (bump to >=${advisory.firstPatched})`;
@@ -545,7 +482,7 @@ export function formatAdvisoriesReport(surface: AdvisorySurface): string {
   // Only workspace `transitive` and `direct+transitive` npm advisories need a
   // manual pnpm.overrides bump — `direct`, `direct-stale-lockfile`,
   // `legacy-manifest`, and `fixed-on-develop-pending-release` are handled
-  // without overrides.
+  // without overrides, and `override-ceiling` has its own summary line below.
   const needsOverride = surface.advisories.filter(
     a =>
       a.ecosystem === 'npm' &&
@@ -557,6 +494,17 @@ export function formatAdvisoriesReport(surface: AdvisorySurface): string {
       chalk.dim(
         `${needsOverride} npm advisor${needsOverride === 1 ? 'y needs' : 'ies need'} a manual ` +
           `pnpm.overrides bump (Dependabot can't PR a transitive-only advisory, or one where a vulnerable copy resolves outside workspace declarations).`
+      )
+    );
+  }
+  const crossesCeiling = surface.advisories.filter(
+    a => a.ecosystem === 'npm' && a.scope === OVERRIDE_CEILING && a.firstPatched !== null
+  ).length;
+  if (crossesCeiling > 0) {
+    lines.push(
+      chalk.dim(
+        `${crossesCeiling} npm advisor${crossesCeiling === 1 ? 'y crosses' : 'ies cross'} a pnpm.overrides ceiling ` +
+          `(pnpm install stays pinned below the fix until the cap is raised).`
       )
     );
   }

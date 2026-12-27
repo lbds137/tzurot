@@ -14,7 +14,9 @@ import {
   derivePendingRelease,
   classifyScope,
   FIXED_ON_DEVELOP_PENDING_RELEASE,
+  OVERRIDE_CEILING,
 } from './advisories-scope.js';
+import type { OverrideEntry } from './advisories-overrides.js';
 
 describe('isExcludedDir', () => {
   it('matches excluded directory basenames and ignores workspace directories', () => {
@@ -292,6 +294,236 @@ describe('classifyScope', () => {
       )
     ).toBe('transitive');
   });
+
+  it('prioritizes override-ceiling ahead of direct, direct-stale-lockfile, direct+transitive, and transitive', () => {
+    const overrides: OverrideEntry[] = [
+      {
+        key: 'protobufjs@<7.6.5',
+        packageName: 'protobufjs',
+        selectorRange: '<7.6.5',
+        targetRange: '>=7.6.5 <8.0.0',
+      },
+      {
+        key: 'direct-pkg',
+        packageName: 'direct-pkg',
+        targetRange: '^1.0.0',
+      },
+      {
+        key: 'stale-pkg@<5.0.0',
+        packageName: 'stale-pkg',
+        selectorRange: '<5.0.0',
+        targetRange: '>=5.0.0 <6.0.0',
+      },
+      {
+        key: 'both-pkg@<2.0.0',
+        packageName: 'both-pkg',
+        selectorRange: '<2.0.0',
+        targetRange: '>=2.0.0 <3.0.0',
+      },
+    ];
+    const directDeps = new Map([
+      ['direct-pkg', ['^1.0.0']],
+      ['stale-pkg', ['^5.0.0']],
+      ['both-pkg', ['^3.0.0']],
+    ]);
+
+    // Ahead of transitive
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+        },
+        directDeps,
+        ['protobufjs@7.6.5'],
+        undefined,
+        overrides
+      )
+    ).toBe(OVERRIDE_CEILING);
+
+    // Ahead of direct (lockfile absent -> range intersection matches)
+    expect(
+      classifyScope(
+        {
+          package: 'direct-pkg',
+          ecosystem: 'npm',
+          vulnerableRange: '< 2.0.0',
+          firstPatched: '2.0.0',
+        },
+        directDeps,
+        [],
+        undefined,
+        overrides
+      )
+    ).toBe(OVERRIDE_CEILING);
+
+    // Ahead of direct-stale-lockfile
+    expect(
+      classifyScope(
+        {
+          package: 'stale-pkg',
+          ecosystem: 'npm',
+          vulnerableRange: '< 6.0.0',
+          firstPatched: '6.0.0',
+        },
+        directDeps,
+        ['stale-pkg@5.1.0'],
+        undefined,
+        overrides
+      )
+    ).toBe(OVERRIDE_CEILING);
+
+    // Ahead of direct+transitive
+    expect(
+      classifyScope(
+        {
+          package: 'both-pkg',
+          ecosystem: 'npm',
+          vulnerableRange: '< 3.0.0',
+          firstPatched: '3.0.0',
+        },
+        directDeps,
+        ['both-pkg@2.5.0'],
+        undefined,
+        overrides
+      )
+    ).toBe(OVERRIDE_CEILING);
+  });
+
+  it('keeps legacy-manifest, non-npm, and fixed-on-develop-pending-release ahead of override-ceiling', () => {
+    const overrides: OverrideEntry[] = [
+      {
+        key: 'protobufjs@<7.6.5',
+        packageName: 'protobufjs',
+        selectorRange: '<7.6.5',
+        targetRange: '>=7.6.5 <8.0.0',
+      },
+    ];
+    const branchLockfiles = {
+      mainPackageKeys: ['protobufjs@7.6.5'],
+      developPackageKeys: ['protobufjs@8.0.0'],
+    };
+
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+          manifestPath: 'tzurot-legacy/package.json',
+        },
+        new Map(),
+        ['protobufjs@7.6.5'],
+        undefined,
+        overrides
+      )
+    ).toBe('legacy-manifest');
+
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'pip',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+        },
+        new Map(),
+        ['protobufjs@7.6.5'],
+        undefined,
+        overrides
+      )
+    ).toBe('transitive');
+
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+        },
+        new Map(),
+        ['protobufjs@7.6.5'],
+        branchLockfiles,
+        overrides
+      )
+    ).toBe(FIXED_ON_DEVELOP_PENDING_RELEASE);
+  });
+
+  it('stays non-ceiling when firstPatched fits inside the cap or overrides are omitted or empty', () => {
+    const overrides: OverrideEntry[] = [
+      {
+        key: 'protobufjs@<7.6.5',
+        packageName: 'protobufjs',
+        selectorRange: '<7.6.5',
+        targetRange: '>=7.6.5 <8.0.0',
+      },
+    ];
+    const directDeps = new Map([['protobufjs', ['^8.0.0']]]);
+
+    // Inside cap -> transitive (no direct dep) or direct+transitive (with direct dep)
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 7.9.0',
+          firstPatched: '7.9.0',
+        },
+        new Map(),
+        ['protobufjs@7.6.5'],
+        undefined,
+        overrides
+      )
+    ).toBe('transitive');
+
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 7.9.0',
+          firstPatched: '7.9.0',
+        },
+        directDeps,
+        ['protobufjs@7.6.5'],
+        undefined,
+        overrides
+      )
+    ).toBe('direct+transitive');
+
+    // Omitted or empty overrides -> stays transitive
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+        },
+        new Map(),
+        ['protobufjs@7.6.5']
+      )
+    ).toBe('transitive');
+
+    expect(
+      classifyScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+        },
+        new Map(),
+        ['protobufjs@7.6.5'],
+        undefined,
+        []
+      )
+    ).toBe('transitive');
+  });
 });
 
 describe('isFixedOnDevelopPendingRelease', () => {
@@ -414,5 +646,53 @@ describe('derivePendingRelease', () => {
       )
     ).toBeUndefined();
     expect(derivePendingRelease(null, null, null)).toBeUndefined();
+  });
+
+  it('does not treat a behind develop version as pending release when main is ahead (prerelease or stable)', () => {
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        JSON.stringify({ version: '3.0.0-beta.261' }),
+        '### 🚢 Next Release — beta.262\n'
+      )
+    ).toBe('beta.262');
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.0.0-beta.260' }),
+        JSON.stringify({ version: '3.0.0-beta.261' }),
+        null
+      )
+    ).toBeUndefined();
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.5.1' }),
+        JSON.stringify({ version: '3.5.2' }),
+        null
+      )
+    ).toBeUndefined();
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.5.1' }),
+        JSON.stringify({ version: '3.5.2' }),
+        '### 🚢 Next Release — v3.5.3\n'
+      )
+    ).toBe('v3.5.3');
+  });
+
+  it('falls back to now.md when package.json version strings are not valid semver', () => {
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: 'next' }),
+        JSON.stringify({ version: '3.5.2' }),
+        '### 🚢 Next Release — beta.265\n'
+      )
+    ).toBe('beta.265');
+    expect(
+      derivePendingRelease(
+        JSON.stringify({ version: '3.5.3' }),
+        JSON.stringify({ version: 'not-semver' }),
+        '### 🚢 Next Release — beta.265\n'
+      )
+    ).toBe('beta.265');
   });
 });
