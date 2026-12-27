@@ -3,9 +3,11 @@ id: TASK-1965
 title: >-
   Failed footer review leftovers: shared spacing, provider argument, test-only
   export
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-27T00:15:52Z'
+updated_date: '2026-12-27T01:15:40Z'
 labels:
   - area:ai-worker
   - size:S
