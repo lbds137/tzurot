@@ -16,13 +16,18 @@ if [ -t 0 ]; then PUSH_REFS=''; else PUSH_REFS=$(cat); fi
 CLOUD_VERDICT=$(printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-stamp-push-gate.sh 2>/dev/null) || CLOUD_VERDICT=none
 case "$CLOUD_VERDICT" in scratch | stamped) ;; *) CLOUD_VERDICT=none ;; esac
 
-# An untested push is allowed only to cloud-test/* scratch refs, where a cloud
-# VM runs the suite (TASK-1607). Before the branch-name check: cloud-test/ is
-# not a valid branch prefix there.
+# An untested push is allowed only to cloud-test/* or cloud-results/* scratch
+# refs, where a cloud VM runs the suite (TASK-1607) or stores sibling report
+# refs (TASK-1638). Before the branch-name check: those are not valid feature
+# branch prefixes there.
 if [ "$CLOUD_VERDICT" = scratch ]; then
-    echo "${YELLOW}Push targets cloud-test/* scratch refs only - the cloud VM runs the suite, skipping all checks${NC}"
+    echo "${YELLOW}Push targets cloud-test/* or cloud-results/* scratch refs only - skipping all checks${NC}"
     exit 0
 fi
+
+# 0b. Reject cloud-results/ outside cloud-test/* and cloud-results/* (TASK-1638).
+# Runs before the scratch/ branch-name skip so a non-cloud remote ref cannot bypass it.
+printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-results-push-gate.sh || exit 1
 
 # 1. Validate branch name (skip for main/develop/scratch)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)

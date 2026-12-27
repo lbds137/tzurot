@@ -73,6 +73,12 @@ check "deleting develop beside a scratch push is none" none "" "$(ref "$ZERO" re
 check "deleting a non-scratch ref beside a stamped push is none" none "$GOOD1" "$(ref "$ZERO" refs/heads/gone)"$'\n'"$(ref "$SHA1" refs/heads/feat/a)"$'\n'
 check "mix of scratch and non-scratch is none" none "" "$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'"$(ref "$SHA2" refs/heads/feat/x)"$'\n'
 check "mix of scratch and stamped is none" none "$GOOD1" "$(ref "$SHA1" refs/heads/cloud-test/a)"$'\n'"$(ref "$SHA1" refs/heads/feat/x)"$'\n'
+check "cloud-results ref only is scratch" scratch "" "$(ref "$SHA1" refs/heads/cloud-results/task-1/r1)"$'\n'
+check "bare cloud-results/ with no name is not scratch" none "" "$(ref "$SHA1" refs/heads/cloud-results/)"$'\n'
+check "cloud-results-lookalike branch is not scratch" none "" "$(ref "$SHA1" refs/heads/cloud-results-x)"$'\n'
+check "deleting a cloud-results ref alone is scratch" scratch "" "$(ref "$ZERO" refs/heads/cloud-results/task-1/r1)"$'\n'
+check "mix of cloud-results and cloud-test is scratch" scratch "" "$(ref "$SHA1" refs/heads/cloud-results/task-1/r1)"$'\n'"$(ref "$SHA2" refs/heads/cloud-test/a)"$'\n'
+check "mix of cloud-results and feat is none" none "" "$(ref "$SHA1" refs/heads/cloud-results/task-1/r1)"$'\n'"$(ref "$SHA2" refs/heads/feat/x)"$'\n'
 
 check "stamped tree is stamped" stamped "$GOOD1" "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
 check "stamped tree among other rows" stamped "$GOOD2$GOOD1" "$(ref "$SHA1" refs/heads/feat/x)"$'\n'
