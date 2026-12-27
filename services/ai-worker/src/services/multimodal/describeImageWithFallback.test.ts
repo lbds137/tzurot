@@ -1801,7 +1801,7 @@ describe('z.ai piggyback vision tier (walkFallbackChain)', () => {
 
   it('sets failureKind permanent when every tier fails fast with no usable key', async () => {
     const personality = makePersonality({ visionFallbackModels: [] });
-    mockResolveVisionAuth.mockResolvedValue({ kind: 'failFast' });
+    mockResolveVisionAuth.mockResolvedValue({ kind: 'failFast', provider: AIProvider.OpenRouter });
 
     const result = await describeImageWithFallback(
       attachment,
