@@ -290,6 +290,33 @@ describe('handleTestKey', () => {
     );
   });
 
+  it('should render a warning with the account message for ACCOUNT_PROBLEM, not "API Key Invalid"', async () => {
+    const accountMessage =
+      'z.ai reports an account billing or status issue — check your z.ai account';
+    stub.testWalletKey.mockResolvedValue(
+      makeOk(
+        mockTestWalletKeyResponse({
+          valid: false,
+          provider: AIProvider.ZaiCoding,
+          error: accountMessage,
+          errorCode: 'ACCOUNT_PROBLEM',
+        })
+      )
+    );
+
+    const context = createMockContext('zai-coding');
+    await handleTestKey(context);
+
+    expect(mockEditReply).toHaveBeenCalledWith({
+      content: `⚠️ ${accountMessage}`,
+    });
+    expect(mockEditReply).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        embeds: expect.anything(),
+      })
+    );
+  });
+
   it.each(['INVALID_KEY', 'QUOTA_EXCEEDED'] as const)(
     'should still render "API Key Invalid" for %s',
     async errorCode => {

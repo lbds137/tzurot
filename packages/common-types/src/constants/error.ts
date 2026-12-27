@@ -597,6 +597,8 @@ export const API_ERROR_SUBCODE = {
   MEMORY_BLOCKED: 'MEMORY_BLOCKED',
   /** A reroll commit was refused: an abort already ran for this attempt. */
   ATTEMPT_ABORTED: 'ATTEMPT_ABORTED',
+  /** `wallet/set` refused: the provider reports an account billing or status issue. */
+  ACCOUNT_PROBLEM: 'ACCOUNT_PROBLEM',
 } as const;
 
 /** Union of all defined sub-code values, for typing `ErrorResponse.code`. */

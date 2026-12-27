@@ -154,6 +154,22 @@ describe('validateZaiCodingKey', () => {
     expect(result.errorCode).toBe('TIMEOUT');
   });
 
+  it('returns UNKNOWN (HTTP 429) when reading a 429 body fails with a non-abort error', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => {
+        throw new Error('stream reset');
+      },
+    });
+    const result = await validateZaiCodingKey('zai-broken-body');
+    expect(result).toEqual({
+      valid: false,
+      errorCode: 'UNKNOWN',
+      error: 'HTTP 429',
+    });
+  });
+
   it('returns UNKNOWN for other non-2xx responses', async () => {
     mockFetch.mockResolvedValue({ ok: false, status: 500 });
     const result = await validateZaiCodingKey('zai-server-err');

@@ -27,8 +27,6 @@ import {
 } from '@tzurot/common-types/utils/zaiBusinessCodes';
 import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 
-export { classifyZaiBusinessError };
-
 const logger = createLogger('ZaiBusinessCodes');
 
 const BUSY_CLASS = 'busy' as const;

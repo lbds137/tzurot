@@ -26,18 +26,12 @@ import { VALIDATION_MESSAGES, type ApiKeyValidationResult } from './types.js';
 /** Read a 429 body for business-code classification, rethrowing `AbortError` so timeouts stay TIMEOUT. */
 async function readZaiErrorBody(response: Response): Promise<unknown> {
   try {
-    if (typeof response.text === 'function') {
-      const text = await response.text();
-      try {
-        return JSON.parse(text) as unknown;
-      } catch {
-        return text;
-      }
+    const text = await response.text();
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
     }
-    if (typeof response.json === 'function') {
-      return await response.json();
-    }
-    return null;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       throw error;
