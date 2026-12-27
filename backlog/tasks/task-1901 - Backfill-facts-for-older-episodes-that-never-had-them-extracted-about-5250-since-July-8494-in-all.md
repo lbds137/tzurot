@@ -61,4 +61,6 @@ Checked 2026-12-23 (docs/local/task-1901-older.ts): the July dev backfill did tr
 DECISION (Lila, 2026-12-23, question tool): "Yes, and the older ones too". The prod backfill may run once TASK-1910 is live in prod: a small batch first, check the counts, then the rest, all 8,499 episodes, about 25M tokens. No --since flag is needed.
 
 2026-12-27: TASK-1910 is live in prod (v3.2.0 onward), so the blocker is cleared. First small batch queued in prod 14:04 UTC with the owner yes: one character, 13 windows, 73 episodes, provider z.ai. A snapshot of its fact metadata was saved first, and the undo was tested on a throwaway local database. The remaining episodes need their own yes after the after-counts.
+
+HOLD 2026-12-27 14:47 EST: v3.5.2 (TASK-1972) is live, but Lila may want facts from quoted text such as song lyrics, and from forwarded messages. Nothing is queued. The run waits for that rule to be settled and live, and for a fresh yes from her.
 <!-- SECTION:NOTES:END -->
