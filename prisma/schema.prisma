@@ -898,6 +898,13 @@ model ConversationHistory {
   // multi-second under load (the gateway query_timeout incident). The deletion
   // pass scans it, bounded by created_at, only when a deletion was found.
   // Re-add only if a real containment query (@>, Prisma `path`/`has`) is introduced.
+  // NOTE: idx_conversation_history_proxy_repost_deferral is a PARTIAL index on
+  // (COALESCE(message_metadata->'proxyRepostDeferral'->>'lastCheckedAt', ''),
+  // (message_metadata->'proxyRepostDeferral'->>'deferredAt'), id)
+  // (WHERE deleted_at IS NULL AND role = 'user' AND jsonb_typeof(message_metadata) = 'object'
+  // AND message_metadata ? 'proxyRepostDeferral') managed via raw migration, backing
+  // the hourly deferred proxy-repost sweep (findDeferredRepostRows). Not declarable
+  // here — Prisma can't express partial/expression indexes.
   @@index([deletedAt]) // For cleanup queries and filtering soft-deleted messages
   @@map("conversation_history")
 }

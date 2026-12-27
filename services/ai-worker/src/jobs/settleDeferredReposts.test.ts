@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ZodError } from 'zod';
 
 const configMock = vi.hoisted(() => ({
   value: {
@@ -64,5 +65,13 @@ describe('triggerSettleDeferredReposts', () => {
   it('surfaces a non-2xx response as an error (job fails visibly)', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503, json: () => Promise.resolve({}) });
     await expect(triggerSettleDeferredReposts()).rejects.toThrow('HTTP 503');
+  });
+
+  it('throws a ZodError when the gateway returns an invalid summary payload', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ scanned: 'not-a-number' }),
+    });
+    await expect(triggerSettleDeferredReposts()).rejects.toBeInstanceOf(ZodError);
   });
 });

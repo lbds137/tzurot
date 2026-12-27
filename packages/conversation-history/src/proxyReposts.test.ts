@@ -126,6 +126,7 @@ describe('judgeMissingUserRows', () => {
       .mockResolvedValueOnce([{ id: 'row', discordMessageId: [ORIGINAL] }]);
 
     expect(await t.judge()).toEqual(KEPT);
+    expect(mockRecordProxyRepostDeferrals).not.toHaveBeenCalled();
     expect(t.update).toHaveBeenCalledWith({
       where: { id: 'row' },
       data: { discordMessageId: { set: [idAt(1), ORIGINAL] } },
@@ -211,6 +212,17 @@ describe('judgeMissingUserRows', () => {
       expect(await t.judge({ rows })).toEqual(DEFERRED);
       // Without a newest id it has no candidate, so no query for our own posts either.
       expect(t.findMany).not.toHaveBeenCalled();
+      expect(mockLoggerError).not.toHaveBeenCalled();
+      expect(mockRecordProxyRepostDeferrals).toHaveBeenCalledWith(t.prisma, [
+        {
+          rowId: 'row',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        },
+      ]);
     });
 
     it('when the move fails', async () => {
@@ -344,6 +356,7 @@ describe('judgeMissingUserRows', () => {
 
       expect(await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))] })).toEqual(DEFERRED);
       expect(t.lookup.mock.calls).toEqual([[idAt(1)]]);
+      expect(mockLoggerError).not.toHaveBeenCalled();
     });
 
     it('shares rate-limit cooldown across passes via rateLimit state', async () => {
@@ -382,13 +395,131 @@ describe('judgeMissingUserRows', () => {
       expect(t.lookup).toHaveBeenCalledTimes(2);
     });
 
-    it('asks the next post after an unavailable answer that is not a rate limit', async () => {
+    it('asks the next post after an unavailable answer that is not a rate limit and does not set rateLimit.until', async () => {
+      const rateLimit: RateLimitState = { until: 0 };
       t.lookup
         .mockResolvedValueOnce({ kind: 'unavailable', rateLimited: false })
         .mockResolvedValueOnce(found(idAt(2)));
 
-      expect(await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))] })).toEqual(KEPT);
+      expect(
+        await t.judge({ observedMessages: [post(idAt(1)), post(idAt(2))], rateLimit })
+      ).toEqual(KEPT);
       expect(t.lookup.mock.calls).toEqual([[idAt(1)], [idAt(2)]]);
+      expect(rateLimit.until).toBe(0);
+    });
+  });
+
+  describe('deferral persistence payload', () => {
+    it('records copyMayFollow=false when upperBound covers the repost window and excludes ruled-out candidates', async () => {
+      t.lookup
+        .mockResolvedValueOnce({ kind: 'not-found' })
+        .mockResolvedValueOnce({ kind: 'unavailable', rateLimited: false });
+
+      expect(
+        await t.judge({
+          observedMessages: [post(idAt(1)), post(idAt(2))],
+          upperBound: snowflake(BASE + PROXY_REPOST.REPOST_WINDOW_MS),
+        })
+      ).toEqual(DEFERRED);
+
+      expect(mockRecordProxyRepostDeferrals).toHaveBeenCalledWith(t.prisma, [
+        {
+          rowId: 'row',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            deferredMessageId: ORIGINAL,
+            candidateCopyIds: [idAt(2)],
+            copyMayFollow: false,
+          },
+        },
+      ]);
+    });
+
+    it('records copyMayFollow=true when upperBound is inside the repost window or null', async () => {
+      const beforeEnd = snowflake(BASE + PROXY_REPOST.REPOST_WINDOW_MS - 1);
+      expect(await t.judge({ observedMessages: [], upperBound: beforeEnd })).toEqual(DEFERRED);
+      expect(mockRecordProxyRepostDeferrals).toHaveBeenLastCalledWith(t.prisma, [
+        {
+          rowId: 'row',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            deferredMessageId: ORIGINAL,
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        },
+      ]);
+
+      expect(await t.judge({ observedMessages: [], upperBound: null })).toEqual(DEFERRED);
+      expect(mockRecordProxyRepostDeferrals).toHaveBeenLastCalledWith(t.prisma, [
+        {
+          rowId: 'row',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            deferredMessageId: ORIGINAL,
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        },
+      ]);
+    });
+
+    it('omits deferredMessageId when discordMessageId[0] is invalid or absent', async () => {
+      expect(
+        await t.judge({
+          rows: [{ id: 'row-invalid-first', discordMessageId: ['not-a-snowflake', ORIGINAL] }],
+          observedMessages: [],
+          upperBound: null,
+        })
+      ).toEqual({ kept: [], deferred: ['row-invalid-first'], gone: [] });
+
+      const recorded = mockRecordProxyRepostDeferrals.mock.calls[0][1] as {
+        rowId: string;
+        deferral: Record<string, unknown>;
+      }[];
+      expect(recorded).toEqual([
+        {
+          rowId: 'row-invalid-first',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        },
+      ]);
+      expect('deferredMessageId' in recorded[0].deferral).toBe(false);
+    });
+
+    it('records candidates and copyMayFollow=true when ownPostIds fails or lookup throws, capping candidateCopyIds', async () => {
+      t.findMany.mockRejectedValueOnce(new Error('db down'));
+      const manyPosts = Array.from({ length: PROXY_REPOST.DEFERRED_MAX_CANDIDATES + 5 }, (_, i) =>
+        post(snowflake(BASE + 100 + i).toString())
+      );
+
+      expect(await t.judge({ observedMessages: manyPosts })).toEqual(DEFERRED);
+      const recorded = mockRecordProxyRepostDeferrals.mock.calls[0][1] as {
+        rowId: string;
+        deferral: { candidateCopyIds: string[]; copyMayFollow: boolean };
+      }[];
+      expect(recorded[0].deferral.candidateCopyIds).toHaveLength(
+        PROXY_REPOST.DEFERRED_MAX_CANDIDATES
+      );
+      expect(recorded[0].deferral.copyMayFollow).toBe(true);
+
+      mockRecordProxyRepostDeferrals.mockClear();
+      t.lookup.mockRejectedValueOnce(new Error('boom'));
+      expect(await t.judge({ observedMessages: [post(idAt(1))] })).toEqual(DEFERRED);
+      expect(mockRecordProxyRepostDeferrals).toHaveBeenCalledWith(t.prisma, [
+        {
+          rowId: 'row',
+          deferral: {
+            deferredAt: new Date(NOW).toISOString(),
+            deferredMessageId: ORIGINAL,
+            candidateCopyIds: [idAt(1)],
+            copyMayFollow: true,
+          },
+        },
+      ]);
     });
   });
 
@@ -525,6 +656,13 @@ describe('judgeMissingUserRows', () => {
         expect.objectContaining({ lookups: 1, lookupsUnavailable: 0, keptCount: 1 }),
         'Kept missing user messages that were or may have been reposted'
       );
+    });
+
+    it('does not log info or record deferrals when every row is gone', async () => {
+      mockLoggerInfo.mockClear();
+      expect(await t.judge({ observedMessages: [] })).toEqual(GONE);
+      expect(mockLoggerInfo).not.toHaveBeenCalled();
+      expect(mockRecordProxyRepostDeferrals).not.toHaveBeenCalled();
     });
   });
 });

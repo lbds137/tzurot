@@ -69,30 +69,52 @@ describe('messageMetadataSchema proxyRepostDeferral', () => {
   const validDeferral = {
     deferredAt: '2026-06-01T12:00:00.000Z',
     deferredMessageId: '123456789012345678',
+    lastCheckedAt: '2026-06-01T13:00:00.000Z',
     candidateCopyIds: ['9876543210987654321'],
     copyMayFollow: false,
   };
 
-  it('accepts a valid deferral with or without deferredMessageId and leaves absent key absent', () => {
+  it('accepts a valid deferral with or without optional fields and leaves absent key absent', () => {
     const parsed = messageMetadataSchema.parse({ proxyRepostDeferral: validDeferral });
     expect(parsed.proxyRepostDeferral).toEqual(validDeferral);
 
-    const withoutMsgId = proxyRepostDeferralSchema.parse({
+    const minimal = proxyRepostDeferralSchema.parse({
       deferredAt: '2026-06-01T12:00:00.000Z',
       candidateCopyIds: [],
       copyMayFollow: true,
     });
-    expect(withoutMsgId.deferredMessageId).toBeUndefined();
+    expect(minimal.deferredMessageId).toBeUndefined();
+    expect(minimal.lastCheckedAt).toBeUndefined();
 
     const absent = messageMetadataSchema.parse({ incognito: false });
     expect('proxyRepostDeferral' in absent).toBe(false);
   });
 
-  it('rejects an invalid deferredAt timestamp', () => {
+  it('rejects invalid deferredAt or lastCheckedAt timestamps', () => {
     expect(
       proxyRepostDeferralSchema.safeParse({ ...validDeferral, deferredAt: 'not-a-timestamp' })
         .success
     ).toBe(false);
+    expect(
+      proxyRepostDeferralSchema.safeParse({ ...validDeferral, lastCheckedAt: 'not-a-timestamp' })
+        .success
+    ).toBe(false);
+  });
+
+  it('drops a malformed proxyRepostDeferral to undefined on messageMetadataSchema while preserving sibling keys', () => {
+    expect(proxyRepostDeferralSchema.safeParse({ deferredAt: 'bad' }).success).toBe(false);
+
+    const parsed = messageMetadataSchema.safeParse({
+      incognito: true,
+      proxyRepostDeferral: { deferredAt: 'bad' },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({
+        incognito: true,
+        proxyRepostDeferral: undefined,
+      });
+    }
   });
 
   it('rejects non-snowflake candidateCopyIds and deferredMessageId', () => {

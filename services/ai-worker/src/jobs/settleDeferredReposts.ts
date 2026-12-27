@@ -9,6 +9,10 @@
  */
 
 import { getConfig } from '@tzurot/common-types/config/config';
+import {
+  SettleDeferredRepostsResponseSchema,
+  type SettleDeferredRepostsResponse,
+} from '@tzurot/common-types/schemas/api/internal';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 
 const logger = createLogger('SettleDeferredRepostsJob');
@@ -16,7 +20,7 @@ const logger = createLogger('SettleDeferredRepostsJob');
 /** Internal route timeoutMs (30s) + transport headroom. */
 const SETTLE_TIMEOUT_MS = 35_000;
 
-export async function triggerSettleDeferredReposts(): Promise<unknown> {
+export async function triggerSettleDeferredReposts(): Promise<SettleDeferredRepostsResponse> {
   const config = getConfig();
   const gatewayUrl = config.GATEWAY_URL;
   if (gatewayUrl === undefined) {
@@ -39,7 +43,7 @@ export async function triggerSettleDeferredReposts(): Promise<unknown> {
     throw new Error(`Deferred repost settlement trigger failed: HTTP ${response.status}`);
   }
 
-  const summary: unknown = await response.json();
+  const summary = SettleDeferredRepostsResponseSchema.parse(await response.json());
   logger.debug({ summary }, 'Deferred repost settlement summary received');
   return summary;
 }

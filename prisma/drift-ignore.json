@@ -130,6 +130,11 @@
       "pattern": "DROP INDEX.*personality_aliases_user_alias_unique",
       "reason": "Partial unique index on (user_id, lower(alias)) WHERE user_id IS NOT NULL cannot be represented in Prisma schema",
       "action": "remove"
+    },
+    {
+      "pattern": "DROP INDEX.*idx_conversation_history_proxy_repost_deferral",
+      "reason": "Partial index with WHERE clause cannot be represented in Prisma schema (backs deferred proxy-repost settlement sweep)",
+      "action": "remove"
     }
   ],
   "documentation": {

@@ -311,6 +311,8 @@ export const proxyRepostDeferralSchema = z.object({
   deferredAt: z.string().datetime(),
   /** Row's first Discord message id when deferred; a change means the row was moved since deferral. */
   deferredMessageId: z.string().regex(DISCORD_SNOWFLAKE.PATTERN).optional(),
+  /** ISO timestamp of the last settlement sweep that queried PluralKit for this row. */
+  lastCheckedAt: z.string().datetime().optional(),
   candidateCopyIds: z
     .array(z.string().regex(DISCORD_SNOWFLAKE.PATTERN))
     .max(PROXY_REPOST.DEFERRED_MAX_CANDIDATES),
@@ -374,9 +376,11 @@ export const messageMetadataSchema = z.object({
   deletedMessageIds: z.array(z.string().regex(DISCORD_SNOWFLAKE.PATTERN)).optional(),
   /**
    * Deferral state recorded when a missing user row could not yet be judged
-   * reposted or deleted; cleared once moved or settled.
+   * reposted or deleted; cleared once moved or settled. A malformed value
+   * drops to `undefined` rather than failing the whole metadata blob and
+   * dropping sibling keys such as `incognito`.
    */
-  proxyRepostDeferral: proxyRepostDeferralSchema.optional(),
+  proxyRepostDeferral: proxyRepostDeferralSchema.optional().catch(undefined),
   // Future expansion: sentiment, mood, topic tags, etc.
 });
 

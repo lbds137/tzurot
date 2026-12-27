@@ -30,6 +30,7 @@ import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
 import { ConversationSyncService } from './ConversationSyncService.js';
 import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
+import { moveRowsToCopy } from './proxyReposts.js';
 
 const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const USER = uuid(1);
@@ -54,6 +55,7 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
   let base: number;
   const answers = new Map<string, ProxyMessageLookupResult>();
   let asked: string[];
+  let onLookup: ((id: string) => Promise<void>) | null;
   let editHooks: {
     writeMemoryContent: ReturnType<typeof vi.fn<ConversationSyncEditHooks['writeMemoryContent']>>;
     enqueueFactExtraction: ReturnType<
@@ -94,6 +96,7 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
     await prisma.conversationHistory.deleteMany();
     answers.clear();
     asked = [];
+    onLookup = null;
     nextId = 200;
     base = NOW.getTime() - 60 * 60_000;
     editHooks = {
@@ -104,6 +107,9 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
       prisma,
       async id => {
         asked.push(id);
+        if (onLookup !== null) {
+          await onLookup(id);
+        }
         return answers.get(id) ?? { kind: 'not-found' };
       },
       editHooks
@@ -139,7 +145,8 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
   }
 
   async function memoryWithFactOf(
-    messageId: string
+    messageId: string,
+    personalityId = PERSONALITY
   ): Promise<{ memoryId: string; factId: string }> {
     const memoryId = uuid(nextId++);
     const factId = uuid(nextId++);
@@ -147,7 +154,7 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
       data: {
         id: memoryId,
         personaId: PERSONA,
-        personalityId: PERSONALITY,
+        personalityId,
         content: `memory ${memoryId}`,
         senders: [],
         channelId: CHANNEL,
@@ -157,7 +164,7 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
     await prisma.memoryFact.create({
       data: {
         id: factId,
-        personalityId: PERSONALITY,
+        personalityId,
         personaId: PERSONA,
         statement: 'Fact from deferred message',
         tier: 'observed',
@@ -168,12 +175,12 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
     return { memoryId, factId };
   }
 
-  async function pendingOf(messageId: string): Promise<void> {
+  async function pendingOf(messageId: string, personalityId = PERSONALITY): Promise<void> {
     await prisma.pendingMemory.create({
       data: {
         id: uuid(nextId++),
         personaId: PERSONA,
-        personalityId: PERSONALITY,
+        personalityId,
         text: 'waiting',
         metadata: { channelId: CHANNEL, messageIds: [messageId] },
       },
@@ -436,5 +443,293 @@ describe('settling deferred PluralKit-missing user rows (component)', () => {
       cleared: 0,
     });
     expect((await rowOf(original)).deletedAt).toBeInstanceOf(Date);
+  });
+
+  it('prunes 10 ruled-out candidates on sweep 1 for a 12-candidate head row and settles it on sweep 2', async () => {
+    const original = await userRow(0);
+    const row = await rowOf(original);
+    const candidates = Array.from({ length: PROXY_REPOST.DEFERRED_SWEEP_MAX_LOOKUPS + 2 }, (_, i) =>
+      idAt(i + 1)
+    );
+    const matchingCopy = candidates[candidates.length - 1];
+    answers.set(matchingCopy, { kind: 'found', copyId: matchingCopy, originalId: original });
+
+    await prisma.$executeRaw`
+      UPDATE conversation_history
+      SET message_metadata = ${JSON.stringify({
+        proxyRepostDeferral: {
+          deferredAt: NOW.toISOString(),
+          deferredMessageId: original,
+          candidateCopyIds: candidates,
+          copyMayFollow: false,
+        },
+      })}::jsonb
+      WHERE id = ${row.id}::uuid
+    `;
+
+    // Sweep 1 checks the first 10 candidates (all not-found), prunes them, and stops at budget.
+    const sweep1 = await sync.settleDeferredRows(NOW.getTime() + 60 * 60_000);
+    expect(sweep1).toEqual({
+      scanned: 1,
+      kept: 0,
+      forgotten: 0,
+      stillDeferred: 1,
+      cleared: 0,
+    });
+    const afterSweep1 = await rowOf(original);
+    expect(
+      (afterSweep1.messageMetadata as { proxyRepostDeferral?: { candidateCopyIds: string[] } })
+        ?.proxyRepostDeferral?.candidateCopyIds
+    ).toEqual(candidates.slice(PROXY_REPOST.DEFERRED_SWEEP_MAX_LOOKUPS));
+
+    // Sweep 2 checks the remaining 2 candidates, finds matchingCopy, and moves the row.
+    const sweep2 = await sync.settleDeferredRows(NOW.getTime() + 2 * 60 * 60_000);
+    expect(sweep2).toEqual({
+      scanned: 1,
+      kept: 1,
+      forgotten: 0,
+      stillDeferred: 0,
+      cleared: 0,
+    });
+    const afterSweep2 = await rowOf(original);
+    expect(afterSweep2.discordMessageId).toEqual([matchingCopy, original]);
+    expect(
+      (afterSweep2.messageMetadata as Record<string, unknown> | null)?.proxyRepostDeferral
+    ).toBeUndefined();
+  });
+
+  it('preserves a row, its memory, and pending memory when moveRowsToCopy runs concurrently during sweep judgment', async () => {
+    const original = await userRow(0);
+    const { memoryId } = await memoryWithFactOf(original);
+    await pendingOf(original);
+    const copy = repost(1);
+
+    // Defer the row inside the 10s repost window.
+    await sync.runSync(CHANNEL, PERSONALITY, [plain(-60)], idAt(5));
+
+    // While the 24h sweep is judging `original`, a concurrent sync/live-delete moves the row to `copy`.
+    let movedConcurrently = false;
+    onLookup = async () => {
+      if (!movedConcurrently) {
+        movedConcurrently = true;
+        await moveRowsToCopy(prisma, {
+          channelId: CHANNEL,
+          originalId: original,
+          copyId: copy.id,
+        });
+      }
+    };
+
+    const settled = await sync.settleDeferredRows(
+      NOW.getTime() + PROXY_REPOST.DEFERRED_SETTLE_AFTER_MS
+    );
+
+    expect(settled.forgotten).toBe(0);
+    const survivor = await rowOf(original);
+    expect(survivor.deletedAt).toBeNull();
+    expect(survivor.discordMessageId).toEqual([copy.id, original]);
+    expect((await prisma.memory.findUniqueOrThrow({ where: { id: memoryId } })).visibility).toBe(
+      'normal'
+    );
+    expect(await prisma.pendingMemory.count()).toBe(1);
+  });
+
+  it('safely ignores live user rows carrying non-object JSONB or NULL message_metadata', async () => {
+    const arrMsg = await userRow(1);
+    const strMsg = await userRow(2);
+    const nullMsg = await userRow(3);
+    const arrRow = await rowOf(arrMsg);
+    const strRow = await rowOf(strMsg);
+    const nullRow = await rowOf(nullMsg);
+
+    await prisma.$executeRaw`
+      UPDATE conversation_history SET message_metadata = '[]'::jsonb WHERE id = ${arrRow.id}::uuid
+    `;
+    await prisma.$executeRaw`
+      UPDATE conversation_history SET message_metadata = '"str"'::jsonb WHERE id = ${strRow.id}::uuid
+    `;
+    await prisma.$executeRaw`
+      UPDATE conversation_history SET message_metadata = NULL WHERE id = ${nullRow.id}::uuid
+    `;
+
+    const settled = await sync.settleDeferredRows(NOW.getTime() + 60_000);
+    expect(settled).toEqual({
+      scanned: 0,
+      kept: 0,
+      forgotten: 0,
+      stillDeferred: 0,
+      cleared: 0,
+    });
+  });
+
+  it('counts kept=1 and cleared=1 when two sibling personality rows for the same message are both deferred in one batch', async () => {
+    const original = await userRow(0, { personalityId: PERSONALITY });
+    await userRow(0, { personalityId: OTHER_PERSONALITY });
+    const copy = repost(1);
+    answers.set(copy.id, UNAVAILABLE);
+
+    // Both personalities defer the same original Discord message.
+    await syncSeeing([copy], PERSONALITY);
+    await syncSeeing([copy], OTHER_PERSONALITY);
+
+    answers.set(copy.id, { kind: 'found', copyId: copy.id, originalId: original });
+    const settled = await sync.settleDeferredRows(NOW.getTime() + 60 * 60_000);
+
+    expect(settled).toEqual({
+      scanned: 2,
+      kept: 1,
+      forgotten: 0,
+      stillDeferred: 0,
+      cleared: 1,
+    });
+    for (const personalityId of [PERSONALITY, OTHER_PERSONALITY]) {
+      const moved = await rowOf(original, personalityId);
+      expect(moved.discordMessageId).toEqual([copy.id, original]);
+      expect(
+        (moved.messageMetadata as Record<string, unknown> | null)?.proxyRepostDeferral
+      ).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['matched candidate row first, empty copyMayFollow row second', true],
+    ['empty copyMayFollow row first, matched candidate row second', false],
+  ] as const)(
+    'preserves both characters rows, memories, and pending memories in one 24h+ sweep when sibling rows hold different candidates (%s)',
+    async (_label, candidateRowFirst) => {
+      const original = await userRow(0, { personalityId: PERSONALITY });
+      await userRow(0, { personalityId: OTHER_PERSONALITY });
+      const copy = repost(1);
+      const memA = await memoryWithFactOf(original, PERSONALITY);
+      const memB = await memoryWithFactOf(original, OTHER_PERSONALITY);
+      await pendingOf(original, PERSONALITY);
+      await pendingOf(original, OTHER_PERSONALITY);
+
+      const rowA = await rowOf(original, PERSONALITY);
+      const rowB = await rowOf(original, OTHER_PERSONALITY);
+      const earlier = new Date(NOW.getTime() - 1_000).toISOString();
+      const later = NOW.toISOString();
+
+      await prisma.$executeRaw`
+        UPDATE conversation_history
+        SET message_metadata = ${JSON.stringify({
+          proxyRepostDeferral: {
+            deferredAt: candidateRowFirst ? earlier : later,
+            deferredMessageId: original,
+            candidateCopyIds: [copy.id],
+            copyMayFollow: false,
+          },
+        })}::jsonb
+        WHERE id = ${rowA.id}::uuid
+      `;
+      await prisma.$executeRaw`
+        UPDATE conversation_history
+        SET message_metadata = ${JSON.stringify({
+          proxyRepostDeferral: {
+            deferredAt: candidateRowFirst ? later : earlier,
+            deferredMessageId: original,
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        })}::jsonb
+        WHERE id = ${rowB.id}::uuid
+      `;
+
+      // PluralKit knows the copy id, while originalId returns not-found (so row B alone would judge 'gone' at 24h).
+      answers.set(copy.id, { kind: 'found', copyId: copy.id, originalId: original });
+
+      const settled = await sync.settleDeferredRows(
+        NOW.getTime() + PROXY_REPOST.DEFERRED_SETTLE_AFTER_MS
+      );
+
+      expect(settled.forgotten).toBe(0);
+      expect(settled.kept).toBe(1);
+      for (const personalityId of [PERSONALITY, OTHER_PERSONALITY]) {
+        const moved = await rowOf(original, personalityId);
+        expect(moved.deletedAt).toBeNull();
+        expect(moved.discordMessageId).toEqual([copy.id, original]);
+        expect(
+          (moved.messageMetadata as Record<string, unknown> | null)?.proxyRepostDeferral
+        ).toBeUndefined();
+      }
+      expect(
+        (await prisma.memory.findUniqueOrThrow({ where: { id: memA.memoryId } })).visibility
+      ).toBe('normal');
+      expect(
+        (await prisma.memory.findUniqueOrThrow({ where: { id: memB.memoryId } })).visibility
+      ).toBe('normal');
+      expect(await prisma.pendingMemory.count()).toBe(2);
+    }
+  );
+
+  it('rotates past 10 <24h copyMayFollow rows via lastCheckedAt so row 11 settles on sweep 2', async () => {
+    const count = PROXY_REPOST.DEFERRED_SWEEP_MAX_LOOKUPS;
+    const originals: string[] = [];
+    for (let i = 0; i < count + 1; i++) {
+      const orig = await userRow(i * 2);
+      originals.push(orig);
+      const row = await rowOf(orig);
+      await prisma.$executeRaw`
+        UPDATE conversation_history
+        SET message_metadata = ${JSON.stringify({
+          proxyRepostDeferral: {
+            deferredAt: new Date(NOW.getTime() + i * 1_000).toISOString(),
+            deferredMessageId: orig,
+            candidateCopyIds: [],
+            copyMayFollow: true,
+          },
+        })}::jsonb
+        WHERE id = ${row.id}::uuid
+      `;
+    }
+
+    const row11Original = originals[count];
+    const row11Copy = idAt(count * 2 + 1);
+    answers.set(row11Original, { kind: 'found', copyId: row11Copy, originalId: row11Original });
+
+    // Sweep 1 checks rows 1..10 (all not-found), stamps lastCheckedAt on them, and leaves row 11 untouched.
+    const sweep1Time = NOW.getTime() + 60 * 60_000;
+    const sweep1 = await sync.settleDeferredRows(sweep1Time);
+    expect(sweep1).toEqual({
+      scanned: count + 1,
+      kept: 0,
+      forgotten: 0,
+      stillDeferred: count + 1,
+      cleared: 0,
+    });
+    expect(asked).toEqual(originals.slice(0, count));
+    for (const orig of originals.slice(0, count)) {
+      const row = await rowOf(orig);
+      expect(
+        (row.messageMetadata as { proxyRepostDeferral?: { lastCheckedAt?: string } })
+          ?.proxyRepostDeferral?.lastCheckedAt
+      ).toBe(new Date(sweep1Time).toISOString());
+    }
+    expect(
+      (
+        (await rowOf(row11Original)).messageMetadata as {
+          proxyRepostDeferral?: { lastCheckedAt?: string };
+        }
+      )?.proxyRepostDeferral?.lastCheckedAt
+    ).toBeUndefined();
+
+    // Sweep 2 checks unchecked row 11 FIRST, finds its copy, and settles it.
+    asked = [];
+    const sweep2Time = NOW.getTime() + 2 * 60 * 60_000;
+    const sweep2 = await sync.settleDeferredRows(sweep2Time);
+    expect(asked[0]).toBe(row11Original);
+    expect(sweep2).toEqual({
+      scanned: count + 1,
+      kept: 1,
+      forgotten: 0,
+      stillDeferred: count,
+      cleared: 0,
+    });
+    const moved11 = await rowOf(row11Original);
+    expect(moved11.deletedAt).toBeNull();
+    expect(moved11.discordMessageId).toEqual([row11Copy, row11Original]);
+    expect(
+      (moved11.messageMetadata as Record<string, unknown> | null)?.proxyRepostDeferral
+    ).toBeUndefined();
   });
 });
