@@ -169,6 +169,10 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     reads: ['prisma/drift-ignore.json'],
     why: 'loaded at module import, so every importer (check-migration-safety, inspect-database) reads it',
   },
+  'deployment/dockerfile-sources.test.ts': {
+    reads: ['services/website/Dockerfile'],
+    why: 'reads the real website Dockerfile',
+  },
   'deployment/watch-patterns.test.ts': {
     reads: WATCH_PATTERN_READS,
     why: 'reads the real website Dockerfile; the other roots are COPY sources and ignore files the check stats',

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 
 vi.mock('../deployment/railway-api.js', () => ({
   assertRailwayServiceDeploymentReady: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('./rotate-env-context.js', () => ({
   assertServicesDeploymentReady: vi.fn(
     async (
       services: { id: string; name: string }[],
-      context: { environmentId: string; env: 'dev' | 'prod' }
+      context: { environmentId: string; env: RemoteEnvironment }
     ) => {
       const { assertRailwayServiceDeploymentReady } = await import('../deployment/railway-api.js');
       for (const svc of services) {
