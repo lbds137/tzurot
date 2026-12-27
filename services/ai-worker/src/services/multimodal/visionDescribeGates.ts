@@ -139,6 +139,24 @@ export const LONG_TTL_FAILURE_CATEGORIES: ReadonlySet<ApiErrorCategory> = new Se
  * `/settings apikey set`; a system-key (or unknown-source) failure uses the
  * non-blaming transient wording — the user can't act on a key they don't own.
  */
+/**
+ * Whether a failed vision category/source pair is transient (worth one delayed
+ * outer retry after a burst clears) rather than permanent (attachment-bound or
+ * a rejected user-owned API key).
+ */
+export function isTransientVisionFailure(
+  category: ApiErrorCategory,
+  apiKeySource: 'user' | 'system' | undefined
+): boolean {
+  if (LONG_TTL_FAILURE_CATEGORIES.has(category)) {
+    return false;
+  }
+  if (category === ApiErrorCategory.AUTHENTICATION && apiKeySource === 'user') {
+    return false;
+  }
+  return true;
+}
+
 export function buildFailureFallback(
   category: ApiErrorCategory,
   apiKeySource: 'user' | 'system' | undefined,
