@@ -329,11 +329,13 @@ describe('findDeferredRepostRows', () => {
 
   it('returns empty without querying when limit is non-positive', async () => {
     expect(await findDeferredRepostRows(prisma, 0)).toEqual([]);
+    expect(await findDeferredRepostRows(prisma, -1)).toEqual([]);
     expect(queryRaw).not.toHaveBeenCalled();
   });
 
-  it('queries live user rows with proxyRepostDeferral ordered oldest deferredAt first and maps columns', async () => {
+  it('queries live user rows matching the partial index predicate ordered least-recently-checked then oldest deferredAt first and maps columns', async () => {
     const createdAt = new Date('2026-06-01T10:00:00.000Z');
+    const createdAtIso = '2026-06-01T11:00:00.000Z';
     queryRaw.mockResolvedValue([
       {
         id: ROW_ID,
@@ -347,6 +349,13 @@ describe('findDeferredRepostRows', () => {
           },
         },
         created_at: createdAt,
+      },
+      {
+        id: 'a3f1c2d4-0000-4000-8000-000000000002',
+        channel_id: '123456789012345678',
+        discord_message_id: ['999999999999999998'],
+        message_metadata: { proxyRepostDeferral: { deferredAt: '2026-06-01T11:01:00.000Z' } },
+        created_at: createdAtIso,
       },
     ]);
 
@@ -366,14 +375,28 @@ describe('findDeferredRepostRows', () => {
         },
         createdAt,
       },
+      {
+        id: 'a3f1c2d4-0000-4000-8000-000000000002',
+        channelId: '123456789012345678',
+        discordMessageId: ['999999999999999998'],
+        messageMetadata: { proxyRepostDeferral: { deferredAt: '2026-06-01T11:01:00.000Z' } },
+        createdAt: new Date(createdAtIso),
+      },
     ]);
     const [strings, boundLimit] = queryRaw.mock.calls[0] as [string[], number];
     const sql = strings.join('');
     expect(sql).toContain('deleted_at IS NULL');
     expect(sql).toContain("role = 'user'");
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
     expect(sql).toContain("message_metadata ? 'proxyRepostDeferral'");
-    expect(sql).toContain("message_metadata->'proxyRepostDeferral'->>'deferredAt'");
-    expect(sql).toContain('ASC NULLS LAST');
+    expect(sql).toContain(
+      "COALESCE(message_metadata->'proxyRepostDeferral'->>'lastCheckedAt', '') ASC"
+    );
+    expect(sql).toContain(
+      "(message_metadata->'proxyRepostDeferral'->>'deferredAt') ASC NULLS LAST"
+    );
+    expect(sql).toContain('id ASC');
+    expect(sql).not.toContain('CASE');
     expect(boundLimit).toBe(100);
   });
 });

@@ -8,7 +8,7 @@
 
 import { PROXY_REPOST } from '@tzurot/common-types/constants/timing';
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
-import { type PrismaClient } from '@tzurot/common-types/services/prisma';
+import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   proxyRepostDeferralSchema,
   type ProxyRepostDeferral,
@@ -21,23 +21,31 @@ export interface DeferralRecordEntry {
   deferral: ProxyRepostDeferral;
 }
 
+/** Whether `metadata` is a plain JSON object carrying a `proxyRepostDeferral` key (valid or corrupt). */
+export function hasProxyRepostDeferralKey(metadata: unknown): boolean {
+  return (
+    typeof metadata === 'object' &&
+    metadata !== null &&
+    !Array.isArray(metadata) &&
+    Object.prototype.hasOwnProperty.call(metadata, 'proxyRepostDeferral')
+  );
+}
+
 /** Parse `messageMetadata.proxyRepostDeferral`, returning null when absent or invalid. */
 export function parseProxyRepostDeferral(metadata: unknown): ProxyRepostDeferral | null {
   if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) {
     return null;
   }
-  const raw = (metadata as Record<string, unknown>).proxyRepostDeferral;
-  if (raw === undefined) {
-    return null;
-  }
-  const parsed = proxyRepostDeferralSchema.safeParse(raw);
+  const parsed = proxyRepostDeferralSchema.safeParse(
+    (metadata as Record<string, unknown>).proxyRepostDeferral
+  );
   return parsed.success ? parsed.data : null;
 }
 
 /**
  * Merge an incoming deferral observation into an existing one:
  * - preserves the earliest `deferredAt` so repeated passes do not reset the settlement clock;
- * - preserves `existing.deferredMessageId` when already recorded;
+ * - preserves `existing.deferredMessageId` and `existing.lastCheckedAt` when already recorded;
  * - unions deduplicated `candidateCopyIds` capped at `PROXY_REPOST.DEFERRED_MAX_CANDIDATES`;
  * - keeps `copyMayFollow` false once any full-window pass establishes it.
  */
@@ -64,9 +72,11 @@ export function mergeProxyRepostDeferral(
   }
 
   const deferredMessageId = existing?.deferredMessageId ?? incoming.deferredMessageId;
+  const lastCheckedAt = existing?.lastCheckedAt ?? incoming.lastCheckedAt;
   return {
     deferredAt: existing?.deferredAt ?? incoming.deferredAt,
     ...(deferredMessageId !== undefined && { deferredMessageId }),
+    ...(lastCheckedAt !== undefined && { lastCheckedAt }),
     candidateCopyIds,
     copyMayFollow:
       existing === null ? incoming.copyMayFollow : existing.copyMayFollow && incoming.copyMayFollow,
@@ -75,8 +85,8 @@ export function mergeProxyRepostDeferral(
 
 function deferralsEqual(a: ProxyRepostDeferral, b: ProxyRepostDeferral): boolean {
   if (
-    a.deferredAt !== b.deferredAt ||
     a.deferredMessageId !== b.deferredMessageId ||
+    a.lastCheckedAt !== b.lastCheckedAt ||
     a.copyMayFollow !== b.copyMayFollow ||
     a.candidateCopyIds.length !== b.candidateCopyIds.length
   ) {
@@ -151,18 +161,20 @@ export async function recordProxyRepostDeferrals(
 }
 
 /**
- * Remove ruled-out candidate copy ids from a still-deferred row under a row
- * lock so concurrent moves or newly observed candidates are not overwritten.
+ * Persist post-sweep progress on a still-deferred row under a row lock:
+ * removes ruled-out candidate copy ids and/or stamps `lastCheckedAt` so
+ * concurrent moves or newly observed candidates are not overwritten.
  */
-export async function pruneDeferredCandidates(
+export async function updateDeferredAfterSweep(
   prisma: PrismaClient,
   input: {
     rowId: string;
     ruledOutIds: readonly string[];
+    checkedAt?: string;
     expectedFirstMessageId?: string;
   }
 ): Promise<void> {
-  if (input.ruledOutIds.length === 0) {
+  if (input.ruledOutIds.length === 0 && input.checkedAt === undefined) {
     return;
   }
   const ruledOutSet = new Set(input.ruledOutIds);
@@ -194,7 +206,11 @@ export async function pruneDeferredCandidates(
       return;
     }
     const remaining = existing.candidateCopyIds.filter(id => !ruledOutSet.has(id));
-    if (remaining.length === existing.candidateCopyIds.length) {
+    const nextLastCheckedAt = input.checkedAt ?? existing.lastCheckedAt;
+    if (
+      remaining.length === existing.candidateCopyIds.length &&
+      nextLastCheckedAt === existing.lastCheckedAt
+    ) {
       return;
     }
     const updated: ProxyRepostDeferral = {
@@ -202,6 +218,7 @@ export async function pruneDeferredCandidates(
       ...(existing.deferredMessageId !== undefined && {
         deferredMessageId: existing.deferredMessageId,
       }),
+      ...(nextLastCheckedAt !== undefined && { lastCheckedAt: nextLastCheckedAt }),
       candidateCopyIds: remaining,
       copyMayFollow: existing.copyMayFollow,
     };
@@ -209,10 +226,49 @@ export async function pruneDeferredCandidates(
       tx,
       row.id,
       { proxyRepostDeferral: updated },
-      { operation: 'proxy-repost-deferral-prune' }
+      { operation: 'proxy-repost-deferral-sweep-update' }
     );
     if (status === 'failed') {
-      throw new Error(`Failed to prune proxyRepostDeferral candidates for history row ${row.id}`);
+      throw new Error(`Failed to update proxyRepostDeferral for history row ${row.id}`);
     }
   }, mainPoolTransactionOptions());
+}
+
+/**
+ * Re-read planned rows under `lockHistoryRows` and keep only those that are
+ * still live, still carry `proxyRepostDeferral`, and still hold the expected
+ * first Discord message id (when one was recorded).
+ */
+export async function filterLockedDeferredRows<
+  T extends { id: string; discordMessageId: string[] },
+>(
+  tx: Pick<Prisma.TransactionClient, 'conversationHistory'>,
+  rows: readonly T[],
+  expectedDeferralFirstId: ReadonlyMap<string, string | undefined>
+): Promise<T[]> {
+  const plannedIds = rows.map(row => row.id);
+  const locked = await tx.conversationHistory.findMany({
+    where: { id: { in: plannedIds } },
+    select: {
+      id: true,
+      deletedAt: true,
+      discordMessageId: true,
+      messageMetadata: true,
+    },
+    take: plannedIds.length,
+  });
+  const lockedById = new Map(locked.map(row => [row.id, row]));
+  const liveRows: T[] = [];
+  for (const row of rows) {
+    const current = lockedById.get(row.id);
+    if (current?.deletedAt !== null || !hasProxyRepostDeferralKey(current.messageMetadata)) {
+      continue;
+    }
+    const expected = expectedDeferralFirstId.get(row.id);
+    if (expected !== undefined && current.discordMessageId[0] !== expected) {
+      continue;
+    }
+    liveRows.push({ ...row, discordMessageId: current.discordMessageId });
+  }
+  return liveRows;
 }

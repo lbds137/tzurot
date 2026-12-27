@@ -385,21 +385,23 @@ describe('forgetDeletedMessages', () => {
     mocks.plan.mockResolvedValue(reply({ memoryIds: ['m1'] }));
     const newer = new Date('2026-01-15T12:05:00.000Z');
     const older = new Date('2026-01-15T12:00:00.000Z');
+    const middle = new Date('2026-01-15T12:02:00.000Z');
     const { prisma, client } = makePrisma([
       row('a', 'assistant', { createdAt: newer }),
       row('b', 'user', { createdAt: older }),
+      row('c', 'user', { createdAt: middle }),
     ]);
     prisma.$queryRaw.mockResolvedValueOnce([{ id: 'q1' }, { id: 'q2' }]).mockResolvedValueOnce([]);
     // First $executeRaw is deleteUserPendings; second is removeStoredQuotes.
     prisma.$executeRaw.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
 
-    await forgetDeletedMessages(client, ['a', 'b']);
+    await forgetDeletedMessages(client, ['a', 'b', 'c']);
 
     // Call 0: findRowsQuoting with oldest planned createdAt minus lead budget and all discordIds.
     expect(prisma.$queryRaw.mock.calls[0][1]).toEqual(
       new Date(older.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS)
     );
-    expect(prisma.$queryRaw.mock.calls[0][2]).toEqual(['d-a', 'd-b']);
+    expect(prisma.$queryRaw.mock.calls[0][2]).toEqual(['d-a', 'd-b', 'd-c']);
 
     // removeStoredQuotes runs after memory.updateMany with quoting row ids and discordIds.
     const quoteWriteIdx = prisma.$executeRaw.mock.calls.findIndex(call =>
@@ -408,8 +410,8 @@ describe('forgetDeletedMessages', () => {
     expect(quoteWriteIdx).toBeGreaterThanOrEqual(0);
     expect(prisma.$executeRaw.mock.calls[quoteWriteIdx].slice(1)).toEqual([
       ['q1', 'q2'],
-      ['d-a', 'd-b'],
-      ['d-a', 'd-b'],
+      ['d-a', 'd-b', 'd-c'],
+      ['d-a', 'd-b', 'd-c'],
     ]);
     expect(prisma.$executeRaw.mock.invocationCallOrder[quoteWriteIdx]).toBeGreaterThan(
       prisma.memory.updateMany.mock.invocationCallOrder[0]
@@ -950,6 +952,213 @@ describe('forgetDeletedMessages', () => {
       await forgetDeletedMessages(client, ['a']);
 
       expect(prisma.conversationHistory.findMany).toHaveBeenCalledTimes(1);
+      expect(mocks.info.mock.calls[0][0]).not.toHaveProperty('quoteMemoriesCut');
+    });
+  });
+
+  describe('locked deferral recheck (options.expectedDeferralFirstId)', () => {
+    it('deletes rows still carrying proxyRepostDeferral with matching or undefined expected first id, using the locked discordMessageId', async () => {
+      const planned = [
+        row('u1', 'user', { discordMessageId: ['d-u1'] }),
+        row('u2', 'user', { discordMessageId: ['d-u2-old'] }),
+      ];
+      const { prisma, client } = makePrisma(planned);
+      prisma.conversationHistory.findMany.mockResolvedValueOnce(planned).mockResolvedValueOnce([
+        {
+          id: 'u1',
+          deletedAt: null,
+          discordMessageId: ['d-u1'],
+          messageMetadata: { proxyRepostDeferral: { deferredAt: '2026-06-01T10:00:00.000Z' } },
+        },
+        {
+          id: 'u2',
+          deletedAt: null,
+          discordMessageId: ['d-u2-fresh', ''],
+          messageMetadata: { proxyRepostDeferral: 'corrupt' },
+        },
+      ]);
+
+      const deleted = await forgetDeletedMessages(client, ['u1', 'u2'], [], undefined, {
+        expectedDeferralFirstId: new Map<string, string | undefined>([
+          ['u1', 'd-u1'],
+          ['u2', undefined],
+        ]),
+      });
+
+      expect(deleted).toBe(2);
+      expect(prisma.conversationHistory.findMany).toHaveBeenNthCalledWith(2, {
+        where: { id: { in: ['u1', 'u2'] } },
+        select: {
+          id: true,
+          deletedAt: true,
+          discordMessageId: true,
+          messageMetadata: true,
+        },
+        take: 2,
+      });
+      expect(prisma.memory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            messageIds: { hasSome: ['d-u1', 'd-u2-fresh'] },
+          }),
+        })
+      );
+      expect(prisma.conversationHistory.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['u1', 'u2'] }, deletedAt: null },
+        data: { deletedAt: expect.any(Date) },
+      });
+      expect(mocks.lockedWarn).toHaveBeenCalledWith(client, ['d-u1', 'd-u2-fresh']);
+    });
+
+    it('skips rows whose deferral was cleared or first id changed, excluding them from all writes and follow-up', async () => {
+      const other = { personaId: 'persona-2', personalityId: 'personality-2' };
+      const planned = [
+        row('u-keep', 'user', { content: 'keep deleted text' }),
+        row('u-moved', 'user', { ...other, content: 'rescued text' }),
+        row('a-cleared', 'assistant', { ...other }),
+      ];
+      mocks.plan.mockResolvedValueOnce(reply({ memoryIds: ['m-cleared'] }));
+      const { prisma, client } = makePrisma(planned);
+      prisma.conversationHistory.findMany
+        .mockResolvedValueOnce(planned)
+        .mockResolvedValueOnce([
+          {
+            id: 'u-keep',
+            deletedAt: null,
+            discordMessageId: ['d-u-keep'],
+            messageMetadata: { proxyRepostDeferral: {} },
+          },
+          {
+            id: 'u-moved',
+            deletedAt: null,
+            discordMessageId: ['d-copy', 'd-u-moved'],
+            messageMetadata: { proxyRepostDeferral: {} },
+          },
+          {
+            id: 'a-cleared',
+            deletedAt: null,
+            discordMessageId: ['d-a-cleared'],
+            messageMetadata: {},
+          },
+        ])
+        // Surviving quoting row fetch includes u-moved because it was skipped!
+        .mockResolvedValueOnce([
+          {
+            channelId: 'channel-1',
+            personalityId: 'personality-2',
+            personaId: 'persona-2',
+            discordMessageId: ['d-copy', 'd-u-moved'],
+            messageMetadata: {
+              referencedMessages: [{ discordMessageId: 'd-u-keep', content: 'keep deleted text' }],
+            },
+          },
+        ]);
+      prisma.conversationHistory.updateMany.mockResolvedValue({ count: 1 });
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'u-moved' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+      const deleted = await forgetDeletedMessages(
+        client,
+        ['u-keep', 'u-moved', 'a-cleared'],
+        [],
+        { writeMemoryContent },
+        {
+          expectedDeferralFirstId: new Map<string, string | undefined>([
+            ['u-keep', 'd-u-keep'],
+            ['u-moved', 'd-u-moved'],
+            ['a-cleared', 'd-a-cleared'],
+          ]),
+        }
+      );
+
+      expect(deleted).toBe(1);
+      // Only u-keep's memory & history are deleted; a-cleared's planned reply memory is NOT deleted.
+      expect(prisma.memory.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.memory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            messageIds: { hasSome: ['d-u-keep'] },
+          }),
+        })
+      );
+      expect(prisma.conversationHistory.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['u-keep'] }, deletedAt: null },
+        data: { deletedAt: expect.any(Date) },
+      });
+      // Surviving quoting row fetch asked for u-moved (not excluded since it survived).
+      expect(prisma.conversationHistory.findMany).toHaveBeenNthCalledWith(3, {
+        where: { id: { in: ['u-moved'] } },
+        select: {
+          channelId: true,
+          personalityId: true,
+          personaId: true,
+          discordMessageId: true,
+          messageMetadata: true,
+        },
+        take: 1,
+      });
+      // Post-commit digest mark runs only for u-keep's pair (2 pre-commit + 1 post-commit).
+      const digestWheres = prisma.personaPersonalityDigest.updateMany.mock.calls.map(
+        c => c[0].where
+      );
+      expect(digestWheres).toEqual([
+        { personaId: 'persona-1', personalityId: 'personality-1' },
+        other,
+        { personaId: 'persona-1', personalityId: 'personality-1' },
+      ]);
+      expect(mocks.lockedWarn).toHaveBeenCalledWith(client, ['d-u-keep']);
+    });
+
+    it('returns 0 and skips all writes and post-commit follow-up when every planned row is skipped by the deferral recheck', async () => {
+      const planned = [row('u1', 'user'), row('u2', 'user')];
+      const { prisma, client } = makePrisma(planned);
+      prisma.conversationHistory.findMany.mockResolvedValueOnce(planned).mockResolvedValueOnce([
+        {
+          id: 'u1',
+          deletedAt: null,
+          discordMessageId: ['d-copy', 'd-u1'],
+          messageMetadata: {},
+        },
+        {
+          id: 'u2',
+          deletedAt: new Date(),
+          discordMessageId: ['d-u2'],
+          messageMetadata: { proxyRepostDeferral: {} },
+        },
+      ]);
+      const writeMemoryContent = vi.fn().mockResolvedValue(true);
+
+      const deleted = await forgetDeletedMessages(
+        client,
+        ['u1', 'u2'],
+        [],
+        { writeMemoryContent },
+        {
+          expectedDeferralFirstId: new Map<string, string | undefined>([
+            ['u1', 'd-u1'],
+            ['u2', 'd-u2'],
+          ]),
+        }
+      );
+
+      expect(deleted).toBe(0);
+      expect(prisma.pendingMemory.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      expect(prisma.memory.updateMany).not.toHaveBeenCalled();
+      expect(prisma.conversationHistory.updateMany).not.toHaveBeenCalled();
+      // Only pre-commit markAll ran (1 call for the single pair), no post-commit markAll.
+      expect(prisma.personaPersonalityDigest.updateMany).toHaveBeenCalledTimes(1);
+      expect(mocks.lockedWarn).not.toHaveBeenCalled();
+      expect(mocks.facts).not.toHaveBeenCalled();
+      expect(writeMemoryContent).not.toHaveBeenCalled();
+      expect(mocks.info.mock.calls[0][0]).toMatchObject({
+        count: 0,
+        memoriesForgotten: 0,
+        quotesRemoved: 0,
+      });
       expect(mocks.info.mock.calls[0][0]).not.toHaveProperty('quoteMemoriesCut');
     });
   });
