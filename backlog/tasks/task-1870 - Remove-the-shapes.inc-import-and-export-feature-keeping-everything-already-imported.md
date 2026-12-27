@@ -3,10 +3,10 @@ id: TASK-1870
 title: >-
   Remove the shapes.inc import and export feature, keeping everything already
   imported
-status: Deferred
+status: Done
 assignee: []
 created_date: '2026-12-23T06:17:01Z'
-updated_date: '2026-12-26T15:01:09Z'
+updated_date: '2026-12-27T20:08:55Z'
 labels:
   - area:ai-worker
   - size:L
@@ -53,6 +53,5 @@ Left before Done: (1) the queue and download half of account export has not run 
 
 2026-12-26: dropped both blockers (TASK-1158, TASK-1763); the removal shipped in 3.2.0 without them. Only the dev account-export smoke is left. Read from dev Redis today: the weekly cooldown was armed 2026-12-19 23:06 UTC and ends 2026-12-26 23:06 UTC, so the first real run since the removal is the next bot-client start after that, or its daily check near 2026-12-27 19:52 UTC. An earlier note elsewhere said 12-31; that was wrong.
 
-Deferred trigger: after:2026-12-27
-event: the dev bot-client log line "Export-path smoke passed" from the export-smoke logger. On a pass, set Done; on a failure, back to To Do.
+2026-12-27: the dev export smoke passed at 2026-12-26 23:47:25 UTC, 41 minutes after the cooldown ended (dev bot-client log "Export-path smoke passed", job 6fa315ae-e93c-54f1-8c03-59989d58724f). That was the last item; all three are done.
 <!-- SECTION:NOTES:END -->
