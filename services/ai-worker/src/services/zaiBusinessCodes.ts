@@ -24,11 +24,10 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   classifyZaiBusinessError,
   describeZaiFailureChain,
-  type ZaiBusinessClass,
 } from '@tzurot/common-types/utils/zaiBusinessCodes';
 import type { ZaiPlanMeter } from './ZaiPlanMeter.js';
 
-export { classifyZaiBusinessError, type ZaiBusinessClass };
+export { classifyZaiBusinessError };
 
 const logger = createLogger('ZaiBusinessCodes');
 
