@@ -60,11 +60,13 @@ export type MessageMetadataMergeResult = 'updated' | 'missing' | 'failed';
 /**
  * Merge `patch` into a row's `message_metadata`, touching nothing else.
  *
- * `updated_at` is bumped EXPLICITLY because raw SQL bypasses Prisma's
- * `@updatedAt`, and `conversation_history` is sync-tracked — dev/prod reconcile
- * last-write-wins on that column, so leaving it stale would let a sync silently
- * revert the write. These are semantic state changes and should win, which is
- * exactly what `03-database.md` reserves the bump for.
+ * `updated_at` is bumped EXPLICITLY by default because raw SQL bypasses
+ * Prisma's `@updatedAt`, and `conversation_history` is sync-tracked — dev/prod
+ * reconcile last-write-wins on that column, so leaving it stale would let a
+ * sync silently revert a semantic write. Callers writing non-semantic
+ * housekeeping (such as hourly sweep `lastCheckedAt` stamps or candidate
+ * pruning) pass `bumpUpdatedAt: false` so their writes never win LWW over a
+ * semantic move or delete in the other environment (`03-database.md`).
  *
  * @param patch - The keys to set. Merged shallowly at the TOP level only —
  *   `||` replaces a key's whole value rather than deep-merging it, so a caller
@@ -78,14 +80,23 @@ export async function mergeMessageMetadata(
   prisma: RawCapableConversationHistoryClient,
   id: string,
   patch: MessageMetadata,
-  context: { operation: string }
+  context: { operation: string; bumpUpdatedAt?: boolean }
 ): Promise<MessageMetadataMergeResult> {
   try {
     // Serialized once so the parameter is a single jsonb value; the tagged
     // template parameterizes it, so no user-derived text reaches the SQL text.
     const serialized = JSON.stringify(patch);
 
-    const rowsAffected = await prisma.$executeRaw`
+    const rowsAffected =
+      context.bumpUpdatedAt === false
+        ? await prisma.$executeRaw`
+      UPDATE conversation_history
+      SET message_metadata = CASE WHEN jsonb_typeof(message_metadata) = 'object'
+                                  THEN message_metadata ELSE '{}'::jsonb END
+                             || ${serialized}::jsonb
+      WHERE id = ${id}::uuid
+    `
+        : await prisma.$executeRaw`
       UPDATE conversation_history
       SET message_metadata = CASE WHEN jsonb_typeof(message_metadata) = 'object'
                                   THEN message_metadata ELSE '{}'::jsonb END

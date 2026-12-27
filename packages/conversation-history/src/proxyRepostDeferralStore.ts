@@ -164,6 +164,8 @@ export async function recordProxyRepostDeferrals(
  * Persist post-sweep progress on a still-deferred row under a row lock:
  * removes ruled-out candidate copy ids and/or stamps `lastCheckedAt` so
  * concurrent moves or newly observed candidates are not overwritten.
+ * Leaves `updated_at` untouched (`bumpUpdatedAt: false`) because sweep
+ * housekeeping must not win dev↔prod LWW sync over a real move or delete.
  */
 export async function updateDeferredAfterSweep(
   prisma: PrismaClient,
@@ -226,7 +228,7 @@ export async function updateDeferredAfterSweep(
       tx,
       row.id,
       { proxyRepostDeferral: updated },
-      { operation: 'proxy-repost-deferral-sweep-update' }
+      { operation: 'proxy-repost-deferral-sweep-update', bumpUpdatedAt: false }
     );
     if (status === 'failed') {
       throw new Error(`Failed to update proxyRepostDeferral for history row ${row.id}`);

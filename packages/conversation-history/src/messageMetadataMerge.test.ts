@@ -54,6 +54,24 @@ describe('mergeMessageMetadata', () => {
     expect(sql).toContain('updated_at = NOW()');
   });
 
+  it('omits updated_at when bumpUpdatedAt is false for non-semantic housekeeping writes', async () => {
+    const result = await mergeMessageMetadata(
+      prisma,
+      ROW_ID,
+      { embedsXml: ['<e/>'] },
+      { operation: 'housekeeping', bumpUpdatedAt: false }
+    );
+
+    expect(result).toBe('updated');
+    const [strings, patch, id] = executeRaw.mock.calls[0] as [string[], string, string];
+    const sql = strings.join('');
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
+    expect(sql).toMatch(/THEN message_metadata ELSE '\{\}'::jsonb END\s+\|\|/);
+    expect(sql).not.toContain('updated_at');
+    expect(JSON.parse(patch)).toEqual({ embedsXml: ['<e/>'] });
+    expect(id).toBe(ROW_ID);
+  });
+
   it('passes the patch as a bound parameter, never as SQL text', async () => {
     // The patch carries user-derived content. A tagged template binds it, so
     // the interpolated values must arrive as arguments beside the strings.

@@ -378,7 +378,7 @@ export async function forgetDeletedMessages(
   );
   const committedDiscordIds = deletedQuotes.map(quote => quote.discordMessageId);
   const quoteCut =
-    deleted > 0
+    committedRows.length > 0
       ? await followUpDeletion(prisma, {
           rows: committedRows,
           discordIds: committedDiscordIds,
