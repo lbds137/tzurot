@@ -1,0 +1,31 @@
+# worker log tail
+{"level":30,"time":1798342801356,"pid":1528,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798342801356,"pid":1528,"hostname":"vm","name":"ai-worker","msg":"Initializing pgvector memory connection..."}
+{"level":30,"time":1798342801359,"pid":1528,"hostname":"vm","name":"ai-worker","msg":"Pgvector memory initialized successfully"}
+{"level":30,"time":1798342801366,"pid":1528,"hostname":"vm","name":"ai-worker","stats":{"total":0,"byAttempts":{}},"msg":"Initial pending memory stats"}
+{"level":30,"time":1798342801407,"pid":1528,"hostname":"vm","name":"ai-worker","queueName":"ai-requests","concurrency":5,"msg":"Worker ready"}
+{"level":30,"time":1798342801429,"pid":1528,"hostname":"vm","name":"ai-worker","schedule":{"process-pending-memories":"*/10 * * * *","reembed-null-vectors":"13 * * * *","cleanup-diagnostic-logs":"0 * * * *","cleanup-stuck-exports":"7,22,37,52 * * * *","cleanup-expired-exports":"30 * * * *","cleanup-conversation-retention":"10 9 * * *","cleanup-notifications-retention":"25 9 * * *","cleanup-command
+{"level":30,"time":1798342801432,"pid":1528,"hostname":"vm","name":"ai-worker","msg":"Voice engine not configured (VOICE_ENGINE_URL not set)"}
+{"level":30,"time":1798342801432,"pid":1528,"hostname":"vm","name":"ai-worker","msg":"AI Worker is fully operational! 🚀"}
+{"level":30,"time":1798342801432,"pid":1528,"hostname":"vm","name":"ai-worker","port":3001,"msg":"Health check server listening"}
+{"level":30,"time":1798342810162,"pid":1528,"hostname":"vm","name":"ai-worker","trigger":"SIGTERM","msg":"Shutting down gracefully..."}
+{"level":30,"time":1798342810171,"pid":1528,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Shutting down worker..."}
+/home/user/tzurot/services/ai-worker:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @tzurot/ai-worker@3.4.0 start: `node dist/index.js`
+Command failed with signal "SIGTERM"
+{"level":50,"time":1798342810182,"pid":1528,"hostname":"vm","name":"LocalEmbeddingService","code":1,"msg":"[LocalEmbeddingService] Worker exited with error code"}
+Terminated
+{"level":30,"time":1798342810183,"pid":1528,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Worker terminated"}
+{"level":30,"time":1798342810183,"pid":1528,"hostname":"vm","name":"CacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810184,"pid":1528,"hostname":"vm","name":"ApiKeyCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810184,"pid":1528,"hostname":"vm","name":"LlmConfigCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810184,"pid":1528,"hostname":"vm","name":"TtsConfigCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810185,"pid":1528,"hostname":"vm","name":"SttResolverCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810185,"pid":1528,"hostname":"vm","name":"PersonaCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810186,"pid":1528,"hostname":"vm","name":"SystemSettingsCacheInvalidation","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810186,"pid":1528,"hostname":"vm","name":"UserCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810186,"pid":1528,"hostname":"vm","name":"ConfigCascadeCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810186,"pid":1528,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798342810186,"pid":1528,"hostname":"vm","name":"ai-worker","msg":"All connections closed"}
+{"level":30,"time":1798342810186,"pid":1528,"hostname":"vm","name":"ai-worker","msg":"Shutdown complete"}
+ ELIFECYCLE  Command failed with exit code 143.

@@ -1,0 +1,31 @@
+# gateway log tail
+{"level":30,"time":1798342805695,"pid":1400,"hostname":"vm","name":"api-gateway","req":{"id":4,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"127.0.0.1:3000","connection":"keep-alive","accept":"*/*","accept-language":"*","sec-fetch-mode":"cors","user-agent":"node","accept-encoding":"gzip, deflate"},"remoteAddress":"[REDACTED]","remotePort":54676},"responseTime":2,"res":{"
+{"level":50,"time":1798342807053,"pid":1400,"hostname":"vm","name":"OpenRouterModelCache","err":{"type":"TypeError","message":"fetch failed","stack":"TypeError: fetch failed","cause":{"type":"Error","message":"getaddrinfo ENOTFOUND openrouter.ai","stack":"Error: getaddrinfo ENOTFOUND openrouter.ai\n    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:123:26)","errno":-3008,"code":"ENOTF
+{"level":50,"time":1798342807054,"pid":1400,"hostname":"vm","name":"ModelCatalogRefresher","err":{"type":"TypeError","message":"fetch failed","stack":"TypeError: fetch failed","cause":{"type":"Error","message":"getaddrinfo ENOTFOUND openrouter.ai","stack":"Error: getaddrinfo ENOTFOUND openrouter.ai\n    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:123:26)","errno":-3008,"code":"ENOT
+{"level":30,"time":1798342810161,"pid":1400,"hostname":"vm","name":"api-gateway","trigger":"SIGTERM","msg":"Shutting down gracefully..."}
+{"level":30,"time":1798342810162,"pid":1400,"hostname":"vm","name":"ShutdownHandler","msg":"HTTP server closed"}
+{"level":30,"time":1798342810162,"pid":1400,"hostname":"vm","name":"DeduplicationCache","msg":"Deduplication cache reference cleared"}
+{"level":30,"time":1798342810162,"pid":1400,"hostname":"vm","name":"ShutdownHandler","msg":"Request deduplication cache disposed"}
+{"level":30,"time":1798342810170,"pid":1400,"hostname":"vm","name":"DatabaseNotificationListener","msg":"Stopped listening for database notifications"}
+{"level":30,"time":1798342810170,"pid":1400,"hostname":"vm","name":"ShutdownHandler","msg":"Database notification listener stopped"}
+{"level":30,"time":1798342810171,"pid":1400,"hostname":"vm","name":"CacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810174,"pid":1400,"hostname":"vm","name":"ConfigCascadeCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810175,"pid":1400,"hostname":"vm","name":"SystemSettingsCacheInvalidation","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342810175,"pid":1400,"hostname":"vm","name":"ModelCatalogRefresher","msg":"Scheduler stopped"}
+{"level":30,"time":1798342810175,"pid":1400,"hostname":"vm","name":"ShutdownHandler","msg":"Cache invalidation services closed"}
+{"level":30,"time":1798342810175,"pid":1400,"hostname":"vm","name":"embedding-service","msg":"Shutting down embedding service..."}
+{"level":30,"time":1798342810176,"pid":1400,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Shutting down worker..."}
+/home/user/tzurot/services/api-gateway:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @tzurot/api-gateway@3.4.0 start: `node dist/index.js`
+Command failed with signal "SIGTERM"
+Terminated
+{"level":50,"time":1798342810190,"pid":1400,"hostname":"vm","name":"LocalEmbeddingService","code":1,"msg":"[LocalEmbeddingService] Worker exited with error code"}
+{"level":30,"time":1798342810191,"pid":1400,"hostname":"vm","name":"embedding-service","msg":"Embedding service shut down"}
+{"level":30,"time":1798342810191,"pid":1400,"hostname":"vm","name":"ShutdownHandler","msg":"Embedding service shut down"}
+{"level":30,"time":1798342810191,"pid":1400,"hostname":"vm","name":"Queue","msg":"Closing queue connections..."}
+{"level":30,"time":1798342810191,"pid":1400,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Worker terminated"}
+{"level":30,"time":1798342810194,"pid":1400,"hostname":"vm","name":"Queue","msg":"Queue connections closed"}
+{"level":30,"time":1798342810195,"pid":1400,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798342810195,"pid":1400,"hostname":"vm","name":"api-gateway","msg":"Shutdown complete"}
+{"level":30,"time":1798342810195,"pid":1400,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+ ELIFECYCLE  Command failed with exit code 143.

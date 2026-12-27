@@ -1,0 +1,9 @@
+# build tail
+@tzurot/tooling:build: > @tzurot/tooling@3.4.0 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+
+ Tasks:    14 successful, 14 total
+Cached:    0 cached, 14 total
+  Time:    32.142s 
+
