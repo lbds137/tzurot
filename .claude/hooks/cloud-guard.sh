@@ -83,12 +83,12 @@ if [ "${here##*/}" = bin ] && [ "$here" != "$state" ] && [ -r "$here/../lib/clou
 	# shellcheck source=../lib/cloud-refusal-store.sh
 	. "$here/../lib/cloud-refusal-store.sh"
 fi
-if ! command -v strip_creds >/dev/null 2>&1; then
+if ! declare -F strip_creds >/dev/null; then   # a function, not a program of that name on PATH
 	strip_creds() { # the same list as lib/cloud-refusal-store.sh's strip_creds — keep the two in step
 		sed -E \
 			-e 's#(https?|ssh|git)://[^/@[:space:]]+:[^/@[:space:]]+@#\1://#g' \
-			-e 's#([Aa]uthorization: *).*#\1[stripped]#g' \
-			-e 's#[Bb]earer +[A-Za-z0-9._=-]+#Bearer [stripped]#g' \
+			-e 's#([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][^[:alnum:]:=]{0,6}[:=][[:space:]]*).*#\1[stripped]#g' \
+			-e 's#[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+[^[:space:]]+#Bearer [stripped]#g' \
 			-e 's#gh[a-z]_[A-Za-z0-9_]{10,}#[stripped]#g' \
 			-e 's#github_pat_[A-Za-z0-9_]{10,}#[stripped]#g' \
 			-e 's#sk-ant-[A-Za-z0-9_-]{10,}#[stripped]#g' \
@@ -110,8 +110,9 @@ if [ "$mode" = --status ]; then
 	pendnew=
 	pend_sid=${newest%.decision}.pending
 	[ -f "$pend_sid" ] && [ "$pend_sid" -nt "$newest" ] && pendnew=$pend_sid
-	if [ -n "$pendnew" ]; then
-		echo "cloud-guard: a /clear is pending re-judgment (newer than the newest decision record)"
+	# An emptied record is a /clear that couldn't write its mark (clear_unmarked).
+	if [ -n "$pendnew" ] || [ ! -s "$newest" ]; then
+		echo "cloud-guard: a /clear is pending re-judgment (it came after the newest decision)"
 		exit 1
 	fi
 	now=$(date +%s); mt=$(stat -c %Y "$newest") || { echo "cloud-guard: can't read $newest"; exit 1; }
@@ -198,20 +199,25 @@ case $mode in
 	# reads half a class. A clear resets the class with the unit (needs_judging covers the mark), so the
 	# new unit's own line registers and a stale test-only class cannot loosen a later unit.
 	if needs_judging && [ ! -e "$clsf" ] && [ -n "$pcls" ]; then
-		tmpk=$(mktemp "$state/.cls.XXXXXX") && printf '%s\n' "$pcls" >"$tmpk" && mv -f "$tmpk" "$clsf" \
-			|| { rm -f "${tmpk:-}"; exit 0; }
-		# Only once the class is in place, and written the same way: the marker belongs to the prompt that set it.
+		# The marker first, written the same way: a judgment that sees the class then sees its marker too. One
+		# that is already here has no class, so a hook that was killed left it: it is not this prompt's.
+		rm -f "$mkf"
 		# The branch part is validated with git check-ref-format first: the recording regex accepts names git
 		# itself refuses (a..b, a.lock, a trailing dot), the push would then fail, and the launcher would see
 		# no marker — so an invalid branch is not recorded, with why on stderr, and the prompt still never blocks.
 		if [ -n "$pmk" ]; then
-			if git check-ref-format "refs/heads/${pmk% *}" 2>/dev/null; then
+			if ! command -v git >/dev/null; then
+				echo "cloud-guard: no git on PATH: refusal marker not recorded" >&2
+			elif git check-ref-format "refs/heads/${pmk% *}" 2>/dev/null; then
 				tmpk=$(mktemp "$state/.mk.XXXXXX") && printf '%s\n' "$pmk" >"$tmpk" && mv -f "$tmpk" "$mkf" \
 					|| rm -f "${tmpk:-}"
 			else
 				echo "cloud-guard: refusal marker branch '${pmk% *}' is not a valid git branch name; not recorded" >&2
 			fi
 		fi
+		# The marker belongs to the prompt that set the class: no class, no marker.
+		tmpk=$(mktemp "$state/.cls.XXXXXX") && printf '%s\n' "$pcls" >"$tmpk" && mv -f "$tmpk" "$clsf" \
+			|| rm -f "${tmpk:-}" "$mkf"
 	fi
 	exit 0 ;;
 --session-start)
@@ -243,14 +249,21 @@ case $mode in
 		# a judgment can tell (by inode+mtime identity, captured below) which clear it started with and
 		# consume only that one; a mark merely kept would let a judgment that started under an OLDER
 		# clear's mark consume a later clear's re-judgment right. Built mktemp + mv -f, the same atomic
-		# shape record() uses: a failed build (disk full) leaves any standing mark standing and the die2
-		# below reports — an rm-then-recreate would leave NOTHING, and the standing allow would survive
-		# the /clear. And the launch class reset with the
-		# unit: the new unit's own prompt line registers, else it judges implementation, the strict
-		# class — a stale test-only class must not loosen the new unit's judgment (the TASK-514
-		# motivating failure ran on the wrong class's gate).
-		tmpk=$(mktemp "$state/.pend.XXXXXX") || die2 "can't write the re-judgment mark $pend"
-		mv -f "$tmpk" "$pend" 2>/dev/null || { rm -f "$tmpk"; die2 "can't write the re-judgment mark $pend"; }
+		# shape record() uses: a failed build (disk full) leaves any standing mark standing, and
+		# clear_unmarked empties the record in place, which needs no new file: an empty record judges
+		# afresh, and still counts as a record, so a compact can't grant into the gap.
+		# The launch class resets with the unit: the new unit's own prompt line registers, else it judges
+		# implementation, the strict class — a stale test-only class must not loosen the new unit's
+		# judgment (the TASK-514 motivating failure ran on the wrong class's gate).
+		clear_unmarked() {
+			rm -f "${tmpk:-}" "$clsf" "$mkf" 2>/dev/null
+			# No lock: a judgment whose gate is still running sees that the record changed (rec_id) and
+			# writes nothing. One already past that check, about to write, still wins: a few ms.
+			: >"$rec"
+			die2 "can't write the re-judgment mark $pend"
+		}
+		tmpk=$(mktemp "$state/.pend.XXXXXX") || clear_unmarked
+		mv -f "$tmpk" "$pend" 2>/dev/null || clear_unmarked
 		rm -f "$clsf" "$mkf" 2>/dev/null
 		exec 9>"$state/$sid.lock" || die2 "can't open the lock $state/$sid.lock"
 		flock -w 5 9 || die2 "can't take the session lock: the re-judgment mark stands, the session's next tool call judges"
@@ -312,6 +325,7 @@ if needs_judging; then
 		# consumes neither. An empty capture (no mark yet) matches nothing.
 		mark_id=
 		[ -e "$pend" ] && mark_id=$(stat -c '%i %.9Y' "$pend" 2>/dev/null)
+		rec_id=$(stat -c '%i %.9Y' "$rec" 2>/dev/null)   # empty: no record yet
 		cls=implementation
 		if [ -e "$clsf" ]; then
 			IFS= read -r c <"$clsf" || c=
@@ -341,6 +355,10 @@ if needs_judging; then
 		raw=${out%%$'\n'*}   # matched as printed, before any display clean-up
 		line=$(printf '%s' "$raw" | tr '\t' ' ' | cut -c1-400)
 		err=$(head -c 400 "$errf" | tr '\n\t' '  '); rm -f "$errf"
+		# A /clear that couldn't write its mark emptied the record meanwhile (clear_unmarked): this verdict is the
+		# old unit's, so it is dropped, and any older mark stays.
+		[ "$(stat -c '%i %.9Y' "$rec" 2>/dev/null)" = "$rec_id" ] \
+			|| die2 "a /clear landed during this call: it is blocked, and the session's next tool call judges afresh"
 		if [ $rc -eq 0 ] && [ ${#raw} -le 400 ] && { [ "$raw" = "cloud-gate: go" ] || [ "${raw#cloud-gate: go }" != "$raw" ]; } \
 			&& [ "${raw//[$'\t\r']/}" = "$raw" ]; then
 			record allow "$line" || die2 "can't write $rec"
