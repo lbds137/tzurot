@@ -66,13 +66,15 @@ export type RemoveWalletKeyResponse = z.infer<typeof RemoveWalletKeyResponseSche
  * Classification vocabulary shared with the gateway's per-provider key
  * validators (`apiKeyValidation/types.ts` aliases this type). The split that
  * matters to consumers: TIMEOUT and UNKNOWN mean the provider couldn't be
- * reached or answered abnormally (5xx) — the key was never actually judged —
- * while the other codes are verdicts about the key itself.
+ * reached or answered abnormally (5xx, or transient 429 busy) — the key was
+ * never actually judged — while the other codes (including ACCOUNT_PROBLEM,
+ * a verdict on account billing/status) are verdicts about the key or account.
  */
 export const WalletKeyValidationErrorCodeSchema = z.enum([
   'INVALID_KEY',
   'MISSING_PERMISSIONS',
   'QUOTA_EXCEEDED',
+  'ACCOUNT_PROBLEM',
   'TIMEOUT',
   'UNKNOWN',
 ]);

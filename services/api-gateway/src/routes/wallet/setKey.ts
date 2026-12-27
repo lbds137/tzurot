@@ -42,6 +42,12 @@ function mapValidationErrorToResponse(validation: ApiKeyValidationResult): Error
       return ErrorResponses.validationError(
         validation.error ?? 'API key is missing required permissions'
       );
+    case 'ACCOUNT_PROBLEM':
+      // Account billing/status issue — use 400 so bot-client shows the
+      // descriptive message instead of hardcoded 401/402 copy
+      return ErrorResponses.validationError(
+        validation.error ?? WALLET_ERROR_MESSAGES.VALIDATION_FAILED
+      );
     case 'QUOTA_EXCEEDED':
       return ErrorResponses.paymentRequired(
         validation.error ?? WALLET_ERROR_MESSAGES.INSUFFICIENT_CREDITS
