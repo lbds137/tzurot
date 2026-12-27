@@ -479,7 +479,8 @@ interface TranscribeResult {
 
 async function transcribeOnce(
   attachments: TranscribeAttachment[],
-  userId: string | undefined
+  userId: string | undefined,
+  channelId: string | undefined
 ): Promise<TranscribeResult> {
   // raw-fetch-allowed: synchronous STT job-wait (up to 240s) exceeds the typed
   // client's 60s timeoutMs cap — long-poll job pattern, not RPC.
@@ -492,6 +493,7 @@ async function transcribeOnce(
     body: JSON.stringify({
       attachments,
       ...(userId !== undefined && { userId }),
+      ...(channelId !== undefined && { channelId }),
     }),
     signal: AbortSignal.timeout(TIMEOUTS.STT_GATEWAY),
   });
@@ -558,10 +560,13 @@ async function transcribeOnce(
  */
 export async function transcribe(
   attachments: TranscribeAttachment[],
-  userId?: string
+  userId?: string,
+  channelId?: string
 ): Promise<TranscribeResult> {
   try {
-    return await retryTranscribeOnTransientNetworkError(() => transcribeOnce(attachments, userId));
+    return await retryTranscribeOnTransientNetworkError(() =>
+      transcribeOnce(attachments, userId, channelId)
+    );
   } catch (error) {
     logger.error({ err: error }, 'Transcription failed');
     throw error;
