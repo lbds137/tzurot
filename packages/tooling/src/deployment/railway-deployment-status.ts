@@ -13,8 +13,8 @@
  */
 
 import { z } from 'zod';
-import { railwayGraphql } from './railway-api.js';
 import type { RemoteEnvironment } from '../utils/env-runner.js';
+import { railwayGraphql } from './railway-api.js';
 
 const DEPLOYMENT_STATUS_QUERY = `
   query DeploymentStatus($id: String!) {
