@@ -1,0 +1,71 @@
+
+> tzurot@3.4.0 start:bot /home/user/tzurot
+> pnpm --filter @tzurot/bot-client start
+
+
+> @tzurot/bot-client@3.4.0 start /home/user/tzurot/services/bot-client
+> node dist/index.js
+
+{"level":30,"time":1798342355379,"pid":32473,"hostname":"vm","name":"BotRedis","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"[BotRedis] Redis config (ioredis):"}
+{"level":30,"time":1798342355381,"pid":32473,"hostname":"vm","name":"DashboardSessionManager","msg":"Session manager initialized"}
+{"level":30,"time":1798342355454,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Gateway watchdog owner alerting is unconfigured (WATCHDOG_ALERT_WEBHOOK_URL unset) — log-only"}
+{"level":30,"time":1798342355458,"pid":32473,"hostname":"vm","name":"CommandHandler","discoveredFiles":24,"msg":"Loading command files"}
+{"level":30,"time":1798342355644,"pid":32473,"hostname":"vm","name":"bot-client","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"[BotClientCacheRedis] Redis config (ioredis):"}
+{"level":30,"time":1798342355650,"pid":32473,"hostname":"vm","name":"MessageHandler","processorCount":7,"msg":"Initialized with processor chain"}
+{"level":30,"time":1798342355454,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Starting Tzurot v3 Bot Client..."}
+{"level":30,"time":1798342355454,"pid":32473,"hostname":"vm","name":"bot-client","gatewayUrl":"http://localhost:3000","msg":"Configuration:"}
+{"level":30,"time":1798342355454,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Slash-command auto-registration is off outside Railway (RAILWAY_ENVIRONMENT_NAME unset or empty) — use pnpm deploy-commands to register from a shell"}
+{"level":30,"time":1798342355454,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Loading slash commands..."}
+{"level":30,"time":1798342355644,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Command handler initialized"}
+{"level":30,"time":1798342355644,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Initializing services with dependency injection..."}
+{"level":30,"time":1798342355651,"pid":32473,"hostname":"vm","name":"bot-client","msg":"All services initialized"}
+{"level":30,"time":1798342355481,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"admin","msg":"Loaded command"}
+{"level":30,"time":1798342355488,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"channel","msg":"Loaded command"}
+{"level":30,"time":1798342355538,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"character","msg":"Loaded command"}
+{"level":30,"time":1798342355539,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"chat","msg":"Loaded command"}
+{"level":30,"time":1798342355541,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"chime-in","msg":"Loaded command"}
+{"level":30,"time":1798342355542,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"Chime In","msg":"Loaded context-menu command"}
+{"level":30,"time":1798342355559,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"deny","msg":"Loaded command"}
+{"level":30,"time":1798342355559,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"Edit Character","msg":"Loaded context-menu command"}
+{"level":30,"time":1798342355561,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"Edit Response","msg":"Loaded context-menu command"}
+{"level":30,"time":1798342355562,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"feedback","msg":"Loaded command"}
+{"level":30,"time":1798342355564,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"help","msg":"Loaded command"}
+{"level":30,"time":1798342355568,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"history","msg":"Loaded command"}
+{"level":30,"time":1798342355575,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"inspect","msg":"Loaded command"}
+{"level":30,"time":1798342355576,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"Inspect Message","msg":"Loaded context-menu command"}
+{"level":30,"time":1798342355592,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"memory","msg":"Loaded command"}
+{"level":30,"time":1798342355596,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"models","msg":"Loaded command"}
+{"level":30,"time":1798342355598,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"notifications","msg":"Loaded command"}
+{"level":30,"time":1798342355607,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"persona","msg":"Loaded command"}
+{"level":30,"time":1798342355623,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"preset","msg":"Loaded command"}
+{"level":30,"time":1798342355624,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"random","msg":"Loaded command"}
+{"level":30,"time":1798342355626,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"Reroll","msg":"Loaded context-menu command"}
+{"level":30,"time":1798342355634,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"settings","msg":"Loaded command"}
+{"level":30,"time":1798342355635,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"View Reasoning","msg":"Loaded context-menu command"}
+{"level":30,"time":1798342355644,"pid":32473,"hostname":"vm","name":"CommandHandler","commandName":"voice","msg":"Loaded command"}
+{"level":30,"time":1798342355644,"pid":32473,"hostname":"vm","name":"CommandHandler","count":18,"msg":"Loaded commands"}
+{"level":30,"time":1798342355645,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Redis client initialized for cache invalidation"}
+{"level":30,"time":1798342355657,"pid":32473,"hostname":"vm","name":"BotRedis","serviceName":"BotRedis","msg":"Connected to Redis"}
+{"level":30,"time":1798342355657,"pid":32473,"hostname":"vm","name":"bot-client","serviceName":"BotClientCacheRedis","msg":"Connected to Redis"}
+{"level":30,"time":1798342355681,"pid":32473,"hostname":"vm","name":"bot-client","serviceName":"BotClientCacheRedis","msg":"Redis client ready"}
+{"level":30,"time":1798342355682,"pid":32473,"hostname":"vm","name":"CacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342355682,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Subscribed to personality cache invalidation events"}
+{"level":30,"time":1798342355687,"pid":32473,"hostname":"vm","name":"BotRedis","serviceName":"BotRedis","msg":"Redis client ready"}
+{"level":30,"time":1798342355688,"pid":32473,"hostname":"vm","name":"ChannelActivationCacheInvalidation","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342355688,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Subscribed to channel activation cache invalidation events"}
+{"level":30,"time":1798342355688,"pid":32473,"hostname":"vm","name":"DenylistCacheInvalidation","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342355688,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Subscribed to denylist cache invalidation events"}
+{"level":30,"time":1798342355710,"pid":32473,"hostname":"vm","name":"DenylistCache","botUsers":0,"botGuilds":0,"guildUsers":0,"channelUsers":0,"personalityUsers":0,"replayedEvents":0,"msg":"Hydrated from gateway"}
+{"level":30,"time":1798342355710,"pid":32473,"hostname":"vm","name":"bot-client","snapshotApplied":true,"msg":"Denylist cache hydrate attempted"}
+{"level":30,"time":1798342355710,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Notification cache cleanup started"}
+{"level":30,"time":1798342355710,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Checking gateway health..."}
+{"level":30,"time":1798342355713,"pid":32473,"hostname":"vm","name":"bot-client","msg":"Gateway is healthy"}
+{"level":40,"time":1798342355725,"pid":32473,"hostname":"vm","name":"bot-client","verdict":"unavailable","elapsedMs":11,"msg":"Discord egress probe: gateway endpoint unavailable — continuing boot"}
+{"level":30,"time":1798342355725,"pid":32473,"hostname":"vm","name":"bot-client","message":"[redacted token-echo debug line]","msg":"discord.js debug"}
+{"level":30,"time":1798342355725,"pid":32473,"hostname":"vm","name":"bot-client","message":"Preparing to connect to the gateway...","msg":"discord.js debug"}
+{"level":30,"time":1798342355728,"pid":32473,"hostname":"vm","name":"bot-client","message":"[WS => Manager] Manager was destroyed:\n    at WebSocketManager.destroy (/home/user/tzurot/node_modules/.pnpm/discord.js@14.28.1/node_modules/discord.js/src/client/websocket/WebSocketManager.js:324:31)\n    at Client.destroy (/home/user/tzurot/node_modules/.pnpm/discord.js@14.28.1/node_modules/discord.js/src/client/Client.js:254:19)\n    at Client.login (/home/user/tzurot/node_modules/.pnpm/discord.js@14.28.1/node_modules/discord.js/src/client/Client.js:232:18)\n    at process.processTicksAndRejections 
+{"level":50,"time":1798342355728,"pid":32473,"hostname":"vm","name":"bot-client","err":{"type":"Error","message":"getaddrinfo ENOTFOUND discord.com","stack":"Error: getaddrinfo ENOTFOUND discord.com\n    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:123:26)","errno":-3008,"code":"ENOTFOUND","syscall":"getaddrinfo","hostname":"discord.com"},"msg":"Failed to start bot"}
+/home/user/tzurot/services/bot-client:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @tzurot/bot-client@3.4.0 start: `node dist/index.js`
+Exit status 1
+ ELIFECYCLE  Command failed with exit code 1.

@@ -1,0 +1,100 @@
+
+> tzurot@3.4.0 start:gateway /home/user/tzurot
+> pnpm --filter @tzurot/api-gateway start
+
+
+> @tzurot/api-gateway@3.4.0 start /home/user/tzurot/services/api-gateway
+> node dist/index.js
+
+{"level":30,"time":1798342345072,"pid":32140,"hostname":"vm","name":"Queue","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"Redis config:"}
+{"level":30,"time":1798342345110,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Starting API Gateway service..."}
+{"level":30,"time":1798342345110,"pid":32140,"hostname":"vm","name":"api-gateway","byokPreviousKeySet":false,"byokNextKeySet":false,"msg":"BYOK rotation key slots at startup"}
+{"level":30,"time":1798342345110,"pid":32140,"hostname":"vm","name":"api-gateway","port":3000,"env":"production","corsOrigins":["*"],"msg":"Configuration:"}
+{"level":30,"time":1798342345110,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"BYOK encryption key validated - user API key storage is ENABLED"}
+{"level":30,"time":1798342345113,"pid":32140,"hostname":"vm","name":"avatar-sync","msg":"Starting avatar sync from database..."}
+{"level":30,"time":1798342345128,"pid":32140,"hostname":"vm","name":"PrismaService","max":5,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798342345113,"pid":32140,"hostname":"vm","name":"api-gateway","name":"Avatar storage","msg":"Directory exists"}
+{"level":30,"time":1798342345239,"pid":32140,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798342345242,"pid":32140,"hostname":"vm","name":"avatar-sync","msg":"No personalities with avatar data found"}
+{"level":30,"time":1798342345245,"pid":32140,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798342345256,"pid":32140,"hostname":"vm","name":"PrismaService","max":20,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798342345263,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Database connection established"}
+{"level":30,"time":1798342345267,"pid":32140,"hostname":"vm","name":"PrismaService","max":5,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798342345277,"pid":32140,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798342345279,"pid":32140,"hostname":"vm","name":"PrismaService","idle_in_transaction_session_timeout":5000,"lock_timeout":1000,"statement_timeout":2000,"msg":"Fast-pool DB timeouts verified"}
+{"level":30,"time":1798342345279,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Fast-pool Prisma client established (conversation-event persists)"}
+{"level":30,"time":1798342345282,"pid":32140,"hostname":"vm","name":"DeduplicationCache","msg":"Redis-backed deduplication cache initialized"}
+{"level":30,"time":1798342345281,"pid":32140,"hostname":"vm","name":"api-gateway","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"[GatewayCacheRedis] Redis config (ioredis):"}
+{"level":30,"time":1798342345282,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Request deduplication cache initialized with Redis"}
+{"level":30,"time":1798342345283,"pid":32140,"hostname":"vm","name":"api-gateway","serviceName":"GatewayCacheRedis","msg":"Connected to Redis"}
+{"level":30,"time":1798342345284,"pid":32140,"hostname":"vm","name":"api-gateway","serviceName":"GatewayCacheRedis","msg":"Redis client ready"}
+{"level":30,"time":1798342345284,"pid":32140,"hostname":"vm","name":"CacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342345284,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Subscribed to personality cache invalidation events"}
+{"level":30,"time":1798342345285,"pid":32140,"hostname":"vm","name":"api-gateway-invalidation","channels":["apiKeyCacheInvalidation","llmConfigCacheInvalidation","ttsConfigCacheInvalidation","sttResolverCacheInvalidation","denylistInvalidation","userCacheInvalidation","personaCacheInvalidation","channelActivationInvalidation"],"msg":"Cache invalidation publishers initialized"}
+{"level":30,"time":1798342345286,"pid":32140,"hostname":"vm","name":"PersonaCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342345286,"pid":32140,"hostname":"vm","name":"api-gateway-persona-invalidation","msg":"PersonaResolver subscribed to persona cache invalidation"}
+{"level":30,"time":1798342345287,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Config cascade cache invalidation service initialized"}
+{"level":30,"time":1798342345287,"pid":32140,"hostname":"vm","name":"ConfigCascadeCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342345287,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"ConfigCascadeResolver initialized with cache invalidation"}
+{"level":30,"time":1798342345288,"pid":32140,"hostname":"vm","name":"LlmConfigCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342345288,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"LlmConfigResolver + VisionConfigResolver initialized with cache invalidation"}
+{"level":30,"time":1798342345292,"pid":32140,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798342345294,"pid":32140,"hostname":"vm","name":"SystemSettingsSeed","keyCount":34,"msg":"System settings seed pass complete"}
+{"level":30,"time":1798342345295,"pid":32140,"hostname":"vm","name":"SystemSettingsCacheInvalidation","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342345299,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"SystemSettingsService seeded, primed, registered, and subscribed to invalidation"}
+{"level":30,"time":1798342345302,"pid":32140,"hostname":"vm","name":"OrphanSentinelBootstrap","sentinelId":"266ae4ef-5690-57eb-9a3e-1c3c299845ec","msg":"Bootstrapped Orphaned-Characters sentinel user"}
+{"level":30,"time":1798342345302,"pid":32140,"hostname":"vm","name":"ModelCatalogRefresher","intervalHours":8,"msg":"Scheduler started"}
+{"level":30,"time":1798342345302,"pid":32140,"hostname":"vm","name":"embedding-service","msg":"Initializing local embedding service..."}
+{"level":30,"time":1798342345302,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Spawning embedding worker..."}
+{"level":30,"time":1798342345399,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","modelSource":"local","msg":"[LocalEmbeddingService] Worker ready"}
+{"level":30,"time":1798342345399,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Pre-loading embedding model..."}
+{"level":30,"time":1798342345559,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Service initialized successfully"}
+{"level":30,"time":1798342345559,"pid":32140,"hostname":"vm","name":"embedding-service","msg":"Local embedding service initialized successfully"}
+{"level":30,"time":1798342345560,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Local embedding service initialized"}
+{"level":30,"time":1798342345564,"pid":32140,"hostname":"vm","name":"DatabaseNotificationListener","msg":"Connected to database notification channel"}
+{"level":30,"time":1798342345564,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Listening for database change notifications"}
+{"level":30,"time":1798342345564,"pid":32140,"hostname":"vm","name":"DatabaseNotificationListener","msg":"Started listening for database notifications"}
+{"level":30,"time":1798342345565,"pid":32140,"hostname":"vm","name":"api-gateway","maxRequestsPerMinute":60,"msg":"Public-route rate limiter initialized"}
+{"level":30,"time":1798342345565,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Service authentication middleware applied globally"}
+{"level":30,"time":1798342345566,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Metrics route registered (service-auth protected)"}
+{"level":30,"time":1798342345566,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Voice references route registered (service-auth protected)"}
+{"level":30,"time":1798342345578,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Codegen routes mounted at /api/{internal,admin,user}"}
+{"level":30,"time":1798342345580,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"API Gateway is fully operational!"}
+{"level":30,"time":1798342345580,"pid":32140,"hostname":"vm","name":"api-gateway","port":3000,"msg":"Server listening"}
+{"level":30,"time":1798342345580,"pid":32140,"hostname":"vm","name":"api-gateway","url":"http://localhost:3000/health","msg":"Health check URL"}
+{"level":30,"time":1798342346255,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":1,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"127.0.0.1:3000","user-agent":"curl/8.5.0","accept":"*/*"},"remoteAddress":"[REDACTED]","remotePort":43550},"responseTime":3,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-re
+{"level":30,"time":1798342346262,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":2,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"127.0.0.1:3000","user-agent":"curl/8.5.0","accept":"*/*"},"remoteAddress":"[REDACTED]","remotePort":43562},"responseTime":1,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-re
+{"level":50,"time":1798342355330,"pid":32140,"hostname":"vm","name":"OpenRouterModelCache","err":{"type":"TypeError","message":"fetch failed","stack":"TypeError: fetch failed","cause":{"type":"Error","message":"getaddrinfo ENOTFOUND openrouter.ai","stack":"Error: getaddrinfo ENOTFOUND openrouter.ai\n    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:123:26)","errno":-3008,"code":"ENOTFOUND","syscall":"getaddrinfo","hostname":"openrouter.ai"}},"msg":"Failed to fetch from OpenRouter"}
+{"level":50,"time":1798342355330,"pid":32140,"hostname":"vm","name":"ModelCatalogRefresher","err":{"type":"TypeError","message":"fetch failed","stack":"TypeError: fetch failed","cause":{"type":"Error","message":"getaddrinfo ENOTFOUND openrouter.ai","stack":"Error: getaddrinfo ENOTFOUND openrouter.ai\n    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:123:26)","errno":-3008,"code":"ENOTFOUND","syscall":"getaddrinfo","hostname":"openrouter.ai"}},"msg":"Model catalog refresh failed — serving the previous entry until the next tick"}
+{"level":30,"time":1798342355703,"pid":32140,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798342355705,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":3,"method":"GET","url":"/api/internal/denylist/cache","query":{},"params":{},"headers":{"host":"localhost:3000","connection":"keep-alive","x-service-auth":"[REDACTED]","accept":"*/*","accept-language":"*","sec-fetch-mode":"cors","user-agent":"node","accept-encoding":"gzip, deflate"},"remoteAddress":"[REDACTED]","remotePort":44842},"responseTime":10,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ance
+{"level":30,"time":1798342355712,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":4,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"localhost:3000","connection":"keep-alive","accept":"*/*","accept-language":"*","sec-fetch-mode":"cors","user-agent":"node","accept-encoding":"gzip, deflate"},"remoteAddress":"[REDACTED]","remotePort":44852},"responseTime":0,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';
+{"level":30,"time":1798342365101,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":5,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"127.0.0.1:3000","user-agent":"curl/8.5.0","accept":"*/*"},"remoteAddress":"[REDACTED]","remotePort":39104},"responseTime":1,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-re
+ ELIFECYCLE  Command failed.
+{"level":30,"time":1798342373004,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":6,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"127.0.0.1:3000","user-agent":"curl/8.5.0","accept":"*/*"},"remoteAddress":"[REDACTED]","remotePort":56192},"responseTime":1,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-re
+/home/user/tzurot/services/api-gateway:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @tzurot/api-gateway@3.4.0 start: `node dist/index.js`
+Command failed with signal "SIGTERM"
+{"level":30,"time":1798342382105,"pid":32140,"hostname":"vm","name":"api-gateway","req":{"id":7,"method":"GET","url":"/health","query":{},"params":{},"headers":{"host":"127.0.0.1:3000","user-agent":"curl/8.5.0","accept":"*/*"},"remoteAddress":"[REDACTED]","remotePort":56198},"responseTime":1,"res":{"statusCode":200,"headers":{"content-security-policy":"default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-re
+{"level":30,"time":1798342384169,"pid":32140,"hostname":"vm","name":"api-gateway","trigger":"SIGTERM","msg":"Shutting down gracefully..."}
+{"level":30,"time":1798342384169,"pid":32140,"hostname":"vm","name":"ShutdownHandler","msg":"HTTP server closed"}
+{"level":30,"time":1798342384169,"pid":32140,"hostname":"vm","name":"DeduplicationCache","msg":"Deduplication cache reference cleared"}
+{"level":30,"time":1798342384169,"pid":32140,"hostname":"vm","name":"ShutdownHandler","msg":"Request deduplication cache disposed"}
+{"level":30,"time":1798342384171,"pid":32140,"hostname":"vm","name":"DatabaseNotificationListener","msg":"Stopped listening for database notifications"}
+{"level":30,"time":1798342384171,"pid":32140,"hostname":"vm","name":"ShutdownHandler","msg":"Database notification listener stopped"}
+{"level":30,"time":1798342384172,"pid":32140,"hostname":"vm","name":"CacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384172,"pid":32140,"hostname":"vm","name":"ConfigCascadeCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384173,"pid":32140,"hostname":"vm","name":"SystemSettingsCacheInvalidation","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384173,"pid":32140,"hostname":"vm","name":"ModelCatalogRefresher","msg":"Scheduler stopped"}
+{"level":30,"time":1798342384173,"pid":32140,"hostname":"vm","name":"ShutdownHandler","msg":"Cache invalidation services closed"}
+{"level":30,"time":1798342384173,"pid":32140,"hostname":"vm","name":"embedding-service","msg":"Shutting down embedding service..."}
+{"level":30,"time":1798342384173,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Shutting down worker..."}
+{"level":50,"time":1798342384181,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","code":1,"msg":"[LocalEmbeddingService] Worker exited with error code"}
+{"level":30,"time":1798342384182,"pid":32140,"hostname":"vm","name":"embedding-service","msg":"Embedding service shut down"}
+{"level":30,"time":1798342384182,"pid":32140,"hostname":"vm","name":"ShutdownHandler","msg":"Embedding service shut down"}
+{"level":30,"time":1798342384182,"pid":32140,"hostname":"vm","name":"Queue","msg":"Closing queue connections..."}
+{"level":30,"time":1798342384182,"pid":32140,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Worker terminated"}
+{"level":30,"time":1798342384185,"pid":32140,"hostname":"vm","name":"Queue","msg":"Queue connections closed"}
+{"level":30,"time":1798342384185,"pid":32140,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798342384186,"pid":32140,"hostname":"vm","name":"api-gateway","msg":"Shutdown complete"}
+{"level":30,"time":1798342384186,"pid":32140,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}

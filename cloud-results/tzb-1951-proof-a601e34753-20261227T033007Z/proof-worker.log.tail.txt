@@ -1,0 +1,75 @@
+
+> tzurot@3.4.0 start:worker /home/user/tzurot
+> pnpm --filter @tzurot/ai-worker start
+
+
+> @tzurot/ai-worker@3.4.0 start /home/user/tzurot/services/ai-worker
+> node dist/index.js
+
+{"level":30,"time":1798342349702,"pid":32268,"hostname":"vm","name":"WorkerRedis","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"[WorkerRedis] Redis config (ioredis):"}
+{"level":30,"time":1798342349809,"pid":32268,"hostname":"vm","name":"ai-worker","byokPreviousKeySet":false,"byokNextKeySet":false,"msg":"BYOK rotation key slots at startup"}
+{"level":30,"time":1798342349810,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Starting AI Worker service..."}
+{"level":30,"time":1798342349830,"pid":32268,"hostname":"vm","name":"PrismaService","max":20,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798342349810,"pid":32268,"hostname":"vm","name":"ai-worker","redis":{"host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]"},"worker":{"concurrency":5,"queueName":"ai-requests"},"msg":"Configuration"}
+{"level":30,"time":1798342349830,"pid":32268,"hostname":"vm","name":"ai-worker","host":"127.0.0.1","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"[AiWorkerCacheRedis] Redis config (ioredis):"}
+{"level":30,"time":1798342349838,"pid":32268,"hostname":"vm","name":"WorkerRedis","serviceName":"WorkerRedis","msg":"Connected to Redis"}
+{"level":30,"time":1798342349838,"pid":32268,"hostname":"vm","name":"ai-worker","serviceName":"AiWorkerCacheRedis","msg":"Connected to Redis"}
+{"level":30,"time":1798342349841,"pid":32268,"hostname":"vm","name":"WorkerRedis","serviceName":"WorkerRedis","msg":"Redis client ready"}
+{"level":30,"time":1798342349841,"pid":32268,"hostname":"vm","name":"ai-worker","serviceName":"AiWorkerCacheRedis","msg":"Redis client ready"}
+{"level":30,"time":1798342349842,"pid":32268,"hostname":"vm","name":"CacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349842,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"Subscribed to personality cache invalidation events"}
+{"level":30,"time":1798342349843,"pid":32268,"hostname":"vm","name":"ApiKeyCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349843,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"ApiKeyResolver initialized with cache invalidation"}
+{"level":30,"time":1798342349845,"pid":32268,"hostname":"vm","name":"LlmConfigCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349845,"pid":32268,"hostname":"vm","name":"ai-worker-cache","resolver":"LLM","msg":"Config resolver initialized with cache invalidation"}
+{"level":30,"time":1798342349846,"pid":32268,"hostname":"vm","name":"TtsConfigCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349846,"pid":32268,"hostname":"vm","name":"ai-worker-cache","resolver":"TTS","msg":"Config resolver initialized with cache invalidation"}
+{"level":30,"time":1798342349848,"pid":32268,"hostname":"vm","name":"SttResolverCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349848,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"SttResolver initialized with cache invalidation"}
+{"level":30,"time":1798342349849,"pid":32268,"hostname":"vm","name":"PersonaCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349849,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"PersonaResolver initialized with cache invalidation"}
+{"level":30,"time":1798342349850,"pid":32268,"hostname":"vm","name":"ConfigCascadeCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349850,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"ConfigCascadeResolver initialized with cache invalidation"}
+{"level":30,"time":1798342349851,"pid":32268,"hostname":"vm","name":"UserCacheInvalidationService","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349851,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"UserService provisioning cache subscribed to invalidation events"}
+{"level":30,"time":1798342349852,"pid":32268,"hostname":"vm","name":"SystemSettingsCacheInvalidation","msg":"Subscribed to cache invalidation events"}
+{"level":30,"time":1798342349928,"pid":32268,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798342349932,"pid":32268,"hostname":"vm","name":"ai-worker-cache","msg":"SystemSettingsService initialized with cache invalidation"}
+{"level":30,"time":1798342349937,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Initializing local embedding service..."}
+{"level":30,"time":1798342349937,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Spawning embedding worker..."}
+{"level":30,"time":1798342350038,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","modelSource":"local","msg":"[LocalEmbeddingService] Worker ready"}
+{"level":30,"time":1798342350038,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Pre-loading embedding model..."}
+{"level":30,"time":1798342350198,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Service initialized successfully"}
+{"level":30,"time":1798342350198,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Local embedding service initialized successfully"}
+{"level":30,"time":1798342350201,"pid":32268,"hostname":"vm","name":"FactExtractionSetup","batchThreshold":6,"extractionEnabled":false,"msg":"Fact-extraction assembly constructed (runtime kill switch: extractionEnabled; reads gated separately by factsInPromptEnabled)"}
+{"level":30,"time":1798342350202,"pid":32268,"hostname":"vm","name":"ArchiveSummarySetup","enqueueEnabled":false,"modelEnabled":false,"msg":"Archive-summary assembly constructed"}
+{"level":30,"time":1798342350202,"pid":32268,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798342350202,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Initializing pgvector memory connection..."}
+{"level":30,"time":1798342350204,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Pgvector memory initialized successfully"}
+{"level":30,"time":1798342350210,"pid":32268,"hostname":"vm","name":"ai-worker","stats":{"total":0,"byAttempts":{}},"msg":"Initial pending memory stats"}
+{"level":30,"time":1798342350242,"pid":32268,"hostname":"vm","name":"ai-worker","queueName":"ai-requests","concurrency":5,"msg":"Worker ready"}
+{"level":30,"time":1798342350267,"pid":32268,"hostname":"vm","name":"ai-worker","schedule":{"process-pending-memories":"*/10 * * * *","reembed-null-vectors":"13 * * * *","cleanup-diagnostic-logs":"0 * * * *","cleanup-stuck-exports":"7,22,37,52 * * * *","cleanup-expired-exports":"30 * * * *","cleanup-conversation-retention":"10 9 * * *","cleanup-notifications-retention":"25 9 * * *","cleanup-command-events":"35 9 * * *","release-reconcile":"41 * * * *","cleanup-job-results":"18 * * * *","roster-blurb-sweep":"4,14,24,34,44,54 * * * *","recent-days-digest-sweep":"6,16,26,36,46,56 * * * *","recent
+{"level":30,"time":1798342350269,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Voice engine not configured (VOICE_ENGINE_URL not set)"}
+{"level":30,"time":1798342350269,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"AI Worker is fully operational! 🚀"}
+{"level":30,"time":1798342350269,"pid":32268,"hostname":"vm","name":"ai-worker","port":3001,"msg":"Health check server listening"}
+{"level":30,"time":1798342365112,"pid":32268,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+ ELIFECYCLE  Command failed.
+/home/user/tzurot/services/ai-worker:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @tzurot/ai-worker@3.4.0 start: `node dist/index.js`
+Command failed with signal "SIGTERM"
+{"level":30,"time":1798342384169,"pid":32268,"hostname":"vm","name":"ai-worker","trigger":"SIGTERM","msg":"Shutting down gracefully..."}
+{"level":30,"time":1798342384174,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Shutting down worker..."}
+{"level":50,"time":1798342384181,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","code":1,"msg":"[LocalEmbeddingService] Worker exited with error code"}
+{"level":30,"time":1798342384181,"pid":32268,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Worker terminated"}
+{"level":30,"time":1798342384182,"pid":32268,"hostname":"vm","name":"CacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384182,"pid":32268,"hostname":"vm","name":"ApiKeyCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384182,"pid":32268,"hostname":"vm","name":"LlmConfigCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384182,"pid":32268,"hostname":"vm","name":"TtsConfigCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384182,"pid":32268,"hostname":"vm","name":"SttResolverCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384182,"pid":32268,"hostname":"vm","name":"PersonaCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384183,"pid":32268,"hostname":"vm","name":"ConfigCascadeCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384183,"pid":32268,"hostname":"vm","name":"UserCacheInvalidationService","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384183,"pid":32268,"hostname":"vm","name":"SystemSettingsCacheInvalidation","msg":"Unsubscribed from cache invalidation events"}
+{"level":30,"time":1798342384183,"pid":32268,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798342384183,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"All connections closed"}
+{"level":30,"time":1798342384183,"pid":32268,"hostname":"vm","name":"ai-worker","msg":"Shutdown complete"}

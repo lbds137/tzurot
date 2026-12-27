@@ -1,0 +1,30 @@
+    └─ migration.sql
+  └─ 20261130044407_byok_provider_routing_opt_out/
+    └─ migration.sql
+  └─ 20261218193030_participant_timezone_nullable/
+    └─ migration.sql
+  └─ 20261219233518_add_memory_facts_extracted_at/
+    └─ migration.sql
+  └─ 20261221162000_add_release_delivery_bot_level_retried_at/
+    └─ migration.sql
+  └─ 20261223201903_add_job_results_user_id/
+    └─ migration.sql
+  └─ 20261225114458_add_personality_closed_to_new_users/
+    └─ migration.sql
+  └─ 20261225142233_add_preset_change_notice/
+    └─ migration.sql
+  └─ 20261226225925_add_proxy_repost_deferral_partial_index/
+    └─ migration.sql
+
+All migrations have been successfully applied.
+
+Generating Prisma client...
+
+Loaded Prisma config from prisma.config.ts.
+
+Prisma schema loaded from prisma/schema.prisma.
+
+✔ Generated Prisma Client (7.10.1) to ./packages/common-types/src/generated/prisma in 291ms
+
+
+✅ Migration completed successfully
