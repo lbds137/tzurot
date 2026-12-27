@@ -195,6 +195,9 @@ function cutReferencedBlock(
     const outerSegments = outerBody.split('\n\n');
     const outerSurvivors = dropMatchingSegments(outerBody, needles);
     if (outerSurvivors.length < outerSegments.length) {
+      // Deliberately slices at `blockStart` (over-cutting everything between
+      // `blockStart` and `lastStart`) to fail closed on privacy so deleted
+      // quote text can never survive an ambiguous nested-marker forward.
       const prefix = section.slice(0, blockStart);
       if (outerSurvivors.length === 0) {
         return prefix;

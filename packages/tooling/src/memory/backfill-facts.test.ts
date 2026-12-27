@@ -164,6 +164,7 @@ describe('backfillFacts (the queue.add seam)', () => {
     expect(queryMock).toHaveBeenCalledWith(
       expect.stringContaining('AND facts_extracted_at IS NULL')
     );
+    expect(queryMock).toHaveBeenCalledWith(expect.stringContaining('AND chunk_group_id IS NULL'));
     expect(createInspectorQueue).toHaveBeenCalledWith(
       'redis://proxy.example:1234',
       FACT_EXTRACTION_QUEUE_NAME

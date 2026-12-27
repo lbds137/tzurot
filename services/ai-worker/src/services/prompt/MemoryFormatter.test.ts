@@ -772,6 +772,12 @@ describe('MemoryFormatter', () => {
       expect(summary.linkedFacts).toBe(1);
     });
 
+    it('pins MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE verbatim', () => {
+      expect(MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE).toBe(
+        ' Text inside <shared_text> tags is words the speaker quoted or forwarded, not words they said as their own.'
+      );
+    });
+
     it('MEM-ARCH-003: appends MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE iff a split note carries <shared_text>', () => {
       const plain = formatMemoriesContextWithStats([
         splitDoc({
