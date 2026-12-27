@@ -1713,4 +1713,20 @@ describe('abort-only recovery handoff on pre-writeInflight unknown abort', () =>
     expect(joined).not.toContain('Preset ');
     expect(mocks.reportPresetNoticesShown).not.toHaveBeenCalled();
   });
+
+  it('delivers and commits the reroll result bracketed content unchanged', async () => {
+    const bracketedContent =
+      'Try <https://unseen.example> or [site](<https://other.example>) and https://given.example';
+
+    await handleRerollJobResult('job-1', makeResult({ content: bracketedContent }), makeCtx(), {
+      redis,
+    });
+
+    const newChunks = mocks.beginEdit.mock.calls[0][2] as string[];
+    expect(newChunks.join('\n')).toContain(bracketedContent);
+    expect(mocks.commit).toHaveBeenCalledWith(
+      OLD_IDS[0],
+      expect.objectContaining({ content: bracketedContent })
+    );
+  });
 });

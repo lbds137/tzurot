@@ -11,7 +11,7 @@
  * - ContextWindowManager: Token budgeting
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import { ConversationalRAGService } from './ConversationalRAGService.js';
 import type { MemoryPersistenceService } from './MemoryPersistenceService.js';
@@ -1731,6 +1731,7 @@ describe('ConversationalRAGService', () => {
           }
           return realBuildDeferred(args);
         });
+      onTestFinished(() => buildDeferredSpy.mockRestore());
 
       getMemoryRetrieverMock().resolvePersonaForMemory.mockImplementation(
         async (userId: string) => {
@@ -1835,8 +1836,6 @@ describe('ConversationalRAGService', () => {
         }),
         expect.any(String)
       );
-
-      buildDeferredSpy.mockRestore();
     });
   });
 
@@ -3501,6 +3500,107 @@ describe('ConversationalRAGService', () => {
       );
 
       expect(generatedResponseLog()?.promptCacheGate).toBe(false);
+    });
+  });
+
+  describe('reply link bracketing', () => {
+    it('passes the same bracketed text to returned content, immediate storeInteraction, and deferredMemoryData', async () => {
+      getMemoryRetrieverMock().resolvePersonaForMemory.mockResolvedValue({
+        personaId: 'persona-123',
+        freshModeEnabled: false,
+      });
+      getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
+        content:
+          'See https://given-msg.example, https://given-card.example, and https://unseen.example',
+      });
+
+      const personality = createMockPersonality({
+        characterInfo: 'My home is https://given-card.example',
+      });
+      const context = createMockContext();
+      const expected =
+        'See https://given-msg.example, https://given-card.example, and <https://unseen.example>';
+
+      const immediateResult = await service.generateResponse(
+        personality,
+        'Look at https://given-msg.example',
+        context,
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
+      );
+
+      expect(immediateResult.content).toBe(expected);
+      expect(getLongTermMemoryServiceMock().storeInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({ aiResponse: expected })
+      );
+
+      const deferredResult = await service.generateResponse(
+        personality,
+        'Look at https://given-msg.example',
+        context,
+        {
+          keyProvenance: 'user',
+          effectiveTier: 'paid',
+          providerRoutingOptOut: false,
+          skipMemoryStorage: true,
+        }
+      );
+
+      expect(deferredResult.content).toBe(expected);
+      expect(deferredResult.deferredMemoryData?.responseContent).toBe(expected);
+    });
+
+    it('brackets links that appear only in history, a retrieved memory, a referenced message, or systemPrompt', async () => {
+      const historyUrl = 'https://history-only.example';
+      const memoryUrl = 'https://memory-only.example';
+      const refUrl = 'https://referenced-only.example';
+      const sysPromptUrl = 'https://sysprompt-only.example';
+
+      getMemoryRetrieverMock().retrieveRelevantMemories.mockResolvedValue({
+        memories: [
+          {
+            pageContent: `Remembered ${memoryUrl}`,
+            metadata: { id: 'mem-1', score: 0.9 },
+          } satisfies MemoryDocument,
+        ],
+        freshModeEnabled: false,
+      });
+      getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
+        content: `Links: ${historyUrl} ${memoryUrl} ${refUrl} ${sysPromptUrl}`,
+      });
+
+      const personality = createMockPersonality({
+        systemPrompt: `Shared rules mention ${sysPromptUrl}`,
+      });
+      const context = createMockContext({
+        rawConversationHistory: [{ role: 'user', content: `Earlier: ${historyUrl}` }],
+        referencedMessages: [
+          {
+            referenceNumber: 1,
+            discordMessageId: 'ref-1',
+            discordUserId: 'user-2',
+            authorUsername: 'other',
+            authorDisplayName: 'Other',
+            content: `Quoted ${refUrl}`,
+            embeds: '',
+            timestamp: '2026-08-01T10:00:00.000Z',
+            locationContext: '',
+          },
+        ],
+      });
+
+      const result = await service.generateResponse(
+        personality,
+        {
+          content: 'Tell me about those links',
+          referencedMessage: { author: 'Other', content: `Quoted ${refUrl}` },
+        },
+        context,
+        { keyProvenance: 'user', effectiveTier: 'paid', providerRoutingOptOut: false }
+      );
+
+      expect(result.content).toBe(
+        `Links: <${historyUrl}> <${memoryUrl}> <${refUrl}> <${sysPromptUrl}>`
+      );
     });
   });
 });
