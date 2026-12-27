@@ -1,11 +1,10 @@
 ---
 id: TASK-1925
 title: Handle edits and deletes of a message waiting in the group hold
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T01:31:28Z'
-updated_date: '2026-12-25T01:20:16Z'
+updated_date: '2026-12-27T05:03:01Z'
 labels:
   - area:bot-client
   - size:M
@@ -35,3 +34,9 @@ Grounding 2026-12-24 (code reading on develop, not reproduced at runtime):
 - Spec (2026-12-24, `docs/local/dispatch/task-1925-WAITS-FOR-1858.md`, local): the repost half is resolved with `lookupPluralKitMessage` (`packages/common-types/src/services/pluralKitMessageLookup.ts`, Prisma-free, importable from bot-client) — at release, UnknownMessage + a `found` lookup answers as today; `not-found` drops; `unavailable` answers.
 - Shipped (2026-12-25, PR 3090, merged `0245e0452`): the DELETE half, as **partial** — the 60s `LOOKUP_GRACE_MS` grace window means a survivor younger than 60s at release still answers (round-2 review finding 1; the PR body says partial). The Round-1 F1 note above saying a young survivor "stays held" is wrong on this point: it is submitted and answered. The EDIT half stays open in this task (pin test on the text path; decide whether the stored row updates). Round-2 lows filed as TASK-1952.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closed 2026-12-27 as split: the delete half shipped in PR 3090. The edit half moved to TASK-1968.
+<!-- SECTION:NOTES:END -->
