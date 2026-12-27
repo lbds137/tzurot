@@ -100,8 +100,26 @@ export interface ReadmeDrift {
 export function findReadmeDrift(rootDir: string): ReadmeDrift {
   const readme = readFileSync(join(rootDir, README_PATH), 'utf-8');
   const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf-8')) as PackageJsonFacts;
-  const selfHostingGuide = readFileSync(join(rootDir, SELF_HOSTING_PATH), 'utf-8');
-  const envExample = readFileSync(join(rootDir, ENV_EXAMPLE_PATH), 'utf-8');
+  const selfHostingPath = join(rootDir, SELF_HOSTING_PATH);
+  const envExamplePath = join(rootDir, ENV_EXAMPLE_PATH);
+  const selfHostingFindings: string[] = [];
+
+  if (!existsSync(selfHostingPath)) {
+    selfHostingFindings.push(`${SELF_HOSTING_PATH} is missing`);
+  }
+  if (!existsSync(envExamplePath)) {
+    selfHostingFindings.push(`${ENV_EXAMPLE_PATH} is missing`);
+  }
+  if (selfHostingFindings.length === 0) {
+    selfHostingFindings.push(
+      ...checkSelfHostingGuide(readFileSync(selfHostingPath, 'utf-8'), {
+        rootScripts: pkg.scripts ?? {},
+        workspaceScriptsByName: readWorkspaceScripts(rootDir),
+        envExampleKeys: extractEnvExampleKeys(readFileSync(envExamplePath, 'utf-8')),
+        fileExists: relPath => existsSync(join(rootDir, 'docs', relPath)),
+      })
+    );
+  }
 
   return {
     projectStructure: checkProjectStructure(
@@ -117,12 +135,7 @@ export function findReadmeDrift(rootDir: string): ReadmeDrift {
       listContextMenuNames(rootDir)
     ),
     links: checkLinks(readme, relPath => existsSync(join(rootDir, relPath))),
-    selfHostingGuide: checkSelfHostingGuide(selfHostingGuide, {
-      rootScripts: pkg.scripts ?? {},
-      workspaceScriptsByName: readWorkspaceScripts(rootDir),
-      envExampleKeys: extractEnvExampleKeys(envExample),
-      fileExists: relPath => existsSync(join(rootDir, 'docs', relPath)),
-    }),
+    selfHostingGuide: selfHostingFindings,
   };
 }
 
