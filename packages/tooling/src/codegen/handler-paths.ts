@@ -173,6 +173,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   startExportSmoke: '../internal/exportSmoke.js',
   getExportSmokeStatus: '../internal/exportSmoke.js',
   ackPresetChangeNotices: '../internal/presetChangeNoticeAck.js',
+  ackModeEndedNotices: '../internal/modeEndedAck.js',
 
   // User LLM config
   createUserLlmConfig: USER_LLM_CONFIG,

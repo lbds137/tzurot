@@ -148,3 +148,49 @@ export const SetSessionModeRequestSchema = z
     message: 'duration is required unless mode is normal',
     path: ['duration'],
   });
+
+/** How long a timed privacy-mode ended marker lives past the session's end (24h). */
+export const MODE_ENDED_RETENTION_SECONDS = 24 * 60 * 60;
+export const MODE_ENDED_RETENTION_MS = MODE_ENDED_RETENTION_SECONDS * 1000;
+
+/** The two underlying switches that can emit a timed ended marker. */
+export const ModeEndedSwitchSchema = z.enum(['fresh', 'incognito']);
+export type ModeEndedSwitch = z.infer<typeof ModeEndedSwitchSchema>;
+
+/** Identifies one ended marker for compare-and-delete acknowledgement. */
+export const ModeEndedMarkerRefSchema = z.object({
+  target: SessionPersonalityIdSchema,
+  switchName: ModeEndedSwitchSchema,
+  endsAt: z.string().datetime(),
+});
+export type ModeEndedMarkerRef = z.infer<typeof ModeEndedMarkerRefSchema>;
+
+const ModeEndedNoticeCommonFields = {
+  scope: z.enum(['character', 'all']),
+  endedAt: z.string().datetime(),
+  ackMarkers: z.array(ModeEndedMarkerRefSchema).min(1).max(4),
+};
+
+/**
+ * One-time ended privacy-mode notice carried on `routing-context` and bot-client
+ * job contexts (never on `LLMGenerationResult`). Enforces only the five valid
+ * `(endedMode, remainingMode)` transitions.
+ */
+export const ModeEndedNoticeSchema = z.discriminatedUnion('endedMode', [
+  z.object({
+    endedMode: z.literal('incognito'),
+    remainingMode: z.enum(['normal', 'offRecord', 'fresh']),
+    ...ModeEndedNoticeCommonFields,
+  }),
+  z.object({
+    endedMode: z.literal('offRecord'),
+    remainingMode: z.literal('normal'),
+    ...ModeEndedNoticeCommonFields,
+  }),
+  z.object({
+    endedMode: z.literal('fresh'),
+    remainingMode: z.literal('normal'),
+    ...ModeEndedNoticeCommonFields,
+  }),
+]);
+export type ModeEndedNotice = z.infer<typeof ModeEndedNoticeSchema>;
