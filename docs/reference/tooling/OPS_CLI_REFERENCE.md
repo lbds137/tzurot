@@ -642,7 +642,7 @@ Structural enforcement checks that hard-fail CI on findings:
 
 `guard:ops-doc` keeps THIS file honest: the command set it checks comes from a scan of the registrar sources in `packages/tooling/src/commands/`, and a command passes on a loose match (`pnpm ops <name>` anywhere in the file, or a backtick span holding exactly the name). Per-option coverage is out of scope. Deliberately-undocumented commands go on the justified `UNDOCUMENTED_ALLOWLIST` in `check-ops-doc.ts`.
 
-`guard:readme` checks five classes against README.md: the Project Structure tree vs. on-disk `services/`/`packages/` directories, the Prerequisites Node/pnpm versions vs. `package.json` `engines`, every fenced `pnpm <script>` vs. root `package.json` scripts, the Slash Commands section vs. shipped slash and message context-menu commands, and every relative link/anchor vs. the files and headings that actually exist. The command-list class has no allowlist.
+`guard:readme` checks five classes against README.md: the Project Structure tree vs. on-disk `services/`/`packages/` directories, the Prerequisites Node/pnpm versions vs. `package.json` `engines`, every fenced `pnpm <script>` vs. root `package.json` scripts, the Slash Commands section vs. shipped slash and message context-menu commands, and every relative link/anchor vs. the files and headings that actually exist. The command-list class has no allowlist. It also validates `docs/self-hosting.md` (fenced root and `--filter` scripts, env-table variable names against `.env.example`, and relative links/anchors).
 
 `guard:proposal-links` also hard-fails on single-segment proposal basenames (`memory.md`, `api.md`) because they defeat the word-boundary regex's precision. Multi-segment kebab-case or SCREAMING_SNAKE_CASE only.
 
