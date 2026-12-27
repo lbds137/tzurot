@@ -1209,6 +1209,57 @@ describe('Character Turn Engine (push delivery)', () => {
       );
     });
 
+    it('omits endedMode on stranger summon and carries it on /chime-in as: me and /chat', async () => {
+      const endedMode = {
+        endedMode: 'incognito' as const,
+        remainingMode: 'normal' as const,
+        scope: 'character' as const,
+        endedAt: '2026-12-27T12:00:00.000Z',
+        ackMarkers: [
+          {
+            target: '550e8400-e29b-41d4-a716-446655440002',
+            switchName: 'incognito' as const,
+            endsAt: '2026-12-27T12:00:00.000Z',
+          },
+        ],
+      };
+      mockPersonalityService.loadPersonality.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate
+        .mockResolvedValueOnce({ jobId: 'job-em-1', requestId: 'req-em-1' })
+        .mockResolvedValueOnce({ jobId: 'job-em-2', requestId: 'req-em-2' })
+        .mockResolvedValueOnce({ jobId: 'job-em-3', requestId: 'req-em-3' });
+      mockResolveUserContext.mockResolvedValue(buildUserContext({ endedMode }));
+
+      await handleChimeIn(
+        createMockContext(
+          'test-char',
+          null,
+          createMockChannel(ChannelType.GuildText),
+          createMockGuild(),
+          null,
+          { as: 'stranger' }
+        ),
+        'test-char'
+      );
+      expect(mockJobTracker.trackJob.mock.calls[0][1]).not.toHaveProperty('endedMode');
+
+      await handleChimeIn(
+        createMockContext(
+          'test-char',
+          null,
+          createMockChannel(ChannelType.GuildText),
+          createMockGuild(),
+          null,
+          { as: 'me' }
+        ),
+        'test-char'
+      );
+      expect(mockJobTracker.trackJob.mock.calls[1][1]).toMatchObject({ endedMode });
+
+      await handleChat(createMockContext('test-char', 'hello'));
+      expect(mockJobTracker.trackJob.mock.calls[2][1]).toMatchObject({ endedMode });
+    });
+
     it('the old incognito=true alone behaves like as: stranger', async () => {
       const ctx = createMockContext(
         'test-char',

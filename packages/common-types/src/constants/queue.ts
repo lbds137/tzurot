@@ -149,6 +149,13 @@ export const REDIS_KEY_PREFIXES = {
   INCOGNITO: 'incognito:',
   /** Prefix for fresh mode sessions (memory retrieval disabled; memories kept) */
   FRESH: 'fresh:',
+  /**
+   * Prefix for timed privacy-mode ended markers.
+   * Key: `mode-ended:{discordUserId}:{personalityId|all}:{fresh|incognito}`.
+   * Value: JSON `{ endsAt: <ISO> }`, TTL = session duration + 24h.
+   * Cleared on manual mode change/disable, post-delivery ack, and account erase.
+   */
+  MODE_ENDED: 'mode-ended:',
   /** Prefix for dashboard sessions (e.g., character editing) */
   SESSION: 'session:',
   /** Prefix for dashboard session message ID index (messageId -> sessionKey lookup) */

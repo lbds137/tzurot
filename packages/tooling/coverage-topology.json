@@ -142,6 +142,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:ackModeEndedNotices",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /mode-ended/ack",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:ackPresetChangeNotices",
       "kind": "http-route",
       "producer": "client",

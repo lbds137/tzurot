@@ -398,6 +398,15 @@ export function sanitizeModelIdForDisplay(value: string): string {
   return stripUrlSchemesAndInvites(value.replace(MODEL_ID_DISALLOWED_CHARS, ''));
 }
 
+/** Shared sanitizer for user-facing display labels inside Discord footer lines. */
+function sanitizeDisplayLabel(name: string, maxLength: number, fallback: string): string {
+  const collapsed = name.replace(WHITESPACE_OR_CONTROL_RUN, ' ');
+  const stripped = stripUrlSchemesAndInvites(stripMarkdownDelimiters(collapsed)).trim();
+  const capped = capWithoutSplittingSurrogate(stripped, maxLength);
+  const escaped = capped.replace(PRESET_NAME_MARKDOWN_ESCAPE, '\\$&');
+  return escaped.length > 0 ? escaped : fallback;
+}
+
 /**
  * Sanitize a user-chosen preset name for rendering inside a Discord footer line.
  * Keeps non-ASCII letters and emoji while preventing multi-line breakout, masked
@@ -405,11 +414,17 @@ export function sanitizeModelIdForDisplay(value: string): string {
  * collapses to empty renders as `unnamed`.
  */
 export function sanitizePresetNameForDisplay(name: string): string {
-  const collapsed = name.replace(WHITESPACE_OR_CONTROL_RUN, ' ');
-  const stripped = stripUrlSchemesAndInvites(stripMarkdownDelimiters(collapsed)).trim();
-  const capped = capWithoutSplittingSurrogate(stripped, CONFIG_NAME_MAX_LENGTH);
-  const escaped = capped.replace(PRESET_NAME_MARKDOWN_ESCAPE, '\\$&');
-  return escaped.length > 0 ? escaped : 'unnamed';
+  return sanitizeDisplayLabel(name, CONFIG_NAME_MAX_LENGTH, 'unnamed');
+}
+
+/**
+ * Sanitize a character display name for rendering inside a Discord footer line.
+ * Keeps non-ASCII letters and emoji while preventing multi-line breakout, masked
+ * or bare links, invite links, and inline markdown formatting. An input that
+ * collapses to empty renders as `this character`.
+ */
+export function sanitizeCharacterNameForDisplay(name: string): string {
+  return sanitizeDisplayLabel(name, CONFIG_NAME_MAX_LENGTH, 'this character');
 }
 
 /**
