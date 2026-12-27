@@ -6,8 +6,8 @@
  */
 
 import type { CAC } from 'cac';
-import type { SecretsEnv } from '../secrets/rotation.js';
 import { parseIntFlag } from '../utils/cli-args.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 
 const ENV_OPTION_FLAG = '--env <env>';
@@ -69,7 +69,7 @@ export function registerSecretsCommands(cli: CAC): void {
     .option(ENV_OPTION_FLAG, ENV_OPTION_HELP, ENV_DEFAULT)
     .option('--interval <days>', 'Override the rotation interval in days')
     .example('ops secrets:mark-rotated internal-service-secret --env prod')
-    .action(async (name: string, options: { env: SecretsEnv; interval?: string }) => {
+    .action(async (name: string, options: { env: RemoteEnvironment; interval?: string }) => {
       // Strict parse: a malformed value must be a usage error here, not a
       // NaN that only fails downstream at the Prisma write.
       const intervalDays = parseIntFlag(options.interval, '--interval', { min: 1 });
@@ -81,7 +81,7 @@ export function registerSecretsCommands(cli: CAC): void {
     .command('secrets:rotation-status', 'Show the rotation ledger with overdue state')
     .option(ENV_OPTION_FLAG, ENV_OPTION_HELP, ENV_DEFAULT)
     .example('ops secrets:rotation-status --env prod')
-    .action(async (options: { env: SecretsEnv }) => {
+    .action(async (options: { env: RemoteEnvironment }) => {
       const { showRotationStatus } = await loadRotation();
       await showRotationStatus({ env: options.env });
     });
@@ -98,18 +98,20 @@ export function registerSecretsCommands(cli: CAC): void {
       'Finish an interrupted stage 3 after API_KEY_ENCRYPTION_KEY_PREVIOUS was already deleted'
     )
     .example('ops secrets:rotate-byok --env prod --stage 1')
-    .action(async (options: { env: SecretsEnv; stage?: string | number; resume?: boolean }) => {
-      const stage = normalizeStageFlag(options.stage);
-      if (stage === undefined) {
-        throw new UsageError('--stage is required (1|stage, 2|reencrypt, 3|finalize)');
+    .action(
+      async (options: { env: RemoteEnvironment; stage?: string | number; resume?: boolean }) => {
+        const stage = normalizeStageFlag(options.stage);
+        if (stage === undefined) {
+          throw new UsageError('--stage is required (1|stage, 2|reencrypt, 3|finalize)');
+        }
+        const { rotateByokKey } = await loadRotation();
+        await rotateByokKey({
+          env: options.env,
+          stage,
+          ...(options.resume === true ? { resume: true } : {}),
+        });
       }
-      const { rotateByokKey } = await loadRotation();
-      await rotateByokKey({
-        env: options.env,
-        stage,
-        ...(options.resume === true ? { resume: true } : {}),
-      });
-    });
+    );
 
   cli
     .command(
@@ -128,7 +130,7 @@ export function registerSecretsCommands(cli: CAC): void {
     .example('ops secrets:rotate-env --env dev --name INTERNAL_SERVICE_SECRET --stage 1 --dry-run')
     .action(
       async (options: {
-        env: SecretsEnv;
+        env: RemoteEnvironment;
         name?: string;
         stage?: string | number;
         dryRun?: boolean;

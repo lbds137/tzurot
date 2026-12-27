@@ -8,6 +8,7 @@
 import chalk from 'chalk';
 import type { deleteRailwayVariable } from '../deployment/railway-api.js';
 import { resolveRailwayIds, type RailwayIds } from '../deployment/railway-status.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { BYOK_SERVICES, type ByokServiceIds } from './byok-stage-helpers.js';
 
 export type FinalizeWindowState = 'open' | 'none' | 'degenerate';
@@ -39,7 +40,7 @@ export function classifyFinalizeWindow(args: {
 }
 
 export function assertFinalizeWindowState(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   resume: boolean;
   current: string;
   previousByService: readonly (string | undefined)[];
@@ -77,7 +78,7 @@ export function assertFinalizeWindowState(args: {
  * is missing), but the shared return type marks it optional; narrowing here
  * keeps an undefined id from silently turning a delete into a SHARED-scope one.
  */
-export function resolveServiceIds(env: 'dev' | 'prod', service: string): Required<RailwayIds> {
+export function resolveServiceIds(env: RemoteEnvironment, service: string): Required<RailwayIds> {
   const { projectId, environmentId, serviceId } = resolveRailwayIds(env, service);
   if (serviceId === undefined) {
     throw new Error(`Railway service "${service}" resolved without a service id (${env})`);
@@ -86,7 +87,7 @@ export function resolveServiceIds(env: 'dev' | 'prod', service: string): Require
 }
 
 export function deleteFailureError(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   service: string;
   services: readonly string[];
   absentNow: readonly string[];
@@ -128,10 +129,10 @@ export function deleteFailureError(args: {
  * deleted everywhere, so a first-delete failure points at `--resume`.
  */
 export async function deleteByokVariable(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   ids: ByokServiceIds;
   varName: string;
-  readRaw: (env: 'dev' | 'prod', service: string, key: string) => string | undefined;
+  readRaw: (env: RemoteEnvironment, service: string, key: string) => string | undefined;
   deleteVariable: typeof deleteRailwayVariable;
   previousAlreadyDeleted: boolean;
 }): Promise<void> {

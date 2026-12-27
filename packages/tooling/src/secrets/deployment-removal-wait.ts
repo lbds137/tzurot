@@ -28,7 +28,7 @@ import {
   getRailwayDeploymentStatus,
   NOT_LIVE_STATUSES,
 } from '../deployment/railway-deployment-status.js';
-import type { RailwayEnv } from '../deployment/railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import {
   DEFAULT_SERVICE_POLL_INTERVAL_MS,
   DEFAULT_SERVICE_WAIT_TIMEOUT_MS,
@@ -42,7 +42,7 @@ function defaultSleep(ms: number): Promise<void> {
 function pollFailureError(args: {
   serviceName: string;
   deploymentId: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   consecutiveErrors: number;
   rerunNote: string;
   error: unknown;
@@ -58,7 +58,7 @@ function pollFailureError(args: {
 export async function waitForDeploymentRemoved(args: {
   deploymentId: string;
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   /** Closing clause of every refusal: what was left untouched and how to re-run. */
   rerunNote: string;
   timeoutMs?: number;

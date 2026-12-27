@@ -30,20 +30,21 @@ import {
   readRailwayVariableValue,
   upsertRailwayVariable,
 } from '../deployment/railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 import type { StageArgs } from './rotate-env-context.js';
 import { printDryRunNotice } from './rotate-env-stage-output.js';
 
 export interface VerifierWindowArgs {
   context: { projectId: string; environmentId: string };
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   verifier: { id: string; name: string };
   previousName: string;
 }
 
 export interface RollMarkerArgs {
   context: { projectId: string; environmentId: string };
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   verifier: { id: string; name: string };
   primaryName: string;
 }

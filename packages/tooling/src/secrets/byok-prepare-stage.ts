@@ -75,10 +75,9 @@ import {
 import type { listRailwayLiveDeploymentIds } from '../deployment/railway-deployment-status.js';
 import type { checkDeployedCodeDecryptsWithNext } from './deployed-code-gate.js';
 import type { waitForDeploymentRemoved } from './deployment-removal-wait.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import type { RedeployFailure } from './redeploy-repair-text.js';
 import type { redeployAndWaitForService, RedeployWaitWording } from './service-redeploy-wait.js';
-
-type Env = 'dev' | 'prod';
 
 /** Refusal vocabulary for the stage-1 prepare redeploys: CURRENT is unchanged and no row was touched. */
 const BYOK_PREPARE_WORDING: RedeployWaitWording = {
@@ -101,10 +100,10 @@ const REMOVAL_RERUN_NOTE =
   `(a deployment that stays CRASHED counts as live and must be removed in the Railway dashboard first), re-run BYOK stage 1 (it reuses ${NEXT_VAR}). If the status read keeps failing, stop re-running (each re-run restarts the service) and take the abort path in ENCRYPTION_KEY_ROTATION.md.`;
 
 export interface StageByokWindowDeps {
-  env: Env;
-  getServiceVariable: (env: Env, service: string, key: string) => string;
-  getServiceVariableOrEmpty: (env: Env, service: string, key: string) => string;
-  resolveByokIds: (env: Env) => ByokServiceIds;
+  env: RemoteEnvironment;
+  getServiceVariable: (env: RemoteEnvironment, service: string, key: string) => string;
+  getServiceVariableOrEmpty: (env: RemoteEnvironment, service: string, key: string) => string;
+  resolveByokIds: (env: RemoteEnvironment) => ByokServiceIds;
   assertServiceDeploymentReady: typeof assertRailwayServiceDeploymentReady;
   upsertVariable: typeof upsertRailwayVariable;
   deleteVariable: typeof deleteRailwayVariable;
@@ -114,7 +113,7 @@ export interface StageByokWindowDeps {
   listLiveDeploymentIds: typeof listRailwayLiveDeploymentIds;
   checkDeployedCode: typeof checkDeployedCodeDecryptsWithNext;
   redeployServices: (
-    env: Env,
+    env: RemoteEnvironment,
     ids: ByokServiceIds,
     buildFailureMessage: (failures: RedeployFailure[]) => string
   ) => Promise<void>;

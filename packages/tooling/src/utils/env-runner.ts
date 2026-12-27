@@ -14,6 +14,8 @@ import { UsageError } from './errors.js';
 
 export type Environment = 'local' | 'dev' | 'prod';
 
+export type RemoteEnvironment = Exclude<Environment, 'local'>;
+
 const VALID_ENVIRONMENTS = new Set<string>(['local', 'dev', 'prod']);
 
 /**
@@ -97,7 +99,7 @@ export function resolveDatabaseUrl(env: Environment): string {
  *
  * Uses the pgvector service which has the public proxy URL configured.
  */
-export function getRailwayDatabaseUrl(env: 'dev' | 'prod', timeoutMs?: number): string {
+export function getRailwayDatabaseUrl(env: RemoteEnvironment, timeoutMs?: number): string {
   const railwayEnv = getRailwayEnvName(env);
 
   try {
@@ -236,7 +238,7 @@ function spawnCollecting(
  * The command and args are passed directly to the process, not through a shell.
  */
 export async function runWithRailway(
-  env: 'dev' | 'prod',
+  env: RemoteEnvironment,
   command: string,
   args: string[] = [],
   timeoutMs?: number,

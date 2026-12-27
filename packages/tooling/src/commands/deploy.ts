@@ -5,6 +5,7 @@
 import type { CAC } from 'cac';
 
 import { parseIntFlag, rawOptionValue } from '../utils/cli-args.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 
 const ENV_OPTION = '--env <env>';
@@ -19,7 +20,7 @@ const ENV_DEV_PROD_DESCRIPTION = 'Target environment (dev or prod)';
 const SERVICE_OPTION = '--service <service>';
 
 /** Throws `UsageError` unless `env` is one of the two Railway-backed environments. */
-function assertDevProdEnv(env: string): asserts env is 'dev' | 'prod' {
+function assertDevProdEnv(env: string): asserts env is RemoteEnvironment {
   if (env !== 'dev' && env !== 'prod') {
     throw new UsageError(ENV_DEV_PROD_ERROR);
   }
@@ -39,7 +40,7 @@ const ENV_REQUIRED_ERROR = '--env <dev|prod> is required';
  * flag is absent, so the missing-flag case is its own error, checked before
  * the dev/prod value check.
  */
-function requireDevProdEnv(env: string | undefined): asserts env is 'dev' | 'prod' {
+function requireDevProdEnv(env: string | undefined): asserts env is RemoteEnvironment {
   if (env === undefined) {
     throw new UsageError(ENV_REQUIRED_ERROR);
   }

@@ -8,10 +8,10 @@ import chalk from 'chalk';
 import { requireRailwayApiToken, deleteRailwayVariable } from './railway-api.js';
 import { resolveRailwayIds } from './railway-status.js';
 import { confirmPrompt } from '../utils/confirm.js';
-import { getRailwayEnvName } from '../utils/env-runner.js';
+import { getRailwayEnvName, type RemoteEnvironment } from '../utils/env-runner.js';
 
 export interface VarDeleteOptions {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   /** `null` means a shared (project-level) variable, not a service one. */
   service: string | null;
   name: string;
