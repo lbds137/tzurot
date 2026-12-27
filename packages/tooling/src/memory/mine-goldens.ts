@@ -27,6 +27,7 @@ import {
   type SwapMap,
 } from './goldens-anonymize.js';
 import { pickEvenlySpaced } from './sampling.js';
+import type { Environment } from '../utils/env-runner.js';
 
 /** Metadata row used for stratification (content deliberately absent). */
 export interface MemoryMetaRow {
@@ -87,7 +88,7 @@ export function stratifySample(rows: MemoryMetaRow[], options: StratifyOptions):
 }
 
 export interface MineGoldensOptions {
-  env: 'local' | 'dev' | 'prod';
+  env: Environment;
   personaId: string;
   /** Optional explicit personality filter; default = top 2 by row count. */
   personalityIds?: string[];

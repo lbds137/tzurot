@@ -15,7 +15,7 @@ import {
   listRailwayVariableNames,
 } from '../deployment/railway-api.js';
 import { listRailwayServices } from '../deployment/railway-status.js';
-import { getRailwayEnvName } from '../utils/env-runner.js';
+import { getRailwayEnvName, type RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 import {
   composeRedeployRepair,
@@ -27,7 +27,7 @@ import { markSecretRotated } from './rotation.js';
 export interface RotationListContext {
   projectId: string;
   environmentId: string;
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
 }
 
 /**
@@ -81,7 +81,7 @@ export async function computeAffectedServices(
 export function reportRedeployFailures(
   failures: RedeployFailure[],
   consequence: string,
-  env: 'dev' | 'prod',
+  env: RemoteEnvironment,
   closing?: string
 ): void {
   console.log(chalk.red(`\n⚠️  ${failures.length} service(s) failed to redeploy:`));
@@ -103,7 +103,7 @@ export function reportRedeployFailures(
 }
 
 /** Stamp the ledger; a failure here is reported, never mistaken for a failed rotation. */
-export async function stampLedger(env: 'dev' | 'prod', ledgerName: string): Promise<boolean> {
+export async function stampLedger(env: RemoteEnvironment, ledgerName: string): Promise<boolean> {
   try {
     await markSecretRotated({ env, name: ledgerName });
     return true;
@@ -131,7 +131,7 @@ export interface RotationContext {
 }
 
 export interface StagedRotationOptions {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   name: string;
   stage: string;
   dryRun: boolean;
@@ -156,7 +156,7 @@ export interface StageArgs {
  * this command rotates an existing shared variable, it does not create one.
  */
 export async function resolveRotationContext(options: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   name: string;
 }): Promise<RotationContext> {
   requireRailwayApiToken(options.env);
@@ -194,7 +194,7 @@ export async function resolveRotationContext(options: {
  */
 export async function assertServicesDeploymentReady(
   services: { id: string; name: string }[],
-  context: { environmentId: string; env: 'dev' | 'prod' }
+  context: { environmentId: string; env: RemoteEnvironment }
 ): Promise<void> {
   for (const svc of services) {
     await assertRailwayServiceDeploymentReady({
@@ -215,7 +215,7 @@ export async function assertServicesDeploymentReady(
  */
 export async function redeployServices(
   services: { id: string; name: string }[],
-  context: { environmentId: string; env: 'dev' | 'prod' }
+  context: { environmentId: string; env: RemoteEnvironment }
 ): Promise<RedeployFailure[]> {
   const failures: RedeployFailure[] = [];
   for (const svc of services) {

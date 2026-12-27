@@ -20,10 +20,10 @@
 
 import { execFileSync } from 'node:child_process';
 import chalk from 'chalk';
-import { checkRailwayCli, getRailwayEnvName } from '../utils/env-runner.js';
+import { checkRailwayCli, getRailwayEnvName, type RemoteEnvironment } from '../utils/env-runner.js';
 
 interface LogsOptions {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   service?: string;
   lines?: number;
   filter?: string;

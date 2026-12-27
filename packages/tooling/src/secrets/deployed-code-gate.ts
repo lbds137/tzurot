@@ -18,7 +18,8 @@
  */
 import { execFileSync } from 'node:child_process';
 
-import { getLiveDeployment, type RailwayEnv } from '../deployment/railway-api.js';
+import { getLiveDeployment } from '../deployment/railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 
 // Scoping the grep to source is load-bearing, not cosmetic: the tracker task
 // describing this feature carries the literal `<NAME>_PREVIOUS` token and is
@@ -51,7 +52,7 @@ export interface DeployedCodeGateArgs {
   serviceName: string;
   /** The variable being rotated; the gate looks for `<name>_PREVIOUS`. */
   name: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -118,7 +119,7 @@ interface CarriesTokenArgs {
   environmentId: string;
   serviceId: string;
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   token: string;
   pathspecs: readonly string[];
   missingReason: (commit: string) => string;
@@ -197,7 +198,7 @@ export interface DeployedDecryptGateArgs {
   serviceId: string;
   /** Operator-facing name of the service, for the refusal message. */
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**

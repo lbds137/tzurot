@@ -9,8 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import chalk from 'chalk';
 
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
-import { getRailwayServiceWatchPatterns, type RailwayEnv } from './railway-api.js';
+import { getRailwayServiceWatchPatterns } from './railway-api.js';
 import { resolveRailwayIds } from './railway-status.js';
 
 export interface CopySource {
@@ -19,7 +20,7 @@ export interface CopySource {
 }
 
 export interface WatchPatternCheckOptions {
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   service: string;
   dockerfile: string;
 }
@@ -431,8 +432,7 @@ export async function runWatchPatternCheck(options: WatchPatternCheckOptions): P
     throw error;
   }
   const dockerignorePaths = collectDockerignorePaths(DEFAULT_REPO_ROOT, cleanDockerfile);
-  const rawSources = parseDockerfileCopySources(dockerfileText);
-  const cleanSourcePaths = rawSources.map(sourcePath => stripTrailingSlash(sourcePath));
+  const cleanSourcePaths = parseDockerfileCopySources(dockerfileText).map(stripTrailingSlash);
 
   const gitRef = verifyGitProvenance(DEFAULT_REPO_ROOT, [
     cleanDockerfile,
