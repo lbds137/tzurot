@@ -290,6 +290,46 @@ describe('POST /api/user/wallet/set', () => {
         })
       );
     });
+
+    it('should return 400 with descriptive message for ACCOUNT_PROBLEM', async () => {
+      mockValidateApiKey.mockResolvedValue({
+        valid: false,
+        errorCode: 'ACCOUNT_PROBLEM',
+        error: 'z.ai reports an account billing or status issue — check your z.ai account',
+      });
+
+      const { req, res } = createMockReqRes({
+        provider: AIProvider.ZaiCoding,
+        apiKey: 'zai-account-issue',
+      });
+
+      await callHandler(mockPrisma, req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'VALIDATION_ERROR',
+          message: 'z.ai reports an account billing or status issue — check your z.ai account',
+        })
+      );
+    });
+
+    it('should return 400 (not 402) for UNKNOWN busy 429', async () => {
+      mockValidateApiKey.mockResolvedValue({
+        valid: false,
+        errorCode: 'UNKNOWN',
+        error: 'HTTP 429',
+      });
+
+      const { req, res } = createMockReqRes({
+        provider: AIProvider.ZaiCoding,
+        apiKey: 'zai-busy',
+      });
+
+      await callHandler(mockPrisma, req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
   });
 
   describe('successful key storage', () => {

@@ -34,4 +34,5 @@ export const VALIDATION_MESSAGES = {
   TIMEOUT: 'Validation request timed out',
   FALLBACK: 'Validation failed',
   QUOTA_EXCEEDED_ZAI: 'z.ai coding-plan quota exhausted for the current period',
+  ACCOUNT_PROBLEM_ZAI: 'z.ai reports an account billing or status issue — check your z.ai account',
 } as const;

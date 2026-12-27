@@ -55,11 +55,103 @@ describe('validateZaiCodingKey', () => {
     expect(result.errorCode).toBe('INVALID_KEY');
   });
 
-  it('returns QUOTA_EXCEEDED for 429', async () => {
-    mockFetch.mockResolvedValue({ ok: false, status: 429 });
+  it.each([
+    ['1302', { error: { code: '1302', message: 'High concurrency' } }],
+    ['1305', { error: { code: 1305, message: 'Server busy' } }],
+    ['1313', { code: '1313', message: 'Rate pressure' }],
+  ])('returns UNKNOWN (HTTP 429) for busy 429 code %s', async (_code, body) => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => JSON.stringify(body),
+    });
+    const result = await validateZaiCodingKey('zai-busy');
+    expect(result).toEqual({
+      valid: false,
+      errorCode: 'UNKNOWN',
+      error: 'HTTP 429',
+    });
+  });
+
+  it.each([
+    ['1308', { error: { code: '1308', message: '5h window exhausted' } }],
+    ['1316', { code: 1316, message: 'Weekly window exhausted' }],
+  ])('returns QUOTA_EXCEEDED for window-exhausted 429 code %s', async (_code, body) => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => JSON.stringify(body),
+    });
     const result = await validateZaiCodingKey('zai-quota-out');
+    expect(result).toEqual({
+      valid: false,
+      errorCode: 'QUOTA_EXCEEDED',
+      error: 'z.ai coding-plan quota exhausted for the current period',
+    });
+  });
+
+  it.each([
+    ['1113', { error: { code: '1113', message: 'Arrears' } }],
+    ['1309', { code: 1309, message: 'Account disabled' }],
+  ])('returns ACCOUNT_PROBLEM for structured 429 account code %s', async (_code, body) => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => JSON.stringify(body),
+    });
+    const result = await validateZaiCodingKey('zai-account-issue');
+    expect(result).toEqual({
+      valid: false,
+      errorCode: 'ACCOUNT_PROBLEM',
+      error: 'z.ai reports an account billing or status issue — check your z.ai account',
+    });
+  });
+
+  it('returns UNKNOWN (HTTP 429) for content-refused 429 code 1301', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => JSON.stringify({ error: { code: '1301', message: 'Refused' } }),
+    });
+    const result = await validateZaiCodingKey('zai-refused');
+    expect(result).toEqual({
+      valid: false,
+      errorCode: 'UNKNOWN',
+      error: 'HTTP 429',
+    });
+  });
+
+  it.each([
+    ['empty body', ''],
+    ['non-JSON unrecognized body', 'Too Many Requests'],
+    ['non-JSON text mentioning code 1113', 'upstream error {"code":"1113"}'],
+  ])('returns UNKNOWN (HTTP 429) for 429 with %s', async (_label, rawBody) => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => rawBody,
+    });
+    const result = await validateZaiCodingKey('zai-opaque-429');
+    expect(result).toEqual({
+      valid: false,
+      errorCode: 'UNKNOWN',
+      error: 'HTTP 429',
+    });
+  });
+
+  it('returns TIMEOUT when reading a 429 body aborts', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => {
+        const error = new Error('Aborted');
+        error.name = 'AbortError';
+        throw error;
+      },
+    });
+    const result = await validateZaiCodingKey('zai-slow-429');
     expect(result.valid).toBe(false);
-    expect(result.errorCode).toBe('QUOTA_EXCEEDED');
+    expect(result.errorCode).toBe('TIMEOUT');
   });
 
   it('returns UNKNOWN for other non-2xx responses', async () => {
