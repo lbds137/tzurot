@@ -334,31 +334,36 @@ describe('replyLinks', () => {
   });
 
   describe('linear-time behavior on adversarial inputs', () => {
-    it('handles 100k chars of adversarial patterns each under one second', () => {
-      const maskedUnclosed = '](https://x.a (a';
-      const masked100k = maskedUnclosed
-        .repeat(Math.ceil(100_000 / maskedUnclosed.length))
-        .slice(0, 100_000);
+    it(
+      'handles 100k chars of adversarial patterns without quadratic scans',
+      { timeout: 60_000 },
+      () => {
+        const maskedUnclosed = '](https://x.a (a';
+        const masked100k = maskedUnclosed
+          .repeat(Math.ceil(100_000 / maskedUnclosed.length))
+          .slice(0, 100_000);
 
-      const inputs = [
-        '['.repeat(100_000),
-        '`'.repeat(100_000),
-        'https://'.repeat(12_500),
-        `https://x${')'.repeat(100_000)}`,
-        masked100k,
-      ];
+        const inputs = [
+          '['.repeat(100_000),
+          '`'.repeat(100_000),
+          'https://'.repeat(12_500),
+          `https://x${')'.repeat(100_000)}`,
+          masked100k,
+        ];
 
-      for (const input of inputs) {
-        const start = performance.now();
-        extractLinks(input);
-        extractBareLinks(input);
-        const bracketed = bracketUngivenLinks(input, empty);
-        expect(bracketUngivenLinks(bracketed, empty)).toBe(bracketed);
-        unbracketLinks(input);
-        const elapsedMs = performance.now() - start;
-        expect(elapsedMs).toBeLessThan(1000);
+        for (const input of inputs) {
+          const start = performance.now();
+          extractLinks(input);
+          extractBareLinks(input);
+          const bracketed = bracketUngivenLinks(input, empty);
+          expect(bracketUngivenLinks(bracketed, empty)).toBe(bracketed);
+          unbracketLinks(input);
+          const elapsedMs = performance.now() - start;
+          // Linear: well under 1 s idle. The quadratic trim took over 100 s, so this leaves room for a busy machine.
+          expect(elapsedMs).toBeLessThan(10_000);
+        }
       }
-    });
+    );
   });
 
   describe('fixed-point invariant on backtick-re-pairing and random inputs', () => {
