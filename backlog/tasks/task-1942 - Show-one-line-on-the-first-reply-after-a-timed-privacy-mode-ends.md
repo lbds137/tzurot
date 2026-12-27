@@ -1,11 +1,10 @@
 ---
 id: TASK-1942
 title: Show one line on the first reply after a timed privacy mode ends
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-24T09:25:40Z'
-updated_date: '2026-12-27T17:29:15Z'
+updated_date: '2026-12-27T19:14:17Z'
 labels:
   - area:bot-client
   - size:M
@@ -26,3 +25,9 @@ Acceptance: the line shows once after a timed mode ends, with footers on or off,
 
 Blocked by: the release that carries the TASK-1839 reader pattern.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3140 (8eb700ac8, 2e68a5fbc; green cloud-test tzb-mode-ended-r2-106be2090a-20261227T184307Z; claude[bot] R2 PASS). Carried lows logged in docs/local/next-pr-lows.md (R1 #2 / R2 #1 MemoryModeSessionManager.enable MULTI, R2 #2 resolveTurnMode no prod caller + all branch, R2 #3 stale wording on re-enable between arrival and delivery).
+<!-- SECTION:NOTES:END -->
