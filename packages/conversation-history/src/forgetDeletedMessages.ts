@@ -19,31 +19,27 @@ import {
 import { extractQuotedReferences } from './quoteTextMatch.js';
 import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deletedReplyMemories.js';
 import { markDigestsPending } from './digestPending.js';
+import {
+  countSiblings,
+  deletePendingsAndReplan,
+  type PlannedReply,
+  type PlannedReplyRow,
+} from './forgetDeletedReplyPlans.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
 import { propagateDeletionToFacts, warnLockedRetained } from './memoryDeletionPropagation.js';
 import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 import { findRowsQuoting, removeStoredQuotes } from './messageMetadataMerge.js';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
+import { filterLockedDeferredRows } from './proxyRepostDeferralStore.js';
 import {
-  deletePendings,
   deletePendingsOfMessages,
-  pendingsLeft,
   retireMemories,
   type PendingsSettled,
 } from './retireMemories.js';
 
 const logger = createLogger('forget-deleted-messages');
 
-interface DeletedRow {
-  id: string;
-  role: string;
-  content: string;
-  channelId: string;
-  personaId: string;
-  personalityId: string;
-  createdAt: Date;
-  discordMessageId: string[];
-}
+type DeletedRow = PlannedReplyRow;
 
 interface DeletionPlan {
   /** Rows soft-deleted this pass. */
@@ -55,9 +51,15 @@ interface DeletionPlan {
   replies: PlannedReply[];
 }
 
-interface PlannedReply {
-  row: DeletedRow;
-  memory: DeletedReplyMemoryPlan;
+export interface ForgetDeletedMessagesOptions {
+  /**
+   * When set, re-reads planned rows under `lockHistoryRows` inside the
+   * commit transaction and skips any row whose `proxyRepostDeferral` key
+   * was cleared or whose first Discord message id changed since planning.
+   * Keys are history row ids; values are the expected `discordMessageId[0]`
+   * (or `undefined` when deferral metadata had no recorded id).
+   */
+  expectedDeferralFirstId?: ReadonlyMap<string, string | undefined>;
 }
 
 /** Which rows go this pass, and what each forgotten reply takes with it. Read-only. */
@@ -106,59 +108,13 @@ async function markAll(prisma: PrismaClient, rows: DeletedRow[]): Promise<void> 
   }
 }
 
-/**
- * What a reply whose pending row was just deleted kept. What the first plan left
- * as ambiguous is still left; and a reread that finds nothing is no miss, since
- * the reply's pending row was found.
- */
-function keptAfterReplan(
-  first: DeletedReplyMemoryPlan['kept'],
-  replanned: DeletedReplyMemoryPlan['kept']
-): DeletedReplyMemoryPlan['kept'] {
-  if (first === 'ambiguous') {
-    return first;
-  }
-  return replanned === 'unmatched' ? 'none' : replanned;
-}
-
-/**
- * A first plan's sibling ids plus the reread's: the reread no longer sees the
- * sibling pending rows just deleted.
- */
-function carriedSiblingIds(
-  first: DeletedReplyMemoryPlan,
-  replanned: DeletedReplyMemoryPlan
-): Pick<DeletedReplyMemoryPlan, 'siblingIds'> {
-  return { siblingIds: [...(first.siblingIds ?? []), ...(replanned.siblingIds ?? [])] };
-}
-
-/**
- * How many distinct planned ids were found only for the other messages a reply
- * answered. One reply's own memory can be another's sibling in the same pass, so
- * an id that is primary for any reply is not counted.
- */
-function countSiblings(replies: DeletedReplyMemoryPlan[]): number {
-  const primary = new Set<string>();
-  const sibling = new Set<string>();
-  for (const reply of replies) {
-    const found = new Set(reply.siblingIds);
-    for (const id of [...reply.memoryIds, ...reply.chunkGroupIds, ...reply.pendingIds]) {
-      (found.has(id) ? sibling : primary).add(id);
-    }
-  }
-  return [...sibling].filter(id => !primary.has(id)).length;
-}
-
 /** The ids without repeats: replies in one pass can plan the same row. */
 function distinct(ids: string[]): string[] {
   return [...new Set(ids)];
 }
 
-/** Earliest `createdAt` among `rows`, or null when empty. */
-function oldestCreatedAt(rows: DeletedRow[]): Date | null {
-  if (rows.length === 0) {
-    return null;
-  }
+/** Earliest `createdAt` among non-empty `rows`. */
+function oldestCreatedAt(rows: DeletedRow[]): Date {
   let oldest = rows[0].createdAt.getTime();
   for (const row of rows) {
     const time = row.createdAt.getTime();
@@ -167,44 +123,6 @@ function oldestCreatedAt(rows: DeletedRow[]): Date | null {
     }
   }
   return new Date(oldest);
-}
-
-/**
- * Delete the planned pending rows, then read again what each of those replies
- * owns: a retry may have stored its memory since the plan was read. A reply with
- * no pending row keeps its plan. A pending row the reread finds is deleted too.
- * Returns the final plans, in order, and the settled proof for the memory step.
- */
-async function deletePendingsAndReplan(
-  tx: Prisma.TransactionClient,
-  replies: PlannedReply[]
-): Promise<{ plans: DeletedReplyMemoryPlan[]; settled: PendingsSettled }> {
-  const pendingIds = replies.flatMap(({ memory }) => memory.pendingIds);
-  // Only witnesses the order: its count and reason are the last delete's, not totals.
-  let settled = pendingsLeft('no planned reply had one');
-  if (pendingIds.length > 0) {
-    settled = await deletePendings(tx, { id: { in: pendingIds } });
-  }
-  const alsoForgottenIds = replies.map(({ row }) => row.id);
-  const final: DeletedReplyMemoryPlan[] = [];
-  for (const { row, memory } of replies) {
-    if (memory.pendingIds.length === 0) {
-      final.push(memory);
-      continue;
-    }
-    const replanned = await planDeletedReplyMemories(tx, row, alsoForgottenIds);
-    // One enqueued since the first plan would store the memory after this pass.
-    if (replanned.pendingIds.length > 0) {
-      settled = await deletePendings(tx, { id: { in: replanned.pendingIds } });
-    }
-    final.push({
-      ...replanned,
-      pendingIds: [...memory.pendingIds, ...replanned.pendingIds],
-      ...carriedSiblingIds(memory, replanned),
-      kept: keptAfterReplan(memory.kept, replanned.kept),
-    });
-  }
-  return { plans: final, settled };
 }
 
 /**
@@ -278,39 +196,58 @@ interface CommittedDeletion {
   quotingRows: QuotingRowScope[];
   /** What each judged reply took with it, as planned in the transaction. */
   replies: DeletedReplyMemoryPlan[];
+  /** Planned rows that survived the locked deferral recheck and were committed. */
+  committedRows: DeletedRow[];
 }
 
 /**
  * The one transaction: finds rows quoting the deleted messages, locks the union
  * of planned and quoting history rows once in id order (matching the reroll
- * commit), then retires pending rows, then memories, then soft-deletes the
- * planned history rows and strips stored quotes from the quoting rows. An error
- * undoes all.
+ * commit), optionally rechecks deferred rows under the lock, then retires
+ * pending rows, then memories, then soft-deletes the planned history rows and
+ * strips stored quotes from the quoting rows. An error undoes all.
  */
 async function commitDeletion(
   prisma: PrismaClient,
   plan: DeletionPlan,
   discordIds: string[],
-  loadQuotingRows: boolean
+  loadQuotingRows: boolean,
+  expectedDeferralFirstId?: ReadonlyMap<string, string | undefined>
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
     const plannedIds = plan.rows.map(row => row.id);
     const oldest = oldestCreatedAt(plan.rows);
-    const quotingIds =
-      oldest === null
-        ? []
-        : await findRowsQuoting(
-            tx,
-            discordIds,
-            new Date(oldest.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS)
-          );
+    const quotingIds = await findRowsQuoting(
+      tx,
+      discordIds,
+      new Date(oldest.getTime() - SYNC_LIMITS.SYNC_CREATED_AT_LEAD_BUDGET_MS)
+    );
     await lockHistoryRows(tx, distinct([...plannedIds, ...quotingIds]));
+    const liveRows =
+      expectedDeferralFirstId !== undefined
+        ? await filterLockedDeferredRows(tx, plan.rows, expectedDeferralFirstId)
+        : plan.rows;
+    const livePlannedIds = liveRows.map(row => row.id);
+    if (livePlannedIds.length === 0) {
+      return {
+        deleted: 0,
+        memoriesForgotten: 0,
+        quotesRemoved: 0,
+        quotingRows: [],
+        replies: [],
+        committedRows: [],
+      };
+    }
+    const liveRowSet = new Set(livePlannedIds);
+    const liveDiscordIds = liveRows
+      .flatMap(row => row.discordMessageId)
+      .filter(id => id.length > 0);
+    const liveReplies = plan.replies.filter(reply => liveRowSet.has(reply.row.id));
     let quotingRows: QuotingRowScope[] = [];
-    if (loadQuotingRows && quotingIds.length > 0) {
-      const plannedSet = new Set(plannedIds);
-      const survivingIds = quotingIds.filter(id => !plannedSet.has(id));
+    if (loadQuotingRows) {
+      const survivingIds = quotingIds.filter(id => !liveRowSet.has(id));
       if (survivingIds.length > 0) {
-        const deletedIdSet = new Set(discordIds);
+        const deletedIdSet = new Set(liveDiscordIds);
         const fetched = await tx.conversationHistory.findMany({
           where: { id: { in: survivingIds } },
           select: {
@@ -333,21 +270,28 @@ async function commitDeletion(
     }
     const { plans: replies, settled: repliesSettled } = await deletePendingsAndReplan(
       tx,
-      plan.replies
+      liveReplies
     );
-    const settled = await deleteUserPendings(tx, repliesSettled, plan.rows);
-    const memoriesForgotten = await deleteMemories(tx, settled, replies, discordIds);
+    const settled = await deleteUserPendings(tx, repliesSettled, liveRows);
+    const memoriesForgotten = await deleteMemories(tx, settled, replies, liveDiscordIds);
     const { count } = await tx.conversationHistory.updateMany({
-      where: { id: { in: plannedIds }, deletedAt: null },
+      where: { id: { in: livePlannedIds }, deletedAt: null },
       data: { deletedAt: new Date() },
     });
-    const quotesRemoved = await removeStoredQuotes(tx, quotingIds, discordIds);
-    return { deleted: count, memoriesForgotten, quotesRemoved, quotingRows, replies };
+    const quotesRemoved = await removeStoredQuotes(tx, quotingIds, liveDiscordIds);
+    return {
+      deleted: count,
+      memoriesForgotten,
+      quotesRemoved,
+      quotingRows,
+      replies,
+      committedRows: liveRows,
+    };
   }, mainPoolTransactionOptions());
 }
 
 interface FollowUpContext {
-  readonly plan: DeletionPlan;
+  readonly rows: DeletedRow[];
   readonly discordIds: string[];
   readonly memoriesChanged: boolean;
   readonly quotingRows: QuotingRowScope[];
@@ -374,7 +318,7 @@ async function followUpDeletion(
     await propagateDeletionToFacts(prisma);
   }
   try {
-    await markAll(prisma, context.plan.rows);
+    await markAll(prisma, context.rows);
   } catch (err) {
     logger.error({ err }, 'Failed to re-mark digests pending after a deletion (non-fatal)');
   }
@@ -393,7 +337,8 @@ export async function forgetDeletedMessages(
   prisma: PrismaClient,
   messageIds: string[],
   straddlingIds: string[] = [],
-  hooks?: ConversationSyncEditHooks
+  hooks?: ConversationSyncEditHooks,
+  options?: ForgetDeletedMessagesOptions
 ): Promise<number> {
   const startedAt = Date.now();
   const found = await prisma.conversationHistory.findMany({
@@ -416,27 +361,33 @@ export async function forgetDeletedMessages(
   }
 
   const plan = await planDeletion(prisma, found, straddlingIds);
-  const deletedQuotes: DeletedQuote[] = plan.rows.flatMap(row =>
+  const discordIds = plan.rows.flatMap(row => row.discordMessageId).filter(id => id.length > 0);
+  await markAll(prisma, plan.rows);
+  const { deleted, memoriesForgotten, quotesRemoved, quotingRows, replies, committedRows } =
+    await commitDeletion(
+      prisma,
+      plan,
+      discordIds,
+      hooks !== undefined,
+      options?.expectedDeferralFirstId
+    );
+  const deletedQuotes: DeletedQuote[] = committedRows.flatMap(row =>
     row.discordMessageId
       .filter(id => id.length > 0)
       .map(discordMessageId => ({ discordMessageId, content: row.content }))
   );
-  const discordIds = deletedQuotes.map(quote => quote.discordMessageId);
-  await markAll(prisma, plan.rows);
-  const { deleted, memoriesForgotten, quotesRemoved, quotingRows, replies } = await commitDeletion(
-    prisma,
-    plan,
-    discordIds,
-    hooks !== undefined
-  );
-  const quoteCut = await followUpDeletion(prisma, {
-    plan,
-    discordIds,
-    memoriesChanged: memoriesForgotten > 0,
-    quotingRows,
-    deletedQuotes,
-    hooks,
-  });
+  const committedDiscordIds = deletedQuotes.map(quote => quote.discordMessageId);
+  const quoteCut =
+    deleted > 0
+      ? await followUpDeletion(prisma, {
+          rows: committedRows,
+          discordIds: committedDiscordIds,
+          memoriesChanged: memoriesForgotten > 0,
+          quotingRows,
+          deletedQuotes,
+          hooks,
+        })
+      : null;
 
   if (plan.overflow > 0) {
     logger.warn(

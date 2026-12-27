@@ -328,8 +328,8 @@ interface RawDeferredRepostRow {
 
 /**
  * Find up to `limit` live user rows carrying `message_metadata.proxyRepostDeferral`,
- * ordered oldest `deferredAt` first so the rows closest to the settlement age
- * ceiling are judged first.
+ * ordered least-recently-checked (`lastCheckedAt`, with unchecked rows first)
+ * then oldest `deferredAt` first so rows rotate fairly across lookup-capped sweeps.
  */
 export async function findDeferredRepostRows(
   prisma: Pick<PrismaClient, '$queryRaw'>,
@@ -344,16 +344,10 @@ export async function findDeferredRepostRows(
     FROM conversation_history
     WHERE deleted_at IS NULL
       AND role = 'user'
-      AND CASE
-            WHEN jsonb_typeof(message_metadata) = 'object'
-            THEN message_metadata ? 'proxyRepostDeferral'
-            ELSE false
-          END
-    ORDER BY CASE
-               WHEN jsonb_typeof(message_metadata) = 'object'
-               THEN message_metadata->'proxyRepostDeferral'->>'deferredAt'
-               ELSE NULL
-             END ASC NULLS LAST,
+      AND jsonb_typeof(message_metadata) = 'object'
+      AND message_metadata ? 'proxyRepostDeferral'
+    ORDER BY COALESCE(message_metadata->'proxyRepostDeferral'->>'lastCheckedAt', '') ASC,
+             (message_metadata->'proxyRepostDeferral'->>'deferredAt') ASC NULLS LAST,
              id ASC
     LIMIT ${limit}
   `;
