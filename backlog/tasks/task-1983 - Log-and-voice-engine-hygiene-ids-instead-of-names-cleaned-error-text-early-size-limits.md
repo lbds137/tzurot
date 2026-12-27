@@ -22,5 +22,7 @@ Why: small consistency items from a read of the code.
 
 What: log an author id in LinkExtractor; run provider error text through sanitizeLogMessage in recordError; check upload size before reading the whole body in the voice engine; give failed reply jobs in Redis an age limit (see TASK-1919).
 
+Review low from PR #3139, optional: a non-200, short-segment case in the `createRequestLogger export download token` test.
+
 Acceptance: a test per item.
 <!-- SECTION:DESCRIPTION:END -->
