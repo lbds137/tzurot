@@ -140,12 +140,16 @@ describe('Wallet API Contract Tests', () => {
   });
 
   describe('WalletKeyValidationErrorCodeSchema', () => {
-    it.each(['INVALID_KEY', 'MISSING_PERMISSIONS', 'QUOTA_EXCEEDED', 'TIMEOUT', 'UNKNOWN'])(
-      'should accept the validator vocabulary member %s',
-      code => {
-        expect(WalletKeyValidationErrorCodeSchema.safeParse(code).success).toBe(true);
-      }
-    );
+    it.each([
+      'INVALID_KEY',
+      'MISSING_PERMISSIONS',
+      'QUOTA_EXCEEDED',
+      'ACCOUNT_PROBLEM',
+      'TIMEOUT',
+      'UNKNOWN',
+    ])('should accept the validator vocabulary member %s', code => {
+      expect(WalletKeyValidationErrorCodeSchema.safeParse(code).success).toBe(true);
+    });
 
     it('should reject values outside the vocabulary', () => {
       expect(WalletKeyValidationErrorCodeSchema.safeParse('RATE_LIMITED').success).toBe(false);
