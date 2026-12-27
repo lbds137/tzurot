@@ -352,6 +352,52 @@ describe('ResultsDeliveryDispatcher', () => {
     expect(dispatcher.activeDeliveryCount).toBe(0);
     expect(dispatcher.isInFlight('1-0')).toBe(false);
   });
+
+  it('ref-counts hasJob across queued, executing, completed, and dropped items', async () => {
+    let active = true;
+    const dispatcher = new ResultsDeliveryDispatcher({
+      maxConcurrency: 1,
+      canDispatch: () => active,
+    });
+    const finishFirst = createDeferred();
+    const finishSecond = createDeferred();
+
+    dispatcher.enqueue({
+      messageId: '1-0',
+      jobId: 'job-shared',
+      channelKey: 'ch-a',
+      run: () => finishFirst.promise,
+    });
+    dispatcher.enqueue({
+      messageId: '2-0',
+      jobId: 'job-shared',
+      channelKey: 'ch-a',
+      run: () => finishSecond.promise,
+    });
+    dispatcher.enqueue({
+      messageId: '3-0',
+      jobId: 'job-queued',
+      channelKey: 'ch-b',
+      run: async () => undefined,
+    });
+
+    await Promise.resolve();
+    expect(dispatcher.hasJob('job-shared')).toBe(true);
+    expect(dispatcher.hasJob('job-queued')).toBe(true);
+    expect(dispatcher.hasJob('job-missing')).toBe(false);
+
+    dispatcher.dropQueuedItems();
+    expect(dispatcher.hasJob('job-queued')).toBe(false);
+    // First item for job-shared is still executing after queued duplicate dropped.
+    expect(dispatcher.hasJob('job-shared')).toBe(true);
+
+    active = false;
+    finishFirst.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(dispatcher.hasJob('job-shared')).toBe(false);
+    finishSecond.resolve();
+  });
 });
 
 describe('parseDeliveryEntry', () => {

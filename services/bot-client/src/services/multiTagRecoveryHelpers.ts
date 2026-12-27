@@ -40,7 +40,9 @@ const logger = createLogger('MultiTagRecoveryHelpers');
  * A typed `Partial<LoadedPersonality>` + a discriminated-union sentinel
  * shape would be cleaner; tracked as TASK-98.
  */
-export function buildSentinelPersonality(slotSnap: SlotSnapshot): LoadedPersonality {
+export function buildSentinelPersonality(
+  slotSnap: Pick<SlotSnapshot, 'personalityId' | 'personalitySlug'>
+): LoadedPersonality {
   return {
     id: slotSnap.personalityId,
     slug: slotSnap.personalitySlug,

@@ -13,12 +13,12 @@ import type { Message, MessageContextMenuCommandInteraction } from 'discord.js';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { TURN_MODE_ALL_OFF } from '@tzurot/common-types/types/schemas/message';
 import {
-  TRACKED_JOB_MAX_LIFETIME_MS,
   type MessageJobContext,
   type PendingJobContext,
   type SlashJobContext,
 } from './JobTracker.js';
 import {
+  EXPIRED_NOTICE_MAX_AGE_MS,
   SingleJobContextRecorder,
   SingleJobPersistence,
   SINGLE_JOB_CONTEXT_TTL_SEC,
@@ -173,10 +173,10 @@ describe('toPersistedContext', () => {
 });
 
 describe('SINGLE_JOB_CONTEXT_TTL_SEC', () => {
-  it('is derived from the tracker slot lifetime, so the mirror never outlives the slot', () => {
-    expect(SINGLE_JOB_CONTEXT_TTL_SEC).toBe(Math.ceil(TRACKED_JOB_MAX_LIFETIME_MS / 1000));
-    // 10 min typing cutoff + 30 min orphan grace, as documented on the constant.
-    expect(SINGLE_JOB_CONTEXT_TTL_SEC).toBe(2400);
+  it('is derived from EXPIRED_NOTICE_MAX_AGE_MS so contexts survive for restart discard notices', () => {
+    expect(SINGLE_JOB_CONTEXT_TTL_SEC).toBe(Math.ceil(EXPIRED_NOTICE_MAX_AGE_MS / 1000));
+    // 2 hours: long enough for recovery to notify on a 40m-2h outage.
+    expect(SINGLE_JOB_CONTEXT_TTL_SEC).toBe(7200);
   });
 });
 

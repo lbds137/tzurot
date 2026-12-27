@@ -246,6 +246,23 @@ function buildInvalidationServices(
   };
 }
 
+function buildCacheServices(
+  cacheRedis: Redis,
+  routingPersonalityLoader: HttpPersonalityLoader
+): {
+  cacheInvalidationService: CacheInvalidationService;
+  channelActivationCacheInvalidationService: ChannelActivationCacheInvalidationService;
+  denylistCache: DenylistCache;
+  denylistCacheInvalidationService: DenylistCacheInvalidationService;
+  maintenanceFlag: MaintenanceFlag;
+} {
+  return {
+    ...buildInvalidationServices(cacheRedis, routingPersonalityLoader),
+    ...createDenylistServices(cacheRedis),
+    maintenanceFlag: new MaintenanceFlag(cacheRedis),
+  };
+}
+
 /**
  * BullMQ Queue handle for authoritative job-state polling — boot-time
  * rehydration (MultiTagRecovery) and the coordinator's safety-timeout
@@ -276,6 +293,7 @@ function buildLostReplyHandlers(
     messageHandler: deps.messageHandler,
     queue: deps.queue,
     persistence: deps.persistence,
+    isResultInFlight: deps.isResultInFlight,
   });
   deps.jobTracker.setOrphanHandler(jobId => notifier.handle(jobId));
 
@@ -310,6 +328,8 @@ export function createServices(client: Client): Services {
   // instead of direct Prisma.
   const routingPersonalityLoader = new HttpPersonalityLoader();
 
+  const responseSender = new DiscordResponseSender(webhookManager);
+
   // Job tracking + its restart-recovery stack. The tracker's slots are
   // in-memory, so without the Redis mirror wired in here a restart erases
   // every in-flight single-personality job's delivery target and its result
@@ -320,15 +340,10 @@ export function createServices(client: Client): Services {
     orderingService: responseOrderingService,
     personalityService: routingPersonalityLoader,
     discordClient: client,
+    responseSender,
   });
 
-  const { cacheInvalidationService, channelActivationCacheInvalidationService } =
-    buildInvalidationServices(cacheRedis, routingPersonalityLoader);
-
-  const { denylistCache, denylistCacheInvalidationService } = createDenylistServices(cacheRedis);
-
-  // Maintenance-window gate (destructive-migration windows; `pnpm ops maintenance`).
-  const maintenanceFlag = new MaintenanceFlag(cacheRedis);
+  const caches = buildCacheServices(cacheRedis, routingPersonalityLoader);
 
   // DM channel cache warmer — pre-establishes Discord.js's internal channel
   // cache for any user we encounter, so subsequent plain-text DMs can be
@@ -337,13 +352,12 @@ export function createServices(client: Client): Services {
   const dmCacheWarmer = new DMCacheWarmer();
 
   // Message handling services
-  const responseSender = new DiscordResponseSender(webhookManager);
   // Constructed BEFORE both consumers of forward attribution (the context
   // builder and persistence): a forwarded message's quote is attributed by
   // resolving the message it points at, and this is the service that knows how
   // to map that back to a personality.
   const replyResolver = new ReplyResolutionService(routingPersonalityLoader);
-  const contextBuilder = buildContextBuilder(denylistCache, replyResolver);
+  const contextBuilder = buildContextBuilder(caches.denylistCache, replyResolver);
   const voiceTranscription = new VoiceTranscriptionService();
   const persistence = new ConversationPersistence(buildPersistenceDeps(replyResolver));
 
@@ -355,7 +369,7 @@ export function createServices(client: Client): Services {
   const { personalityChatManager, personalityHandler } = buildPersonalityChatPipeline({
     contextBuilder,
     persistence,
-    denylistCache,
+    denylistCache: caches.denylistCache,
     jobTracker,
     slotDelivery,
   });
@@ -384,7 +398,7 @@ export function createServices(client: Client): Services {
 
   // Message-handling stack: processor chain (order matters) + MessageHandler.
   const messageHandler = buildMessageHandler({
-    denylistCache,
+    denylistCache: caches.denylistCache,
     voiceTranscription,
     personalityLoader: routingPersonalityLoader,
     replyResolver,
@@ -397,7 +411,7 @@ export function createServices(client: Client): Services {
     coordinator: multiTagCoordinator,
     personalityService: routingPersonalityLoader,
     client,
-    maintenanceFlag,
+    maintenanceFlag: caches.maintenanceFlag,
   });
 
   // Live failure routing: now that both the coordinator and messageHandler
@@ -413,6 +427,7 @@ export function createServices(client: Client): Services {
     messageHandler,
     queue: multiTagStateQueue,
     persistence: multiTagPersistence,
+    isResultInFlight: jobId => resultsListener.hasInFlightJob(jobId),
   });
 
   // Register services for global access (used by slash commands)
@@ -422,7 +437,7 @@ export function createServices(client: Client): Services {
     personalityService: routingPersonalityLoader,
     messageContextBuilder: contextBuilder,
     conversationPersistence: persistence,
-    denylistCache,
+    denylistCache: caches.denylistCache,
   });
 
   return {
@@ -433,11 +448,7 @@ export function createServices(client: Client): Services {
     responseOrderingService,
     webhookManager,
     cacheRedis,
-    cacheInvalidationService,
-    channelActivationCacheInvalidationService,
-    denylistCache,
-    denylistCacheInvalidationService,
-    maintenanceFlag,
+    ...caches,
     multiTagCoordinator,
     multiTagPersistence,
     multiTagRecovery,

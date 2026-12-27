@@ -606,6 +606,55 @@ describe('JobTracker', () => {
       expect(tracker.isTracking('job-reroll')).toBe(false);
       tracker.cleanup();
     });
+
+    it('drainOrphanHandlers returns true immediately when idle', async () => {
+      await expect(jobTracker.drainOrphanHandlers(100)).resolves.toBe(true);
+    });
+
+    it('drainOrphanHandlers waits for in-flight handlers and returns true when they settle', async () => {
+      let resolveHandler: () => void = () => undefined;
+      jobTracker.setOrphanHandler(
+        () =>
+          new Promise<void>(resolve => {
+            resolveHandler = resolve;
+          })
+      );
+
+      jobTracker.trackJob('job-drain-ok', contextOfKind('message'));
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      let settled: boolean | undefined;
+      const drainPromise = jobTracker.drainOrphanHandlers(500).then(result => {
+        settled = result;
+        return result;
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(settled).toBeUndefined();
+
+      resolveHandler();
+      await expect(drainPromise).resolves.toBe(true);
+    });
+
+    it('drainOrphanHandlers returns false on timeout and cleans up after late settlement', async () => {
+      let resolveHandler: () => void = () => undefined;
+      jobTracker.setOrphanHandler(
+        () =>
+          new Promise<void>(resolve => {
+            resolveHandler = resolve;
+          })
+      );
+
+      jobTracker.trackJob('job-drain-timeout', contextOfKind('message'));
+      await vi.advanceTimersByTimeAsync(PAST_SWEEP_MS);
+
+      const drainPromise = jobTracker.drainOrphanHandlers(500);
+      await vi.advanceTimersByTimeAsync(500);
+      await expect(drainPromise).resolves.toBe(false);
+
+      resolveHandler();
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(jobTracker.drainOrphanHandlers(10)).resolves.toBe(true);
+    });
   });
 
   describe('isTracking', () => {

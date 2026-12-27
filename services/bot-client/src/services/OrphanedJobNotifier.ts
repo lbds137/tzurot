@@ -12,12 +12,17 @@
 
 import type { Queue } from 'bullmq';
 import { ApiErrorCategory, ApiErrorType } from '@tzurot/common-types/constants/error';
+import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
+import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { requestIdFromLlmJobId } from '@tzurot/common-types/utils/llmJobId';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { MessageHandler } from '../handlers/MessageHandler.js';
+import { buildErrorContent, stripFooterCarriedSpoiler } from '../utils/buildErrorContent.js';
 import { confirmDelivery } from '../utils/gatewayServiceCalls.js';
+import { buildErrorResultMetadataPassthrough } from '../utils/resultMetadataPassthrough.js';
 import { deliverJobResult } from './deliverJobResult.js';
+import type { DiscordResponseSender } from './DiscordResponseSender.js';
 import type { JobTracker, PersistableJobContext } from './JobTracker.js';
 import { buildSyntheticErrorResult } from './multiTagCoordinatorHelpers.js';
 import type { MultiTagPersistence, SyntheticTimeoutContext } from './MultiTagPersistence.js';
@@ -33,6 +38,70 @@ export interface OrphanedJobNotifierDeps {
   /** The queue AI jobs run on, polled for the job's state. */
   queue: Queue;
   persistence: Pick<MultiTagPersistence, 'markSyntheticTimeout' | 'clearSyntheticTimeout'>;
+  /** Optional check for results read by `ResultsListener` but not yet buffered. */
+  isResultInFlight?: (jobId: string) => boolean;
+}
+
+/** Shared timeout result payload used by both live orphan sweeps and recovery discards. */
+export function buildTimeoutErrorResult(
+  personality: LoadedPersonality,
+  jobId: string
+): LLMGenerationResult {
+  return buildSyntheticErrorResult(personality, {
+    requestId: requestIdFromLlmJobId(jobId),
+    category: ApiErrorCategory.TIMEOUT,
+    type: ApiErrorType.TRANSIENT,
+    technicalMessage: 'Response timed out',
+  });
+}
+
+export interface DiscardedJobNoticeTarget {
+  jobId: string;
+  channel: TypingChannel;
+  guildId: string | null;
+  clientId: string | undefined;
+  personality: LoadedPersonality;
+  isAutoResponse: boolean;
+}
+
+/**
+ * Post the exact timeout error notice for a job discarded during recovery.
+ * Mirrors `deliverSlashErrorNotice`'s send + `channel.send` fallback without
+ * confirming delivery or persisting a conversation-history row. Never throws.
+ */
+export async function notifyDiscardedJob(
+  responseSender: Pick<DiscordResponseSender, 'sendResponse'>,
+  target: DiscardedJobNoticeTarget
+): Promise<boolean> {
+  const result = buildTimeoutErrorResult(target.personality, target.jobId);
+  const errorContent = buildErrorContent(result);
+  try {
+    await responseSender.sendResponse({
+      content: stripFooterCarriedSpoiler(errorContent, result),
+      personality: target.personality,
+      channel: target.channel,
+      guildId: target.guildId,
+      clientId: target.clientId,
+      ...buildErrorResultMetadataPassthrough(result),
+      isAutoResponse: target.isAutoResponse,
+    });
+    return true;
+  } catch (sendError) {
+    logger.error(
+      { err: sendError, jobId: target.jobId, channelId: target.channel.id },
+      'Failed to send discarded-job timeout notice via responseSender, falling back to channel.send'
+    );
+    try {
+      await target.channel.send(errorContent);
+      return true;
+    } catch (fallbackError) {
+      logger.error(
+        { err: fallbackError, jobId: target.jobId, channelId: target.channel.id },
+        'Discarded-job timeout notice fallback failed too; nothing reached the user'
+      );
+      return false;
+    }
+  }
 }
 
 /** What a late real result needs to be delivered after the timeout notice. */
@@ -101,28 +170,19 @@ export class OrphanedJobNotifier {
       await this.deps.persistence.clearSyntheticTimeout(jobId);
       return;
     }
-    await this.routeSynthetic(
-      context,
-      jobId,
-      buildSyntheticErrorResult(context.personality, {
-        requestId: requestIdFromLlmJobId(jobId),
-        category: ApiErrorCategory.TIMEOUT,
-        type: ApiErrorType.TRANSIENT,
-        technicalMessage: 'Response timed out',
-      })
-    );
+    await this.routeSynthetic(context, jobId, buildTimeoutErrorResult(context.personality, jobId));
   }
 
   /**
    * Whether a result was already delivered (the tracker no longer holds the
-   * job), or is buffered in the ordering service and will be. A real result
-   * that `ResultsListener` has read but the ordering service has not buffered
-   * yet is neither, so this reports the job as unanswered in that window.
+   * job), is buffered in the ordering service, or is currently queued/in-flight
+   * in `ResultsListener` (when `isResultInFlight` is wired).
    */
   private isAnswered(context: PersistableJobContext, jobId: string): boolean {
     return (
       !this.deps.jobTracker.isTracking(jobId) ||
-      this.deps.orderingService.isBuffered(context.channel.id, jobId)
+      this.deps.orderingService.isBuffered(context.channel.id, jobId) ||
+      this.deps.isResultInFlight?.(jobId) === true
     );
   }
 

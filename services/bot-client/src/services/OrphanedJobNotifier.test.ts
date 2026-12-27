@@ -19,7 +19,11 @@ import type { DiscordResponseSender } from './DiscordResponseSender.js';
 import { JobTracker, type PendingJobContext } from './JobTracker.js';
 import type { MultiTagCoordinator } from './MultiTagCoordinator.js';
 import { MultiTagPersistence } from './MultiTagPersistence.js';
-import { OrphanedJobNotifier, type OrphanedJobNotifierDeps } from './OrphanedJobNotifier.js';
+import {
+  notifyDiscardedJob,
+  OrphanedJobNotifier,
+  type OrphanedJobNotifierDeps,
+} from './OrphanedJobNotifier.js';
 import { ResponseOrderingService } from './ResponseOrderingService.js';
 import { SlotDeliveryService } from './SlotDeliveryService.js';
 
@@ -697,5 +701,115 @@ describe('OrphanedJobNotifier', () => {
     unit.orderingService.handleResult.mockRejectedValue(new Error('ordering failed'));
 
     await expect(unit.notifier.handle('job-1')).rejects.toThrow('ordering failed');
+  });
+
+  it('treats a job as answered when isResultInFlight returns true after the poll', async () => {
+    const unit = buildUnit(dmContext());
+    const isResultInFlight = vi.fn().mockReturnValue(true);
+    const notifier = new OrphanedJobNotifier({
+      jobTracker: unit.jobTracker,
+      orderingService: unit.orderingService,
+      messageHandler: unit.messageHandler,
+      queue: unit.queue,
+      persistence: unit.persistence,
+      isResultInFlight,
+    } as unknown as OrphanedJobNotifierDeps);
+
+    await notifier.handle('job-1');
+
+    expect(isResultInFlight).toHaveBeenCalledWith('job-1');
+    expect(unit.persistence.markSyntheticTimeout).not.toHaveBeenCalled();
+    expect(unit.orderingService.handleResult).not.toHaveBeenCalled();
+  });
+
+  it('clears the marker and routes nothing when isResultInFlight turns true during the write', async () => {
+    const unit = buildUnit(dmContext());
+    const isResultInFlight = vi.fn().mockReturnValue(false);
+    unit.persistence.markSyntheticTimeout.mockImplementation(async () => {
+      isResultInFlight.mockReturnValue(true);
+    });
+    const notifier = new OrphanedJobNotifier({
+      jobTracker: unit.jobTracker,
+      orderingService: unit.orderingService,
+      messageHandler: unit.messageHandler,
+      queue: unit.queue,
+      persistence: unit.persistence,
+      isResultInFlight,
+    } as unknown as OrphanedJobNotifierDeps);
+
+    await notifier.handle('job-1');
+
+    expect(unit.persistence.clearSyntheticTimeout).toHaveBeenCalledWith('job-1');
+    expect(unit.orderingService.handleResult).not.toHaveBeenCalled();
+  });
+});
+
+describe('notifyDiscardedJob', () => {
+  it('sends the shared timeout payload for a guild discard with custom personality message', async () => {
+    const sendResponse = vi.fn().mockResolvedValue({ chunkMessageIds: ['m1'], chunkCount: 1 });
+    const channel = buildChannel('chan-1', ChannelType.GuildText);
+    const custom = { ...personality, errorMessage: 'Alice stepped away.' } as LoadedPersonality;
+
+    const sent = await notifyDiscardedJob(
+      { sendResponse },
+      {
+        jobId: 'llm-job-99',
+        channel,
+        guildId: 'guild-1',
+        clientId: 'bot-1',
+        personality: custom,
+        isAutoResponse: true,
+      }
+    );
+
+    expect(sent).toBe(true);
+    expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Alice stepped away.',
+        personality: custom,
+        channel,
+        guildId: 'guild-1',
+        clientId: 'bot-1',
+        isAutoResponse: true,
+        failure: { category: ApiErrorCategory.TIMEOUT, referenceId: 'job-99' },
+      })
+    );
+  });
+
+  it('falls back to channel.send when sendResponse fails and returns false when both fail', async () => {
+    const channel = buildChannel('dm-1', ChannelType.DM);
+    const sendResponse = vi.fn().mockRejectedValue(new Error('send failed'));
+
+    await expect(
+      notifyDiscardedJob(
+        { sendResponse },
+        {
+          jobId: 'llm-job-2',
+          channel,
+          guildId: null,
+          clientId: 'bot-1',
+          personality,
+          isAutoResponse: false,
+        }
+      )
+    ).resolves.toBe(true);
+    expect(channel.send).toHaveBeenCalledWith(
+      expect.stringContaining(USER_ERROR_MESSAGES[ApiErrorCategory.TIMEOUT])
+    );
+
+    vi.mocked(channel.send).mockRejectedValueOnce(new Error('perms gone'));
+    await expect(
+      notifyDiscardedJob(
+        { sendResponse },
+        {
+          jobId: 'llm-job-3',
+          channel,
+          guildId: null,
+          clientId: 'bot-1',
+          personality,
+          isAutoResponse: false,
+        }
+      )
+    ).resolves.toBe(false);
   });
 });

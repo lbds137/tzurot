@@ -197,6 +197,10 @@ export class ResultsListener {
     void this.waitForLeaseAndConsume();
   }
 
+  hasInFlightJob(jobId: string): boolean {
+    return this.dispatcher?.hasJob(jobId) === true;
+  }
+
   /**
    * Stop listening and disconnect
    */
@@ -423,6 +427,7 @@ export class ResultsListener {
       const channelKey = this.resolveChannelKey?.(parsed.jobId) ?? DEFAULT_CHANNEL_KEY;
       this.dispatcher?.enqueue({
         messageId,
+        jobId: parsed.jobId,
         channelKey,
         run: () => this.deliverAndAck(messageId, parsed.jobId, parsed.result),
       });
