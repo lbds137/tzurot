@@ -4,6 +4,7 @@ title: 'Review leftovers: model handling, fallback and z.ai'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:08:00Z'
+updated_date: '2026-12-27T15:08:41Z'
 labels:
   - area:ai-worker
   - size:M
@@ -36,3 +37,12 @@ How to use it: a PR that touches one of these areas can take any of its lines. T
 - [ ] L049.1 routing summary figure: Drop the "~30-entry" / "~30 entries" figures from providerRoutingSummary.ts and the ModelFactory.test.ts comment — say "the full allowlist" so the prose stops tracking the pin count. [providerRoutingSummary.ts:5 still says '~30-entry' (tzurot-b lows #2921, verified 2026-12-17); runtime file — fold into the next ai-worker modelFactory PR]
 - [ ] L050.1 extraction threshold note (not confirmed): State in the extraction threshold rationale that whitespace-only deltas are excluded from progress, so a model streaming \n keepalive tokens reads as silent. [could not locate the rationale comment on develop 2026-12-17 — only jobAgeGate.ts:9 carries a 'Threshold rationale'; re-derive the file before disposing (tzurot-b lows #2934 low 5, TASK-1760 follow-up cut PR)]
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From PR #3134 (extraction limit 180 s to 290 s), three comment and test lows:
+- [ ] Comments still say 180s: FactExtractionService.ts ("a batch can run 180s"), systemModelCall.ts ("a 180s extraction batch", "run for up to 180s"), RosterBlurbGenerator.ts ("extraction’s 180s"). Name EXTRACTION_TIMEOUT_MS instead.
+- [ ] FactExtractionService.test.ts: name the 300_000 bound as the built-in fetch wait for headers.
+- [ ] FactExtractionService.ts: reword "Kept under the 300s fetch waits for headers".
+<!-- SECTION:NOTES:END -->

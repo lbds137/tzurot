@@ -5,6 +5,7 @@ status: In Progress
 assignee:
   - Tzurot
 created_date: '2026-12-27T14:25:10Z'
+updated_date: '2026-12-27T15:08:44Z'
 labels:
   - area:ai-worker
   - size:S
@@ -23,3 +24,9 @@ What: raise EXTRACTION_TIMEOUT_MS in FactExtractionService.ts to just under the 
 
 Acceptance: a test pins the limit that reaches the model call; the first prod day after release shows a lower share of cut calls, counted from the logs.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged to develop as PR #3134 on 2026-12-27; not in production until the next release. Built-in fetch gave up on headers at 305 s in a local probe (UND_ERR_HEADERS_TIMEOUT), so 290 s is close to the most this call shape allows. First 3 retries of cut groups: 2 finished, 1 was cut again. Left: compare the share of cut calls after release.
+<!-- SECTION:NOTES:END -->
