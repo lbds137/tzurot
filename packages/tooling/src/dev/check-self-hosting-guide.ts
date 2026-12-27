@@ -12,13 +12,14 @@ import {
   checkFencedScripts,
   checkLinks,
   classifyLines,
+  isShellFenceTag,
   stripFencedBlocks,
+  stripTrailingComment,
 } from './check-readme-classes.js';
 
-const SHELL_FENCE_TAGS = new Set(['bash', 'sh', 'shell', 'zsh']);
 const ENV_EXAMPLE_KEY = /^#?\s*([A-Z][A-Z0-9_]*)=/;
 const TABLE_ENV_ROW = /^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|/;
-const FILTER_COMMAND = /^pnpm\s+--filter\s+(\S+)\s+([a-zA-Z0-9:_-]+)/;
+const FILTER_COMMAND = /^pnpm\s+(?:--filter|-F)(?:=|\s+)(\S+)\s+(?:run\s+)?([a-zA-Z0-9:_-]+)/;
 
 export interface SelfHostingGuideFacts {
   rootScripts: Record<string, unknown>;
@@ -58,11 +59,10 @@ export function extractWorkspaceFilterScripts(guide: string): { filter: string; 
   const commands: { filter: string; script: string }[] = [];
   const seen = new Set<string>();
   for (const entry of classifyLines(guide)) {
-    if (!entry.fenced || entry.tag === null || !SHELL_FENCE_TAGS.has(entry.tag)) {
+    if (!entry.fenced || !isShellFenceTag(entry.tag)) {
       continue;
     }
-    const hashIdx = entry.line.search(/\s#/);
-    const line = (hashIdx === -1 ? entry.line : entry.line.slice(0, hashIdx)).trim();
+    const line = stripTrailingComment(entry.line).trim();
     const match = FILTER_COMMAND.exec(line);
     if (match === null) {
       continue;
@@ -107,8 +107,8 @@ export function checkSelfHostingGuide(guide: string, facts: SelfHostingGuideFact
     }
   }
 
-  for (const finding of checkLinks(guide, facts.fileExists)) {
-    findings.push(`docs/self-hosting.md: ${finding.replace(/^README /, '')}`);
+  for (const finding of checkLinks(guide, facts.fileExists, 'docs/self-hosting.md')) {
+    findings.push(finding);
   }
 
   return findings;

@@ -232,7 +232,10 @@ Watch the logs for the gateway health check succeeding and Discord login complet
 - In foreground terminals, press `Ctrl+C` in each terminal. Under `systemd`, run `systemctl stop <unit>`.
 - If you started a service detached via `pnpm start:*`, stop the child `node dist/index.js` process directly by PID (find it with `ps -ef | grep '[d]ist/index.js'` and `kill <pid>`). Killing only the outer `pnpm` wrapper can leave the child `node` process running and listening on its port. Avoid `pkill node` on shared machines.
 
-> **Running in containers instead:** Each service ships a standalone Dockerfile under `services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, `services/bot-client/Dockerfile`, and `services/voice-engine/Dockerfile`. Build them from the repository root and pass `--env-file .env` (plus a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`).
+> **Running the Node services in containers (overview, not tested in the VM proof):** Each service ships a Dockerfile under `services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, `services/bot-client/Dockerfile`, and `services/voice-engine/Dockerfile` (build from the repository root, with a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`). Two caveats if you containerize the Node services instead of running them on the host:
+>
+> - **Strip inline `# comments` from your env file:** Docker and Podman `--env-file` do not strip inline comments (unlike shell sourcing or dotenv), so `PORT=3001  # ai-worker port` fails validation inside a container.
+> - **Use container/host names instead of `127.0.0.1`:** Inside a container, `127.0.0.1` and `localhost` refer to the container itself. Put all containers on a shared user-defined network (or `--network=host`) and point `DATABASE_URL`, `REDIS_URL`, and `GATEWAY_URL` at those container/host names.
 
 ### 9. Optional: Self-Hosted Voice (`voice-engine`)
 
