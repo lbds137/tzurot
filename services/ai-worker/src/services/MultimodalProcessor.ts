@@ -495,7 +495,9 @@ export async function processAttachments(
   // idempotent per `(userId, requestId)` because `visionAuth.requestId` is passed
   // unchanged across both attempts; `visionFallbackQuota` meters per walk (a
   // system-key downgrade spends a second unit on attempt 2, capped at 2 total by
-  // `attempt === 1`).
+  // `attempt === 1`). Note that `retryDelayMs: RETRY_CONFIG.INITIAL_DELAY_MS`
+  // applies to every retry round, including thrown audio/STT and legacy
+  // single-model `describeImage` retries, not just vision placeholders.
   const results = await withParallelRetry(
     attachments,
     attachment =>

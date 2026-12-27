@@ -68,6 +68,9 @@ const {
   mockVisionCacheStoreFailure,
   mockVisionFallbackQuotaConsume,
   mockZaiFreeTierFailureReactor,
+  mockZaiAdmissionAdmit,
+  mockZaiAdmissionSystemKey,
+  mockZaiAdmissionIsEnabled,
 } = vi.hoisted(() => ({
   mockCreateChatModel: vi.fn(),
   mockParseApiError: vi.fn(),
@@ -78,6 +81,9 @@ const {
   mockVisionCacheStoreFailure: vi.fn(),
   mockVisionFallbackQuotaConsume: vi.fn(),
   mockZaiFreeTierFailureReactor: vi.fn(),
+  mockZaiAdmissionAdmit: vi.fn(),
+  mockZaiAdmissionSystemKey: vi.fn(),
+  mockZaiAdmissionIsEnabled: vi.fn(),
 }));
 
 // EXTERNAL BOUNDARY: the model/HTTP factory. `invoke` is driven per-test to make a tier
@@ -117,9 +123,9 @@ vi.mock('../../redis.js', () => ({
     tryConsume: mockVisionFallbackQuotaConsume,
   },
   zaiFreeTierAdmission: {
-    admit: vi.fn().mockResolvedValue({ admitted: false, reason: 'disabled' }),
-    systemKey: vi.fn().mockReturnValue(undefined),
-    isEnabled: vi.fn().mockReturnValue(false),
+    admit: (...args: unknown[]) => mockZaiAdmissionAdmit(...args),
+    systemKey: (...args: unknown[]) => mockZaiAdmissionSystemKey(...args),
+    isEnabled: (...args: unknown[]) => mockZaiAdmissionIsEnabled(...args),
   },
 }));
 
@@ -235,6 +241,9 @@ describe('vision fallback chain (wiring / seam test)', () => {
     mockVisionCacheStoreFailure.mockResolvedValue(undefined);
     mockVisionFallbackQuotaConsume.mockResolvedValue(true);
     mockZaiFreeTierFailureReactor.mockResolvedValue(undefined);
+    mockZaiAdmissionAdmit.mockResolvedValue({ admitted: false, reason: 'disabled' });
+    mockZaiAdmissionSystemKey.mockReturnValue(undefined);
+    mockZaiAdmissionIsEnabled.mockReturnValue(false);
 
     // Default classification: retryable rate-limit. Individual tests that need a different
     // category override this. Shape mirrors the real parseApiError return contract.
@@ -305,10 +314,18 @@ describe('vision fallback chain (wiring / seam test)', () => {
     }));
 
     // Must not reject.
-    const results = await processAttachments([imageAttachment], personality, {
-      isGuestMode: false,
-      visionAuth: buildVisionAuth(),
-    });
+    vi.useFakeTimers();
+    let results;
+    try {
+      const pending = processAttachments([imageAttachment], personality, {
+        isGuestMode: false,
+        visionAuth: buildVisionAuth(),
+      });
+      await vi.runAllTimersAsync();
+      results = await pending;
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(results).toHaveLength(1);
     // Placeholder shape — the real buildFailureFallback rendered a `[Image …]` string.
@@ -404,10 +421,18 @@ describe('vision fallback chain (wiring / seam test)', () => {
       modelName,
     }));
 
-    const results = await processAttachments([imageAttachment], personality, {
-      isGuestMode: false,
-      visionAuth: buildVisionAuth(),
-    });
+    vi.useFakeTimers();
+    let results;
+    try {
+      const pending = processAttachments([imageAttachment], personality, {
+        isGuestMode: false,
+        visionAuth: buildVisionAuth(),
+      });
+      await vi.runAllTimersAsync();
+      results = await pending;
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(results).toHaveLength(1);
     const { description } = results[0];
@@ -446,7 +471,7 @@ describe('vision fallback chain (wiring / seam test)', () => {
   // The chain here is four tiers — primary, the stamped free route, the paid floor (the
   // `fallbackVisionModel` setting, whose default IS the openrouter/auto alias), and the
   // concrete terminal `composeVisionTiers` appends after a router-alias tail — so
-  // 4 + 1 + 1 = 6.
+  // 4 + 1 + 1 = 6 per walk (2 walks = 12 when every tier exhausts on 429).
   // If a future refactor threads tier 0's auth result into the probe, the probe term drops
   // out — update the acceptance comment in describeImageWithFallback.ts alongside this
   // assertion.
@@ -467,16 +492,24 @@ describe('vision fallback chain (wiring / seam test)', () => {
       modelName,
     }));
 
-    const results = await processAttachments([imageAttachment], mixedTailPersonality, {
-      isGuestMode: false,
-      visionAuth: buildVisionAuth(),
-    });
+    vi.useFakeTimers();
+    let results;
+    try {
+      const pending = processAttachments([imageAttachment], mixedTailPersonality, {
+        isGuestMode: false,
+        visionAuth: buildVisionAuth(),
+      });
+      await vi.runAllTimersAsync();
+      results = await pending;
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(results).toHaveLength(1);
     expect(results[0].description.startsWith('[Image')).toBe(true);
 
-    // Exactly one lookup targets (user, ZaiCoding) for the memoized own-plan check;
-    // every other lookup targets (user, OpenRouter).
+    // Exactly one lookup per walk (2 total across the outer retry) targets (user, ZaiCoding)
+    // for the memoized own-plan check; every other lookup targets (user, OpenRouter).
     const zaiCalls = mockApiKeyResolver.tryResolveUserKey.mock.calls.filter(
       call => call[1] === AIProvider.ZaiCoding
     );
@@ -698,8 +731,9 @@ describe('vision fallback chain (wiring / seam test)', () => {
       }
     });
 
-    it('A4: keyless non-guest — paid tiers never reach the system key; the free floor is attempted once', async () => {
+    it('A4: keyless non-guest — paid tiers never reach the system key; the free floor is attempted once per walk', async () => {
       registerFloor('openrouter/auto');
+      vi.useFakeTimers();
       try {
         const a4Personality: LoadedPersonality = {
           ...personality,
@@ -712,10 +746,12 @@ describe('vision fallback chain (wiring / seam test)', () => {
           modelName,
         }));
 
-        const results = await processAttachments([imageAttachment], a4Personality, {
+        const pending = processAttachments([imageAttachment], a4Personality, {
           isGuestMode: false,
           visionAuth: { ...buildVisionAuth(), personality: a4Personality },
         });
+        await vi.runAllTimersAsync();
+        const results = await pending;
         expect(results).toHaveLength(1);
 
         const systemCalls = mockCreateChatModel.mock.calls
@@ -725,10 +761,11 @@ describe('vision fallback chain (wiring / seam test)', () => {
         expect(systemCalls).not.toContain('openrouter/auto');
         expect(systemCalls.some(name => name.startsWith('qwen/'))).toBe(false);
         // The free floor is attempted once per distinct resolved model per walk;
-        // every tier fails 429 (transient), so TASK-1539 runs 2 walks total.
+        // every tier fails 429 (transient), so TASK-1539 runs exactly 2 walks total.
         expect(systemCalls.length).toBeGreaterThanOrEqual(2);
-        expect(systemCalls.length).toBeLessThanOrEqual(new Set(systemCalls).size * 2);
+        expect(systemCalls.length).toBe(new Set(systemCalls).size * 2);
       } finally {
+        vi.useRealTimers();
         resetSystemSettingsRegistration();
       }
     });
@@ -807,6 +844,42 @@ describe('vision fallback chain (wiring / seam test)', () => {
         expect(results[0].description.startsWith('[Image')).toBe(true);
         expect(results[0].attribution).toBeNull();
         expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('passes the same requestId to zaiFreeTierAdmission across both outer-retry walks', async () => {
+      vi.useFakeTimers();
+      try {
+        mockZaiAdmissionIsEnabled.mockReturnValue(true);
+        mockZaiAdmissionSystemKey.mockReturnValue('zai-system-key');
+        mockZaiAdmissionAdmit.mockResolvedValue({ admitted: true });
+        mockCreateChatModel.mockImplementation(({ modelName }: { modelName: string }) => ({
+          model: {
+            generate: (): Promise<never> => Promise.reject(new Error('429 rate limited')),
+          },
+          modelName,
+        }));
+
+        const pending = processAttachments([imageAttachment], personality, {
+          isGuestMode: true,
+          visionAuth: {
+            ...buildVisionAuth(),
+            isGuestMode: true,
+            requestId: 'req-idempotent-1',
+          },
+        });
+        await vi.runAllTimersAsync();
+        const results = await pending;
+
+        expect(results).toHaveLength(1);
+        expect(results[0].description.startsWith('[Image')).toBe(true);
+        expect(mockZaiAdmissionAdmit).toHaveBeenCalledTimes(2);
+        expect(mockZaiAdmissionAdmit.mock.calls).toEqual([
+          ['user-1', 'req-idempotent-1'],
+          ['user-1', 'req-idempotent-1'],
+        ]);
       } finally {
         vi.useRealTimers();
       }
