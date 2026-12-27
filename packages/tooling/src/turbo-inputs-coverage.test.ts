@@ -212,10 +212,16 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
   'dev/check-prompt-tags.test.ts': { reads: [...SCAN_ROOTS] },
   'dev/check-readme-classes.test.ts': { reads: ['README.md'] },
   'dev/check-readme.test.ts': {
-    reads: ['README.md', 'package.json', 'services/bot-client/src/commands'],
+    reads: [
+      'README.md',
+      'docs/self-hosting.md',
+      '.env.example',
+      'package.json',
+      'services/bot-client/src/commands',
+    ],
     why:
       'also lists packages/ and services/ (inventory test) and existence-checks arbitrary ' +
-      'README link targets, which no root here can cover',
+      'README and self-hosting guide link targets, which no root here can cover',
   },
   'dev/check-test-taxonomy.test.ts': { exempt: EXEMPT.tmpOnly },
   'dev/check-test-taxonomy.ts': { exempt: EXEMPT.source },

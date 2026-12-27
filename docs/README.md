@@ -109,9 +109,10 @@ Root-level reference files: `DOCUMENTATION_PHILOSOPHY.md` (full rationale and de
 
 **Starting Development:**
 
-1. [Quick Start (root README)](../README.md#quick-start)
-2. [Architecture Overview](reference/architecture/ARCHITECTURE_DECISIONS.md)
-3. [Operations Guide](reference/deployment/RAILWAY_OPERATIONS.md)
+1. [Self-Hosting Guide](self-hosting.md) — Nothing to a character replying in Discord
+2. [Quick Start (root README)](../README.md#quick-start)
+3. [Architecture Overview](reference/architecture/ARCHITECTURE_DECISIONS.md)
+4. [Operations Guide](reference/deployment/RAILWAY_OPERATIONS.md)
 
 **Understanding the System:**
 
