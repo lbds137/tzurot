@@ -17,9 +17,9 @@ ordinal: 1876000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why: the ai-worker scheduled worker only logs a failure (services/ai-worker/src/index.ts:248), and registerRepeatableJobs passes no retry option. A cleanup or sweep that breaks looks the same as one with nothing to do, so the 30-day conversation cleanup or the pending-memory sweep could stop and nobody would be told.
+Why: the ai-worker scheduled worker only logs a failure (services/ai-worker/src/index.ts:248), and registerJobSchedulers passes no retry option. A cleanup or sweep that breaks looks the same as one with nothing to do, so the 30-day conversation cleanup or the pending-memory sweep could stop and nobody would be told.
 
-What: record the last success of each row in REPEATABLE_JOB_SCHEDULE in Redis. Send an owner alert when a job fails twice in a row, or has not succeeded within twice its interval. Reuse createOwnerAlertPublisher (services/ai-worker/src/jobs/ownerAlertPublisher.ts), already wired into the scheduled worker.
+What: record the last success of each row in JOB_SCHEDULE in Redis. Send an owner alert when a job fails twice in a row, or has not succeeded within twice its interval. Reuse createOwnerAlertPublisher (services/ai-worker/src/jobs/ownerAlertPublisher.ts), already wired into the scheduled worker.
 
 Settle first:
 - The overdue check cannot live only on the worker it watches: if that worker is stopped, nothing runs the check. Pick a second process or a startup check.
