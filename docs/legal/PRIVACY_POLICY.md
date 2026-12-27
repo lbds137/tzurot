@@ -2,7 +2,7 @@
 
 **Status: In effect.**
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
 
 Tzurot is a Discord bot that lets you talk with AI characters. It is operated by an individual developer ("the operator", "we"). This policy explains what data the bot stores, why, where it goes, and what control you have over it. It is written to describe what the software actually does — nothing more.
 
@@ -102,7 +102,7 @@ Your conversation content is sent to AI providers to generate responses. Which p
 - **z.ai** — an alternative AI provider. Receives the same class of conversation context when it generates a response. Free-tier requests are served by OpenRouter or z.ai depending on operator configuration and available capacity at the time.
 - **z.ai (memory summaries)** — memories may also be sent to z.ai asynchronously, after a conversation, to produce the short summaries the bot recalls instead of the full text. The same z.ai API terms apply.
 - **Mistral / ElevenLabs** — optional voice providers, used only if you connect your own key. Each can provide both transcription (receiving your voice messages and the audio files you attach) and speech synthesis (receiving the character's response text), and both can receive your uploaded voice-reference audio for voice cloning.
-- **PluralKit** — a separate Discord bot that some people use to post under other names; it replaces their message with a new post. If a message the bot stored disappears and another post that could be its replacement appeared right after it, the bot may ask PluralKit's public API whether that post replaced it, so the conversation and its memory can be kept. The bot sends only the post's Discord message ID. PluralKit's answer also includes the Discord account that wrote the message and any details of their PluralKit profile that aren't private; the bot uses only the original message's ID and doesn't store or log the rest. This can happen whether or not you use PluralKit.
+- **PluralKit** — a separate Discord bot that some people use to post under other names; it replaces their message with a new post. If a message the bot stored disappears and PluralKit may have replaced it, the bot may ask PluralKit's public API about it, so the conversation and its memory can be kept. The bot sends only a Discord message ID: that of a post that could be the replacement or, if none is confirmed, that of the message that disappeared. If the answer isn't clear, it asks again about every hour. A message that turns out not to be replaced, or still has no answer after about a day, is forgotten along with its memory. PluralKit's answer also includes the Discord account that wrote the message and any details of their PluralKit profile that aren't private; the bot uses only the two message IDs and doesn't store or log the rest. This can happen whether or not you use PluralKit.
 - **Self-hosted voice engine** — the default voice pipeline runs on our own infrastructure, not a third party: your voice messages and attached audio files are transcribed and response audio is synthesized there.
 - **Railway** — hosts the bot's services and databases. All stored data described above lives there.
 
