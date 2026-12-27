@@ -116,8 +116,35 @@ export function registerReleaseCommands(cli: CAC): void {
     });
 
   registerPublishCommand(cli);
+  registerMigrationPreviewCommand(cli);
   registerPremigrateCommand(cli);
   registerDevelopCiCommand(cli);
+}
+
+/**
+ * Read-only release migration preview under a distinct command name so
+ * operator permission prompts can separate previews from `release:premigrate`
+ * applies. Defines no flags and rejects any unexpected option key before
+ * calling `premigrate` with `{ dryRun: true }` hard-coded.
+ */
+function registerMigrationPreviewCommand(cli: CAC): void {
+  cli
+    .command(
+      'release:migration-preview',
+      'Preview new prod migrations in the release range without applying (always dry-run)'
+    )
+    .example('pnpm ops release:migration-preview')
+    .action(async (options: Record<string, unknown> = {}) => {
+      const unexpected = Object.keys(options).filter(key => key !== '--');
+      if (unexpected.length > 0) {
+        const flags = unexpected.map(name => (name.length > 1 ? `--${name}` : `-${name}`));
+        throw new UsageError(
+          `release:migration-preview accepts no options (got: ${flags.join(', ')}). Use release:premigrate to apply.`
+        );
+      }
+      const { premigrate } = await import('../release/premigrate.js');
+      await premigrate({ dryRun: true });
+    });
 }
 
 /**
@@ -172,7 +199,7 @@ function registerPremigrateCommand(cli: CAC): void {
         "dev's migration status, and a missing link surfaces as the unreachable refusal with the " +
         'Railway URL-fetch error quoted.'
     )
-    .example('pnpm ops release:premigrate --dry-run')
+    .example('pnpm ops release:migration-preview   # read-only preview (preferred)')
     .example('pnpm ops release:premigrate')
     .action(
       async (options: {
