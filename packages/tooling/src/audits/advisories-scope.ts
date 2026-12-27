@@ -11,7 +11,9 @@
  * - `override-ceiling`: workspace npm alert whose `firstPatched` version
  *   crosses an upper-bound ceiling in root `package.json`'s `pnpm.overrides`
  *   that applies to the vulnerable versions (`pnpm install` stays pinned below
- *   the fix until the cap is manually raised).
+ *   the fix until the cap is manually raised; scope is per advisory, so other
+ *   vulnerable copies of the same package not under the cap may still need
+ *   their own fix once the cap is raised).
  * - `direct`: declared in a workspace manifest and no resolved lockfile copy
  *   falls in the vulnerable range (or the vulnerable range does not parse — a
  *   deliberate fallback to name-based `direct` so the alert stays open and
@@ -36,7 +38,11 @@
 
 import { gt, satisfies, valid, validRange } from 'semver';
 import { parse } from 'yaml';
-import { type OverrideEntry, findBlockingOverrides } from './advisories-overrides.js';
+import {
+  type BlockingOverride,
+  type OverrideEntry,
+  findBlockingOverrides,
+} from './advisories-overrides.js';
 
 /** Seven-way actionable scope for an open Dependabot advisory. */
 export type AdvisoryScope =
@@ -337,40 +343,48 @@ export function derivePendingRelease(
   return undefined;
 }
 
+/** Result of classifying one advisory, carrying blocking override entries when applicable. */
+export interface ScopeClassificationResult {
+  scope: AdvisoryScope;
+  blockingOverrides?: BlockingOverride[];
+}
+
 /**
- * Classify one raw advisory into its seven-way scope against excluded manifest
- * paths, `origin/develop` vs `origin/main` lockfile resolution, root
- * `pnpm.overrides` ceilings, the workspace declaration map, and the resolved
- * lockfile tree. Excluded-directory manifests classify `legacy-manifest` ahead
- * of ecosystem, branch-lockfile, override-ceiling, and workspace checks;
- * non-npm advisories outside excluded directories classify `transitive` here
- * and are reported by ecosystem instead.
+ * Classify one raw advisory into its seven-way scope and, when the scope is
+ * `override-ceiling`, return the blocking `pnpm.overrides` entries in the same
+ * pass so callers do not recompute override matching. Excluded-directory
+ * manifests classify `legacy-manifest` ahead of ecosystem, branch-lockfile,
+ * override-ceiling, and workspace checks; non-npm advisories outside excluded
+ * directories classify `transitive` here and are reported by ecosystem instead.
+ *
+ * When `pnpm-lock.yaml` is unreadable (`packageKeys` is empty),
+ * override-ceiling relevance falls back to semver range intersection against
+ * `vulnerableRange` (staying `--strict`-gating rather than falling back to
+ * `direct`).
  */
-export function classifyScope(
+export function classifyAdvisoryScope(
   raw: ScopeClassificationInput,
   directDeps: Map<string, string[]>,
   packageKeys: string[],
   branchLockfiles?: BranchLockfileKeys,
   overrides?: readonly OverrideEntry[]
-): AdvisoryScope {
+): ScopeClassificationResult {
   if (isExcludedManifestPath(raw.manifestPath)) {
-    return LEGACY_MANIFEST;
+    return { scope: LEGACY_MANIFEST };
   }
   if (raw.ecosystem !== 'npm') {
-    return 'transitive';
+    return { scope: 'transitive' };
   }
   if (
     branchLockfiles !== undefined &&
     isFixedOnDevelopPendingRelease(raw.package, raw.vulnerableRange, branchLockfiles)
   ) {
-    return FIXED_ON_DEVELOP_PENDING_RELEASE;
+    return { scope: FIXED_ON_DEVELOP_PENDING_RELEASE };
   }
   const versions = collectResolvedVersions(packageKeys, raw.package);
   const vulnerableVersions = collectVulnerableVersions(versions, raw.vulnerableRange);
-  if (
-    overrides !== undefined &&
-    overrides.length > 0 &&
-    findBlockingOverrides(
+  if (overrides !== undefined && overrides.length > 0) {
+    const blockingOverrides = findBlockingOverrides(
       {
         package: raw.package,
         vulnerableRange: raw.vulnerableRange,
@@ -379,18 +393,45 @@ export function classifyScope(
       overrides,
       versions,
       vulnerableVersions
-    ).length > 0
-  ) {
-    return OVERRIDE_CEILING;
+    );
+    if (blockingOverrides.length > 0) {
+      return { scope: OVERRIDE_CEILING, blockingOverrides };
+    }
   }
   const declaredRanges = directDeps.get(raw.package);
   if (declaredRanges === undefined) {
-    return 'transitive';
+    return { scope: 'transitive' };
   }
   if (vulnerableVersions.length === 0) {
-    return 'direct';
+    return { scope: 'direct' };
   }
-  return allVulnerableVersionsAdmittedByDeclarations(vulnerableVersions, declaredRanges)
-    ? DIRECT_STALE_LOCKFILE
-    : DIRECT_AND_TRANSITIVE;
+  return {
+    scope: allVulnerableVersionsAdmittedByDeclarations(vulnerableVersions, declaredRanges)
+      ? DIRECT_STALE_LOCKFILE
+      : DIRECT_AND_TRANSITIVE,
+  };
+}
+
+/**
+ * Classify one raw advisory into its seven-way scope against excluded manifest
+ * paths, `origin/develop` vs `origin/main` lockfile resolution, root
+ * `pnpm.overrides` ceilings, the workspace declaration map, and the resolved
+ * lockfile tree. Excluded-directory manifests classify `legacy-manifest` ahead
+ * of ecosystem, branch-lockfile, override-ceiling, and workspace checks;
+ * non-npm advisories outside excluded directories classify `transitive` here
+ * and are reported by ecosystem instead.
+ *
+ * When `pnpm-lock.yaml` is unreadable (`packageKeys` is empty),
+ * override-ceiling relevance falls back to semver range intersection against
+ * `vulnerableRange` (staying `--strict`-gating rather than falling back to
+ * `direct`).
+ */
+export function classifyScope(
+  raw: ScopeClassificationInput,
+  directDeps: Map<string, string[]>,
+  packageKeys: string[],
+  branchLockfiles?: BranchLockfileKeys,
+  overrides?: readonly OverrideEntry[]
+): AdvisoryScope {
+  return classifyAdvisoryScope(raw, directDeps, packageKeys, branchLockfiles, overrides).scope;
 }

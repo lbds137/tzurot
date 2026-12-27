@@ -34,7 +34,7 @@ import { execFileSync } from 'node:child_process';
 import chalk from 'chalk';
 import { PLANNING_DIR } from '../dev/boardPaths.js';
 import { GH_TIMEOUT_MS, describeGhFailure } from './health-extras.js';
-import { type BlockingOverride, findBlockingOverrides } from './advisories-overrides.js';
+import type { BlockingOverride } from './advisories-overrides.js';
 import {
   type AdvisoryScope,
   type BranchLockfileKeys,
@@ -43,9 +43,7 @@ import {
   FIXED_ON_DEVELOP_PENDING_RELEASE,
   LEGACY_MANIFEST,
   OVERRIDE_CEILING,
-  classifyScope,
-  collectResolvedVersions,
-  collectVulnerableVersions,
+  classifyAdvisoryScope,
   derivePendingRelease,
   isExcludedManifestPath,
   parseLockfilePackageKeys,
@@ -106,7 +104,9 @@ export interface Advisory {
    * - `override-ceiling`: workspace npm alert whose `firstPatched` version
    *   crosses an upper-bound ceiling in root `package.json`'s `pnpm.overrides`
    *   — `pnpm install` stays pinned below the fix until the cap is manually
-   *   raised.
+   *   raised (scope is per advisory, so other vulnerable copies of the same
+   *   package not under the cap may still need their own fix once the cap is
+   *   raised).
    * - `direct`: npm dep declared in the workspace, and no resolved lockfile
    *   version falls in the vulnerable range (or the vulnerable range does not
    *   parse — deliberate fallback so the alert stays open and `--strict`-gating
@@ -289,7 +289,13 @@ export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
     );
     const branchLockfiles = needsBranchCheck ? readBranchLockfiles(rootDir) : undefined;
     const advisories = rawAdvisories.map(raw => {
-      const scope = classifyScope(raw, directDeps, packageKeys, branchLockfiles, overrides);
+      const { scope, blockingOverrides } = classifyAdvisoryScope(
+        raw,
+        directDeps,
+        packageKeys,
+        branchLockfiles,
+        overrides
+      );
       const enriched: Advisory = {
         package: raw.package,
         ecosystem: raw.ecosystem,
@@ -302,15 +308,8 @@ export function collectOpenAdvisories(rootDir: string): AdvisorySurface {
       if (typeof raw.manifestPath === 'string' && raw.manifestPath.length > 0) {
         enriched.manifestPath = raw.manifestPath;
       }
-      if (scope === OVERRIDE_CEILING) {
-        const versions = collectResolvedVersions(packageKeys, raw.package);
-        const vulnerableVersions = collectVulnerableVersions(versions, raw.vulnerableRange);
-        enriched.blockingOverrides = findBlockingOverrides(
-          raw,
-          overrides,
-          versions,
-          vulnerableVersions
-        );
+      if (blockingOverrides !== undefined) {
+        enriched.blockingOverrides = blockingOverrides;
       }
       return enriched;
     });

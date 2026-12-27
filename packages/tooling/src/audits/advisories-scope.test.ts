@@ -12,6 +12,7 @@ import {
   isFixedOnDevelopPendingRelease,
   parsePendingReleaseFromNowMd,
   derivePendingRelease,
+  classifyAdvisoryScope,
   classifyScope,
   FIXED_ON_DEVELOP_PENDING_RELEASE,
   OVERRIDE_CEILING,
@@ -523,6 +524,52 @@ describe('classifyScope', () => {
         []
       )
     ).toBe('transitive');
+  });
+});
+
+describe('classifyAdvisoryScope', () => {
+  it('returns blockingOverrides for a ceiling advisory and omits the field otherwise', () => {
+    const overrides: OverrideEntry[] = [
+      {
+        key: 'protobufjs@<7.6.5',
+        packageName: 'protobufjs',
+        selectorRange: '<7.6.5',
+        targetRange: '>=7.6.5 <8.0.0',
+      },
+    ];
+
+    expect(
+      classifyAdvisoryScope(
+        {
+          package: 'protobufjs',
+          ecosystem: 'npm',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+        },
+        new Map(),
+        ['protobufjs@7.6.5'],
+        undefined,
+        overrides
+      )
+    ).toEqual({
+      scope: OVERRIDE_CEILING,
+      blockingOverrides: [{ key: 'protobufjs@<7.6.5', range: '>=7.6.5 <8.0.0' }],
+    });
+
+    const nonCeiling = classifyAdvisoryScope(
+      {
+        package: 'protobufjs',
+        ecosystem: 'npm',
+        vulnerableRange: '< 7.9.0',
+        firstPatched: '7.9.0',
+      },
+      new Map(),
+      ['protobufjs@7.6.5'],
+      undefined,
+      overrides
+    );
+    expect(nonCeiling).toEqual({ scope: 'transitive' });
+    expect(Object.hasOwn(nonCeiling, 'blockingOverrides')).toBe(false);
   });
 });
 
