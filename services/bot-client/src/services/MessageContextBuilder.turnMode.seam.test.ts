@@ -8,7 +8,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MessageContextBuilder } from './MessageContextBuilder.js';
 import { PersonalityChatManager } from './character/PersonalityChatManager.js';
+import { SlotDeliveryService } from './SlotDeliveryService.js';
+import type { ConversationPersistence } from './ConversationPersistence.js';
+import type { DiscordResponseSender } from './DiscordResponseSender.js';
+import { messageJobContextToSlotContext } from '../handlers/messageJobContextToSlotContext.js';
 import { generate } from '../utils/gatewayServiceCalls.js';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { Message } from 'discord.js';
 
@@ -86,6 +91,7 @@ vi.mock('./CrossChannelHistoryFetcher.js', () => ({
 
 vi.mock('../utils/gatewayServiceCalls.js', () => ({
   generate: vi.fn(),
+  updateDiagnosticResponseIds: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../utils/gatewayClients.js', () => ({
@@ -180,5 +186,74 @@ describe('turn mode through the save-then-submit chain', () => {
       mockPersonality,
       expect.objectContaining({ turnMode: arrivalMode })
     );
+  });
+
+  it('forwards endedMode to sendResponse on the message path without sending it to generate', async () => {
+    const endedMode: ModeEndedNotice = {
+      endedMode: 'incognito',
+      remainingMode: 'normal',
+      scope: 'character',
+      endedAt: '2026-12-27T12:30:00.000Z',
+      ackMarkers: [
+        {
+          target: '550e8400-e29b-41d4-a716-446655440002',
+          switchName: 'incognito',
+          endsAt: '2026-12-27T12:30:00.000Z',
+        },
+      ],
+    };
+    const routingContextCreate = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      data: {
+        userId: 'internal-user-uuid',
+        personaId: 'persona-123',
+        personaName: 'Test Persona',
+        timezone: 'UTC',
+        contextEpoch: null,
+        turnMode: resolvedMode,
+        endedMode,
+      },
+    });
+    mockFetchRecentMessages.mockResolvedValue({ messages: [], fetchedCount: 0, keptCount: 0 });
+    vi.mocked(generate).mockResolvedValue({
+      jobId: 'job-2',
+      requestId: 'req-2',
+      duplicate: false,
+    });
+    const manager = new PersonalityChatManager({
+      contextBuilder: new MessageContextBuilder({ routingContextCreate } as any),
+      persistence: { saveUserMessage: vi.fn() } as any,
+    });
+    const message = { ...mockMessage, client: { user: { id: 'bot-1' } } } as unknown as Message;
+
+    const submitted = await manager.submitChatJob({
+      message,
+      personality: mockPersonality,
+      content: 'Hello world',
+      nsfwGate: async () => true,
+      skipUserMessageSave: true,
+      turnMode: resolvedMode,
+    });
+
+    expect(submitted.kind).toBe('submitted');
+    if (submitted.kind !== 'submitted') return;
+    expect(generate).toHaveBeenCalledWith(
+      mockPersonality,
+      expect.not.objectContaining({ endedMode: expect.anything() })
+    );
+    expect(submitted.trackingContext.endedMode).toEqual(endedMode);
+
+    const slot = messageJobContextToSlotContext(submitted.trackingContext);
+    const sendResponse = vi.fn().mockResolvedValue({ chunkMessageIds: ['sent-1'], chunkCount: 1 });
+    const delivery = new SlotDeliveryService({
+      responseSender: { sendResponse } as unknown as DiscordResponseSender,
+      persistence: {
+        saveAssistantMessage: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ConversationPersistence,
+    });
+
+    await delivery.deliverSuccess({ requestId: 'req-2', success: true, content: 'Hi!' }, slot);
+
+    expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ endedMode }));
   });
 });

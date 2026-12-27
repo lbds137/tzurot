@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Client } from 'discord.js';
 import { ApiErrorCategory, USER_ERROR_MESSAGES } from '@tzurot/common-types/constants/error';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import { TRACKED_JOB_MAX_LIFETIME_MS, type JobTracker } from './JobTracker.js';
 import type { DiscordResponseSender } from './DiscordResponseSender.js';
 import {
@@ -171,6 +172,33 @@ describe('SingleJobRecovery', () => {
       expect(jobTracker.trackJob).toHaveBeenCalledWith(
         'job-slash',
         expect.objectContaining({ turnMode: freshMode }),
+        expect.anything()
+      );
+    });
+
+    it('restores endedMode on recovered message and slash jobs', async () => {
+      const endedMode: ModeEndedNotice = {
+        endedMode: 'fresh',
+        remainingMode: 'normal',
+        scope: 'all',
+        endedAt: '2026-12-27T12:30:00.000Z',
+        ackMarkers: [{ target: 'all', switchName: 'fresh', endsAt: '2026-12-27T12:30:00.000Z' }],
+      };
+      persistence.scanAll.mockResolvedValue([
+        messageEntry({ endedMode }),
+        slashEntry({ endedMode }),
+      ]);
+
+      await recovery.run();
+
+      expect(jobTracker.trackJob).toHaveBeenCalledWith(
+        'job-msg',
+        expect.objectContaining({ endedMode }),
+        expect.anything()
+      );
+      expect(jobTracker.trackJob).toHaveBeenCalledWith(
+        'job-slash',
+        expect.objectContaining({ endedMode }),
         expect.anything()
       );
     });

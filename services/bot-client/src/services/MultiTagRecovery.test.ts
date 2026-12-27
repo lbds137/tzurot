@@ -19,6 +19,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { Client, Message, Channel } from 'discord.js';
 import type { Queue } from 'bullmq';
 import { ChannelType } from 'discord.js';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { MultiTagRecovery, type MultiTagRecoveryDeps } from './MultiTagRecovery.js';
@@ -223,6 +224,29 @@ describe('MultiTagRecovery', () => {
         { slots: { turnMode?: unknown }[] },
       ];
       expect(entry.slots.map(rebuilt => rebuilt.turnMode)).toEqual(modes);
+    });
+
+    it('preserves a pending slot endedMode onto the adopted RuntimeSlot', async () => {
+      const endedMode: ModeEndedNotice = {
+        endedMode: 'offRecord',
+        remainingMode: 'normal',
+        scope: 'all',
+        endedAt: '2026-12-27T12:30:00.000Z',
+        ackMarkers: [
+          { target: 'all', switchName: 'incognito', endsAt: '2026-12-27T12:30:00.000Z' },
+        ],
+      };
+      const [pending] = buildSnapshot().slots;
+      persistence.scanAllEntries.mockResolvedValue([
+        buildSnapshot({ slots: [{ ...pending, endedMode }] }),
+      ]);
+
+      await recovery.run();
+
+      const [entry] = coordinator.adoptRehydratedEntry.mock.calls[0] as [
+        { slots: { endedMode?: unknown }[] },
+      ];
+      expect(entry.slots[0].endedMode).toEqual(endedMode);
     });
   });
 

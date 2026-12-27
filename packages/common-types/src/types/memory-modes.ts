@@ -165,10 +165,13 @@ export const ModeEndedMarkerRefSchema = z.object({
 });
 export type ModeEndedMarkerRef = z.infer<typeof ModeEndedMarkerRefSchema>;
 
+/** Most ended-mode markers one notice or ack request may carry (char + all × 2 switches). */
+export const MODE_ENDED_ACK_MAX_MARKERS = 4;
+
 const ModeEndedNoticeCommonFields = {
   scope: z.enum(['character', 'all']),
   endedAt: z.string().datetime(),
-  ackMarkers: z.array(ModeEndedMarkerRefSchema).min(1).max(4),
+  ackMarkers: z.array(ModeEndedMarkerRefSchema).min(1).max(MODE_ENDED_ACK_MAX_MARKERS),
 };
 
 /**

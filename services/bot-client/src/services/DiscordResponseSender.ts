@@ -44,7 +44,7 @@ interface DiscordSendResult {
 /**
  * Options for sending a Discord response
  */
-interface SendResponseOptions extends ResponseFooterOptions {
+interface SendResponseOptions extends Omit<ResponseFooterOptions, 'modeEnded'> {
   /** The AI response content */
   content: string;
   /** The personality to send as */
@@ -82,9 +82,6 @@ interface ChunkedSendOptions {
   ttsFiles?: { attachment: Buffer; name: string }[];
 }
 
-/**
- * Sends AI responses to Discord channels via webhooks or DMs
- */
 /** Narrow a `ModeEndedNotice` into a `ModeEndedFooterNotice` without widening the union. */
 function toModeEndedFooterNotice(
   ended: ModeEndedNotice,
@@ -118,6 +115,9 @@ function toModeEndedFooterNotice(
   }
 }
 
+/**
+ * Sends AI responses to Discord channels via webhooks or DMs
+ */
 export class DiscordResponseSender {
   private webhookManager: WebhookManager;
   private readonly presetNoticeClaims = new PresetNoticeClaims();
@@ -190,10 +190,7 @@ export class DiscordResponseSender {
       claimedModeEnded = endedClaim.claimedMarkers;
       const footer = buildResponseFooter({
         ...claimResult.footerOptions,
-        modeEnded:
-          options.endedMode !== undefined
-            ? endedClaim.modeEnded
-            : claimResult.footerOptions.modeEnded,
+        modeEnded: endedClaim.modeEnded,
       });
       appendFooterToChunks(chunks, footer);
 
