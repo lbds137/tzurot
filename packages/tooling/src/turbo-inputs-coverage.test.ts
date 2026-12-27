@@ -218,6 +218,7 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
       '.env.example',
       'package.json',
       'services/bot-client/src/commands',
+      ...WORKSPACE_MANIFESTS,
     ],
     why:
       'also lists packages/ and services/ (inventory test) and existence-checks arbitrary ' +

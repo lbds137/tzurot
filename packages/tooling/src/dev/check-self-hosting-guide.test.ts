@@ -31,6 +31,7 @@ describe('extractTableEnvVars', () => {
       '| --- | --- | --- |',
       '| `DISCORD_TOKEN` | Yes | Bot token |',
       '| `REDIS_IP_FAMILY` | Yes | Set 4 |',
+      '| Stays on your host | Leaves your host |',
       '```bash',
       '| `IGNORED_IN_FENCE` | No | Should skip |',
       '```',
@@ -41,11 +42,14 @@ describe('extractTableEnvVars', () => {
 });
 
 describe('extractWorkspaceFilterScripts', () => {
-  it('extracts pnpm --filter <pkg> <script> lines from shell fences only', () => {
+  it('extracts pnpm --filter/-F/= and run <script> lines from shell fences only', () => {
     const guide = [
       '```bash',
       'pnpm --filter @tzurot/bot-client deploy-commands # register',
       'pnpm --filter @tzurot/bot-client deploy-commands',
+      'pnpm -F @tzurot/tooling build',
+      'pnpm --filter=@tzurot/api-gateway start',
+      'pnpm --filter @tzurot/ai-worker run dev',
       '```',
       '```text',
       'pnpm --filter @tzurot/ignored nope',
@@ -54,6 +58,9 @@ describe('extractWorkspaceFilterScripts', () => {
 
     expect(extractWorkspaceFilterScripts(guide)).toEqual([
       { filter: '@tzurot/bot-client', script: 'deploy-commands' },
+      { filter: '@tzurot/tooling', script: 'build' },
+      { filter: '@tzurot/api-gateway', script: 'start' },
+      { filter: '@tzurot/ai-worker', script: 'dev' },
     ]);
   });
 });
@@ -83,6 +90,27 @@ describe('checkSelfHostingGuide', () => {
     ].join('\n');
 
     expect(checkSelfHostingGuide(guide, baseFacts)).toEqual([]);
+  });
+
+  it('skips --filter and -F lines in the root pnpm script check', () => {
+    const guide = [
+      '```bash',
+      'pnpm --filter @tzurot/bot-client deploy-commands',
+      'pnpm -F @tzurot/bot-client deploy-commands',
+      'pnpm --filter=@tzurot/bot-client run deploy-commands',
+      '```',
+    ].join('\n');
+
+    expect(checkSelfHostingGuide(guide, { ...baseFacts, rootScripts: {} })).toEqual([]);
+  });
+
+  it('labels link findings with docs/self-hosting.md instead of README', () => {
+    const guide = 'See [Missing](missing.md) and [Bad](#nope).';
+    const findings = checkSelfHostingGuide(guide, baseFacts);
+    expect(findings).toEqual([
+      'docs/self-hosting.md link target "missing.md" does not resolve to a file or directory',
+      'docs/self-hosting.md link target "#nope" has no matching heading anchor',
+    ]);
   });
 
   it('flags missing root script, workspace package/script, env var, and link', () => {

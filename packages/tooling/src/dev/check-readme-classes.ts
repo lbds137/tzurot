@@ -286,8 +286,13 @@ const PNPM_BUILTINS = new Set([
 /** Fence languages whose contents are worth scanning for `pnpm` invocations. */
 const SHELL_FENCE_TAGS = new Set(['bash', 'sh', 'shell', 'zsh']);
 
+/** True when a fence's lowercased info-string names a shell language. */
+export function isShellFenceTag(tag: string | null): boolean {
+  return tag !== null && SHELL_FENCE_TAGS.has(tag);
+}
+
 /** Strip a trailing `# comment` — only a `#` preceded by whitespace counts. */
-function stripTrailingComment(line: string): string {
+export function stripTrailingComment(line: string): string {
   const hashIdx = line.search(/\s#/);
   return hashIdx === -1 ? line : line.slice(0, hashIdx);
 }
@@ -402,7 +407,11 @@ export function extractLinkTargets(readme: string): string[] {
  * Every non-external link target must resolve: a bare `#anchor` against a
  * heading slug, otherwise the path (fragment ignored) against `pathExists`.
  */
-export function checkLinks(readme: string, pathExists: (relPath: string) => boolean): string[] {
+export function checkLinks(
+  readme: string,
+  pathExists: (relPath: string) => boolean,
+  label = 'README'
+): string[] {
   const headingSlugs = extractHeadingSlugs(readme);
   const findings: string[] = [];
   const seen = new Set<string>();
@@ -416,12 +425,12 @@ export function checkLinks(readme: string, pathExists: (relPath: string) => bool
     const fragment = hashIdx === -1 ? '' : target.slice(hashIdx + 1);
     if (pathPart === '') {
       if (!headingSlugs.has(fragment)) {
-        findings.push(`README link target "${target}" has no matching heading anchor`);
+        findings.push(`${label} link target "${target}" has no matching heading anchor`);
       }
       continue;
     }
     if (!pathExists(pathPart)) {
-      findings.push(`README link target "${target}" does not resolve to a file or directory`);
+      findings.push(`${label} link target "${target}" does not resolve to a file or directory`);
     }
   }
   return findings;
