@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-27)**: 3.5.1 is live. Pick from the 🚢 Next Release plan in `planning/now.md`: first the fix that keeps quoted messages out of fact extraction, then its release (owner's yes), then the full `TASK-1901` run. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.5.2 is live. Now: the full `TASK-1901` run (approved 2026-12-27), then the next units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.5.1 — fixes for memory, images, rerolls, z.ai keys and voice footers — merged to `main` 2026-12-27 16:27 UTC (PR 3137; no migration). Before it: v3.5.0, merged 2026-12-27 13:30 UTC (PR 3129). Earlier versions: the git tags. Unreleased on develop: nothing yet.
+> **Version**: v3.5.2 — quoted text stays out of learned facts, data-export links are masked in request logs — merged to `main` 2026-12-27 19:42 UTC (PR 3143; no migration). Before it: v3.5.1, merged 2026-12-27 16:27 UTC (PR 3137). Earlier versions: the git tags. Unreleased on develop: the one-line notice after a timed privacy mode ends (#3140, `TASK-1942`).
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 
@@ -12,9 +12,9 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
 - **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
 
-## 🧪 3.5.1 watch (merged 2026-12-27 16:27 UTC, PR 3137; tiers per /tzurot-testing; no owner smoke)
+## 🧪 3.5.2 and 3.5.1 watch (merged 2026-12-27 19:42 UTC, PR 3143, and 16:27 UTC, PR 3137; tiers per /tzurot-testing; no owner smoke)
 
-- **(watch, agent-checkable, prod post-deploy):** the share of fact-extraction calls cut at the new 290 s limit, against 8 of 20 at 180 s (#3134, `TASK-1970`) · an image that fails once at the provider is described on the second try (#3133) · the first voice reply after this deploy works (the ai-worker could not reach the voice engine at boot, as after 3.5.0; the voice engine was not redeployed).
+- **(watch, agent-checkable, prod post-deploy):** 3.5.2: fact extraction completes, and "Episodes left out of fact extraction" stays rare (18 of 46,126 in a dev count) (#3138) · request logs show `/exports/[REDACTED]` on the next export download (#3139) · 3.5.1: the share of fact-extraction calls cut at the new 290 s limit, against 8 of 20 at 180 s (#3134, `TASK-1970`) · an image that fails once at the provider is described on the second try (#3133) · the first voice reply after this deploy works (the ai-worker could not reach the voice engine at boot, as after 3.5.0; the voice engine was not redeployed).
 
 ## 🧪 3.5.0 watch (merged 2026-12-27 13:30 UTC, PR 3129; tiers per /tzurot-testing; no owner smoke)
 
