@@ -59,7 +59,7 @@ TTS + STT provider selection and cloned-voice library lifecycle. Per-character T
 
 > **`/history purge` scope**: deletes only your own conversation history with the character in that channel by default; `scope: Everyone's` deletes every user's, and needs the **Manage Messages** permission in that channel (or bot owner). Long-term memories derived from the deleted turns are retired too, with pinned memories kept.
 >
-> **Deleting a reply in Discord**: when a character's reply is deleted in Discord, its memory is forgotten too, once the bot has re-read that part of the channel. That happens as the channel is used, so it is not immediate, and a large batch of deletions can take several passes. Pinned memories are kept, and so is a memory the bot cannot match to the reply with certainty.
+> **Deleting a reply in Discord**: when a character's reply is deleted in Discord, its memory is forgotten too, usually right away. If the bot was offline or missed the deletion, it catches up when it next re-reads that part of the channel. A reply split across several messages stays, with its memory, until all its parts are deleted. Pinned memories are kept, and so is a memory the bot cannot match to the reply with certainty.
 
 ## Settings & Tools
 
