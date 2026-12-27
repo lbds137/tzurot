@@ -307,6 +307,7 @@ function buildProcess(redis: Redis = buildFakeRedis()) {
     message,
     discordClient,
     sendAsPersonality,
+    responseSender,
     conversationPersistence,
     ordering,
     tracker,
@@ -521,6 +522,7 @@ describe('recovery after a restart', () => {
       jobTracker: after.tracker,
       personalityService,
       discordClient: after.discordClient,
+      responseSender: after.responseSender,
     }).run();
     await after.listener.handleTerminalEvent('failed', 'llm-req-1', 'worker crashed');
 

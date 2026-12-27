@@ -19,15 +19,20 @@
  *   1. Scan `singlejob:context:*` via `SingleJobPersistence.scanAll`.
  *   2. For each context, in order — every failure discards the entry, because
  *      a context we cannot rebuild is one we can never deliver to:
- *      - **Age gate**: older than `TRACKED_JOB_MAX_LIFETIME_MS` means the
- *        tracker's own orphan sweep would already have acted on this slot had
- *        the process stayed up. A restart must not extend that budget.
+ *      - **Age gate**: older than `EXPIRED_NOTICE_MAX_AGE_MS` discards silently
+ *        with no Discord fetch. Between `TRACKED_JOB_MAX_LIFETIME_MS` and
+ *        `EXPIRED_NOTICE_MAX_AGE_MS`, recovery discards without re-adopting and,
+ *        while `expiredFetchesUsed < MAX_EXPIRED_DISCARD_NOTICES`, fetches the
+ *        channel (and personality, falling back to a sentinel) to post the
+ *        shared timeout notice. Past the cap it discards silently.
  *      - Re-fetch the Discord channel (deleted channel / lost permissions →
- *        discard).
+ *        discard silently; nowhere to post).
  *      - Re-load the personality by id, falling back to slug — ids survive a
- *        rename between the write and this read.
+ *        rename between the write and this read. If unavailable, discard and
+ *        post the timeout notice with a sentinel personality.
  *      - For a message-shaped context, re-fetch the source Message (the reply
- *        anchor the delivery path needs).
+ *        anchor the delivery path needs). If unavailable, discard and post the
+ *        timeout notice with the loaded personality.
  *      - Re-adopt into `JobTracker` with the job's ORIGINAL `startTime`.
  *   3. The result then arrives on the stream and delivers through the normal
  *      path, because `JobTracker.getContext` now finds it.
@@ -55,21 +60,37 @@ import { type TypingChannel } from '@tzurot/common-types/types/discord-types';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { fetchTypingChannel } from '../utils/fetchTypingChannel.js';
+import type { DiscordResponseSender } from './DiscordResponseSender.js';
 import {
   TRACKED_JOB_MAX_LIFETIME_MS,
   type JobTracker,
   type PendingJobContext,
 } from './JobTracker.js';
-import type { PersistedJobContext, SingleJobPersistence } from './SingleJobPersistence.js';
+import { buildSentinelPersonality } from './multiTagRecoveryHelpers.js';
+import { notifyDiscardedJob, type DiscardedJobNoticeTarget } from './OrphanedJobNotifier.js';
+import {
+  EXPIRED_NOTICE_MAX_AGE_MS,
+  type PersistedJobContext,
+  type SingleJobPersistence,
+} from './SingleJobPersistence.js';
 import type { IPersonalityLoader } from '../types/IPersonalityLoader.js';
 
 const logger = createLogger('SingleJobRecovery');
+
+/**
+ * Maximum expired-context channel fetches allowed per recovery pass so a boot
+ * after a long outage cannot burst into Discord rate limits or exceed
+ * `RECOVERY_TIMEOUT_MS`. Entries past `EXPIRED_NOTICE_MAX_AGE_MS` skip before
+ * consuming this budget.
+ */
+export const MAX_EXPIRED_DISCARD_NOTICES = 10;
 
 export interface SingleJobRecoveryStats {
   entriesScanned: number;
   entriesResumed: number;
   entriesDiscarded: number;
   entriesExpired: number;
+  discardNoticesSent: number;
 }
 
 export interface SingleJobRecoveryDeps {
@@ -77,6 +98,7 @@ export interface SingleJobRecoveryDeps {
   jobTracker: JobTracker;
   personalityService: IPersonalityLoader;
   discordClient: Client;
+  responseSender: Pick<DiscordResponseSender, 'sendResponse'>;
 }
 
 export class SingleJobRecovery {
@@ -88,6 +110,7 @@ export class SingleJobRecovery {
       entriesResumed: 0,
       entriesDiscarded: 0,
       entriesExpired: 0,
+      discardNoticesSent: 0,
     };
 
     let contexts: PersistedJobContext[];
@@ -107,8 +130,9 @@ export class SingleJobRecovery {
     // Sequential for the same reason `MultiTagRecovery` is: each entry costs
     // up to two Discord API calls, and a boot after a heavy-traffic shutdown
     // could otherwise burst into a rate limit. Recovery runs once per process.
+    const budget = { expiredFetchesUsed: 0 };
     for (const context of contexts) {
-      await this.recoverOne(context, stats);
+      await this.recoverOne(context, stats, budget);
     }
 
     logger.info({ ...stats }, 'Single-job recovery complete');
@@ -116,19 +140,19 @@ export class SingleJobRecovery {
   }
 
   /**
-   * Recover one context. Mutates `stats`; catches its own errors so one bad
-   * entry cannot poison the rest of the scan.
+   * Recover one context. Mutates `stats` and `budget`; catches its own errors
+   * so one bad entry cannot poison the rest of the scan.
    */
   private async recoverOne(
     persisted: PersistedJobContext,
-    stats: SingleJobRecoveryStats
+    stats: SingleJobRecoveryStats,
+    budget: { expiredFetchesUsed: number }
   ): Promise<void> {
     const { jobId } = persisted;
     try {
       const ageMs = Date.now() - persisted.startTime;
       if (ageMs > TRACKED_JOB_MAX_LIFETIME_MS) {
-        stats.entriesExpired++;
-        await this.discard(persisted, 'older than the tracker slot lifetime', stats);
+        await this.discardExpired(persisted, ageMs, stats, budget);
         return;
       }
 
@@ -140,13 +164,23 @@ export class SingleJobRecovery {
 
       const personality = await this.lookupPersonalityWithFallback(persisted);
       if (personality === null) {
-        await this.discard(persisted, 'personality no longer accessible', stats);
+        await this.discard(
+          persisted,
+          'personality no longer accessible',
+          stats,
+          this.toNoticeTarget(persisted, channel, buildSentinelPersonality(persisted))
+        );
         return;
       }
 
       const context = await this.rebuildContext(persisted, channel, personality);
       if (context === null) {
-        await this.discard(persisted, 'source message unavailable', stats);
+        await this.discard(
+          persisted,
+          'source message unavailable',
+          stats,
+          this.toNoticeTarget(persisted, channel, personality)
+        );
         return;
       }
 
@@ -167,6 +201,63 @@ export class SingleJobRecovery {
         'Recovery failed for single-job context — leaving Redis state alone, will retry next startup'
       );
     }
+  }
+
+  /**
+   * Discard a context past `TRACKED_JOB_MAX_LIFETIME_MS`. Entries past
+   * `EXPIRED_NOTICE_MAX_AGE_MS` or past the per-boot fetch cap drop silently;
+   * others fetch the channel and post the shared timeout notice.
+   */
+  private async discardExpired(
+    persisted: PersistedJobContext,
+    ageMs: number,
+    stats: SingleJobRecoveryStats,
+    budget: { expiredFetchesUsed: number }
+  ): Promise<void> {
+    stats.entriesExpired++;
+    if (ageMs > EXPIRED_NOTICE_MAX_AGE_MS) {
+      await this.discard(persisted, 'older than the expired-notice cutoff', stats);
+      return;
+    }
+    if (budget.expiredFetchesUsed >= MAX_EXPIRED_DISCARD_NOTICES) {
+      await this.discard(
+        persisted,
+        'older than the tracker slot lifetime (notice cap reached)',
+        stats
+      );
+      return;
+    }
+
+    budget.expiredFetchesUsed++;
+    const channel = await this.fetchChannel(persisted.channelId);
+    if (channel === null) {
+      await this.discard(persisted, 'older than the tracker slot lifetime', stats);
+      return;
+    }
+
+    const personality =
+      (await this.lookupPersonalityWithFallback(persisted)) ?? buildSentinelPersonality(persisted);
+    await this.discard(
+      persisted,
+      'older than the tracker slot lifetime',
+      stats,
+      this.toNoticeTarget(persisted, channel, personality)
+    );
+  }
+
+  private toNoticeTarget(
+    persisted: PersistedJobContext,
+    channel: TypingChannel,
+    personality: LoadedPersonality
+  ): DiscardedJobNoticeTarget {
+    return {
+      jobId: persisted.jobId,
+      channel,
+      guildId: persisted.guildId,
+      clientId: persisted.clientId,
+      personality,
+      isAutoResponse: persisted.kind === 'message' && persisted.isAutoResponse,
+    };
   }
 
   /**
@@ -232,12 +323,20 @@ export class SingleJobRecovery {
   private async discard(
     persisted: PersistedJobContext,
     reason: string,
-    stats: SingleJobRecoveryStats
+    stats: SingleJobRecoveryStats,
+    noticeTarget?: DiscardedJobNoticeTarget
   ): Promise<void> {
     await this.deps.persistence.delete(persisted.jobId);
     stats.entriesDiscarded++;
+    const noticeSent =
+      noticeTarget !== undefined
+        ? await notifyDiscardedJob(this.deps.responseSender, noticeTarget)
+        : false;
+    if (noticeSent) {
+      stats.discardNoticesSent++;
+    }
     logger.warn(
-      { jobId: persisted.jobId, channelId: persisted.channelId, reason },
+      { jobId: persisted.jobId, channelId: persisted.channelId, reason, noticeSent },
       'Single-job context discarded during recovery — the reply for this job cannot be delivered'
     );
   }

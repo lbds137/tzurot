@@ -1287,6 +1287,7 @@ describe('ResultsListener - JobResult Construction', () => {
 
       const onResult = vi.fn(async (jobId: string) => {
         if (jobId === 'job-a') {
+          expect(listener.hasInFlightJob('job-a')).toBe(true);
           aStarted.resolve(undefined);
           await finishA.promise;
         }
@@ -1366,6 +1367,7 @@ describe('ResultsListener - JobResult Construction', () => {
 
       const onResult = vi.fn(async (jobId: string) => {
         if (jobId === 'job-a') {
+          expect(listener.hasInFlightJob('job-a')).toBe(true);
           aStarted.resolve(undefined);
           await finishA.promise;
         }
@@ -1597,6 +1599,7 @@ describe('ResultsListener - JobResult Construction', () => {
 
       const onResult = vi.fn(async (jobId: string) => {
         if (jobId === 'job-a') {
+          expect(listener.hasInFlightJob('job-a')).toBe(true);
           aStarted.resolve(undefined);
           await finishA.promise;
         }

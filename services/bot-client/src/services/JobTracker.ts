@@ -137,10 +137,9 @@ const ORPHAN_SWEEP_GRACE_MS = 30 * 60 * 1000;
  * resolves-without-completing case in JobTracker.test.ts and the buffered case
  * in OrphanedJobNotifier.test.ts).
  *
- * Exported because the persisted mirror of a tracker slot must expire on the
- * same schedule — see `SINGLE_JOB_CONTEXT_TTL_SEC`. Deriving that TTL from
- * this sum keeps the two bounds from drifting apart if either constant above
- * is retuned.
+ * Exported because recovery gates re-adoption on this exact ceiling, while
+ * `SINGLE_JOB_CONTEXT_TTL_SEC` derives from the longer `EXPIRED_NOTICE_MAX_AGE_MS`
+ * window so expired contexts survive long enough for a timeout notice.
  */
 export const TRACKED_JOB_MAX_LIFETIME_MS = TYPING_INDICATOR_TIMEOUT_MS + ORPHAN_SWEEP_GRACE_MS;
 
@@ -196,6 +195,7 @@ interface TrackedJob {
 
 export class JobTracker {
   private activeJobs = new Map<string, TrackedJob>();
+  private readonly inFlightOrphanHandlers = new Set<Promise<void>>();
   private orderingService?: ResponseOrderingService;
   private recorder?: TrackedJobRecorder;
   private onRerollOrphaned?: (context: RerollJobContext) => void;
@@ -509,6 +509,30 @@ export class JobTracker {
   }
 
   /**
+   * Wait up to `timeoutMs` for any already-started orphan handlers to settle.
+   * Returns `true` when all settled before the deadline, `false` on timeout.
+   */
+  async drainOrphanHandlers(timeoutMs: number): Promise<boolean> {
+    if (this.inFlightOrphanHandlers.size === 0) {
+      return true;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        Promise.allSettled(Array.from(this.inFlightOrphanHandlers)).then(() => true),
+        new Promise<boolean>(resolve => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  /**
    * Schedule the sweep that acts on the job if the result never arrives, at
    * `startTime + TRACKED_JOB_MAX_LIFETIME_MS`. Called when the typing
    * indicator cutoff fires. The sweep checks `activeJobs.has(jobId)` at fire
@@ -582,10 +606,10 @@ export class JobTracker {
    * resolves may have left its result buffered in the ordering service, so
    * nothing is released then. The sweep timer does not await this, so both a
    * synchronous throw and a rejection are caught (both pinned in
-   * JobTracker.test.ts). Shutdown `cleanup()` does not wait for a running
-   * handler either: it clears `activeJobs`, so the handler's `isAnswered` check
-   * reads the job as answered once its poll resolves and routes nothing
-   * (pinned in OrphanedJobNotifier.test.ts).
+   * JobTracker.test.ts). Active promises are tracked so shutdown can bound-wait
+   * via `drainOrphanHandlers`; `cleanup()` itself clears `activeJobs` without
+   * waiting, so the handler's `isAnswered` check reads the job as answered once
+   * its poll resolves and routes nothing (pinned in OrphanedJobNotifier.test.ts).
    */
   private runOrphanHandler(handler: (jobId: string) => Promise<void>, tracked: TrackedJob): void {
     const { jobId } = tracked;
@@ -596,7 +620,11 @@ export class JobTracker {
       }
     };
     try {
-      handler(jobId).catch(releaseOnFailure);
+      const run = handler(jobId).catch(releaseOnFailure);
+      this.inFlightOrphanHandlers.add(run);
+      void run.finally(() => {
+        this.inFlightOrphanHandlers.delete(run);
+      });
     } catch (err) {
       releaseOnFailure(err);
     }
