@@ -24,4 +24,6 @@ Acceptance:
 - Both stores drop an entry after a stated time, also when no new results arrive, or the task says why one cannot.
 - Undelivered results are not lost sooner than today.
 - Both rows in turn-stores.md change from gap to expires.
+
+Account deletion (added 2026-12-27): neither store is cleared when somebody deletes their account, and the entries hold their message and the context around it. The age limit bounds this; say in turn-stores.md how long that is, or clear a deleted person's entries directly.
 <!-- SECTION:DESCRIPTION:END -->

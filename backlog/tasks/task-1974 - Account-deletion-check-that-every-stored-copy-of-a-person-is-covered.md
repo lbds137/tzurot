@@ -21,4 +21,6 @@ Why: deletion should remove what the bot keeps about a person wherever it is sto
 What: read AccountDeletionService and AccountEraserService against the current schema and close any difference.
 
 Acceptance: a test per table or store that holds personal content.
+
+Read of the deletion code against the schema, 2026-12-27 (code reading only, nothing run): every table is covered by a cascade or an explicit sweep, apart from the points filed as their own cards: replies still running, facts read again later, quotes stored with other people's messages, the feedback copy in the owner channel, TASK-1919 (Redis) and TASK-1823 (voices). Left for this card: facts about a person are matched by name alone (the tag sweep in AccountDeletionService), so check that a namesake keeps theirs, and the test per table.
 <!-- SECTION:DESCRIPTION:END -->

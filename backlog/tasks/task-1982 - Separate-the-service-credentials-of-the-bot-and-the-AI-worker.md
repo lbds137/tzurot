@@ -21,4 +21,6 @@ Why: both services share one internal credential, so the gateway cannot tell the
 What: decide between one credential per service and a narrower set of routes for the worker.
 
 Acceptance: the choice and its reason are written here before any code.
+
+Include (added 2026-12-27): checks that only the bot makes today should be repeated in the gateway. The channel list route without a guild id should need the bot owner, and the activate route should not rely on the caller having checked the server permission.
 <!-- SECTION:DESCRIPTION:END -->

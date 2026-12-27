@@ -1,0 +1,26 @@
+---
+id: TASK-1990
+title: >-
+  Account deletion: clear the person's name and id from quotes stored with other
+  people's messages
+status: To Do
+assignee: []
+created_date: '2026-12-27T20:29:52Z'
+labels:
+  - area:api-gateway
+  - size:M
+  - state:ready
+dependencies: []
+priority: medium
+ordinal: 1948000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: a stored message can carry a reference to somebody else's message, with that person's id, names and text. Deleting an account does not touch those references.
+
+What: during deletion, blank the identity fields of references whose discordUserId is the deleted person (message_metadata.referencedMessages), and decide what happens to the quoted text. Say in the policy what stays in other people's own memories (with TASK-1969, needs the owner). TASK-1976 covers the deletion of a single message; share its code where possible.
+
+Acceptance: a component test stores a quote of a person, deletes that person's account, and finds neither their id nor their names in the reference.
+<!-- SECTION:DESCRIPTION:END -->
