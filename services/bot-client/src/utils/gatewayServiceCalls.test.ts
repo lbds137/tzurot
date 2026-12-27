@@ -472,6 +472,24 @@ describe('raw-fetch helpers (allow-listed)', () => {
     expect(result.content).toBe('hello world');
     const url = fetchSpy.mock.calls[0][0] as string;
     expect(url).toContain('/api/internal/ai/transcribe?wait=true');
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('channelId');
+  });
+
+  it('transcribe forwards channelId in the request body when provided', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        jobId: 'jt-chan',
+        status: JobStatus.Completed,
+        result: { content: 'hello channel', provider: 'whisper' },
+      }),
+    } as Response);
+
+    await transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1', 'chan-42');
+
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(body.channelId).toBe('chan-42');
   });
 
   it('transcribe reconstructs a TimeoutError from failureReason=timeout', async () => {

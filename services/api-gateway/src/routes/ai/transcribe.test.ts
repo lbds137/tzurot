@@ -8,6 +8,7 @@ import request from 'supertest';
 import { handleAiTranscribe } from './transcribe.js';
 import type { Queue, QueueEvents, Job } from 'bullmq';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { ConfigCascadeResolver } from '@tzurot/config-resolver';
 import { JobStatus } from '@tzurot/common-types/constants/queue';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
@@ -29,6 +30,15 @@ const createMockQueueEvents = () => ({
 
 const createMockPrisma = () =>
   ({
+    adminSettings: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    personality: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    channelSettings: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     user: {
       findFirst: vi.fn().mockResolvedValue(null),
     },
@@ -53,6 +63,7 @@ describe('POST /api/internal/ai/transcribe', () => {
       '/transcribe',
       handleAiTranscribe({
         ...stubRouteResolvers(),
+        cascadeResolver: new ConfigCascadeResolver(prisma, { enableCleanup: false }),
         prisma,
         aiQueue: aiQueue as unknown as Queue,
         queueEvents: queueEvents as unknown as QueueEvents,
@@ -215,7 +226,7 @@ describe('POST /api/internal/ai/transcribe', () => {
       expect(response.body.result.footerStyle).toBe('words');
       expect(prisma.user.findFirst).toHaveBeenCalledWith({
         where: { discordId: '111222333' },
-        select: { configDefaults: true },
+        select: expect.objectContaining({ configDefaults: true }),
       });
     });
 
@@ -244,7 +255,7 @@ describe('POST /api/internal/ai/transcribe', () => {
       expect(response.body.result.footerStyle).toBe('compact');
     });
 
-    it('returns the default footerStyle for system userId without touching Prisma', async () => {
+    it('returns the default footerStyle for system userId without touching prisma.user', async () => {
       buildJob();
 
       const response = await request(app)
@@ -252,6 +263,104 @@ describe('POST /api/internal/ai/transcribe', () => {
         .send({ attachments: audioAttachments }); // no userId → defaults to 'system'
 
       expect(response.body.result.footerStyle).toBe('compact');
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('honors admin-default footerStyle when user has no override', async () => {
+      buildJob();
+      (prisma.adminSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configDefaults: { footerStyle: 'off' },
+      });
+
+      const response = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.result.footerStyle).toBe('off');
+    });
+
+    it('honors channel-tier footerStyle for the passed channelId when user has no override', async () => {
+      buildJob();
+      (prisma.channelSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configOverrides: { footerStyle: 'off' },
+      });
+
+      const response = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333', channelId: 'chan-999' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.result.footerStyle).toBe('off');
+      expect(prisma.channelSettings.findUnique).toHaveBeenCalledWith({
+        where: { channelId: 'chan-999' },
+        select: { configOverrides: true },
+      });
+      expect(aiQueue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          context: expect.objectContaining({ channelId: 'chan-999' }),
+        }),
+        expect.any(Object)
+      );
+    });
+
+    it('applies cascade precedence: user-default > channel > admin', async () => {
+      buildJob();
+      (prisma.adminSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configDefaults: { footerStyle: 'off' },
+      });
+      (prisma.channelSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configOverrides: { footerStyle: 'off' },
+      });
+      (prisma.user.findFirst as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configDefaults: { footerStyle: 'words' },
+      });
+
+      const userWins = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333', channelId: 'chan-1' });
+      expect(userWins.body.result.footerStyle).toBe('words');
+
+      buildJob();
+      (prisma.adminSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configDefaults: { footerStyle: 'off' },
+      });
+      (prisma.channelSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configOverrides: { footerStyle: 'words' },
+      });
+      (prisma.user.findFirst as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+
+      const channelWins = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '444555666', channelId: 'chan-2' });
+      expect(channelWins.body.result.footerStyle).toBe('words');
+    });
+
+    it('honors admin-default and channel-tier for omitted/system userId without querying prisma.user', async () => {
+      buildJob();
+      (prisma.adminSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configDefaults: { footerStyle: 'off' },
+      });
+
+      const adminResp = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments });
+      expect(adminResp.body.result.footerStyle).toBe('off');
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+
+      buildJob();
+      (prisma.adminSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configDefaults: { footerStyle: 'compact' },
+      });
+      (prisma.channelSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        configOverrides: { footerStyle: 'words' },
+      });
+
+      const systemChanResp = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: 'system', channelId: 'chan-sys' });
+      expect(systemChanResp.body.result.footerStyle).toBe('words');
       expect(prisma.user.findFirst).not.toHaveBeenCalled();
     });
 
@@ -265,6 +374,32 @@ describe('POST /api/internal/ai/transcribe', () => {
         .post('/transcribe?wait=true')
         .send({ attachments: audioAttachments, userId: '111222333' });
 
+      expect(response.body.result.footerStyle).toBe('compact');
+    });
+
+    it('fails open to the default footerStyle if cascadeResolver.resolveOverrides rejects', async () => {
+      const rejectingApp = express();
+      rejectingApp.use(express.json());
+      const resolvers = stubRouteResolvers();
+      (
+        resolvers.cascadeResolver.resolveOverrides as ReturnType<typeof vi.fn>
+      ).mockRejectedValueOnce(new Error('resolver exploded'));
+      rejectingApp.post(
+        '/transcribe',
+        handleAiTranscribe({
+          ...resolvers,
+          prisma,
+          aiQueue: aiQueue as unknown as Queue,
+          queueEvents: queueEvents as unknown as QueueEvents,
+        })
+      );
+      buildJob();
+
+      const response = await request(rejectingApp)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333', channelId: 'chan-err' });
+
+      expect(response.status).toBe(200);
       expect(response.body.result.footerStyle).toBe('compact');
     });
 
@@ -284,12 +419,10 @@ describe('POST /api/internal/ai/transcribe', () => {
       // Non-wait response is the queued-job envelope, not a full transcript.
       expect(response.body.status).toBe('queued');
       expect(response.body.result).toBeUndefined();
-      // Critically: Prisma is never consulted on this path. Pinning the
-      // specific `findFirst` call shape because that's what
-      // resolveFooterStyle uses today — if the implementation switches
-      // to a different lookup (e.g., findUnique), this assertion needs to
-      // follow.
+      // Critically: Prisma is never consulted on this path.
       expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.adminSettings.findUnique).not.toHaveBeenCalled();
+      expect(prisma.channelSettings.findUnique).not.toHaveBeenCalled();
     });
   });
 });
