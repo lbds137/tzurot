@@ -386,15 +386,61 @@ describe('runDescribeImageGates', () => {
 });
 
 describe('isTransientVisionFailure', () => {
-  it('returns true for transient categories and system-key auth errors', () => {
-    expect(isTransientVisionFailure(ApiErrorCategory.RATE_LIMIT, 'system')).toBe(true);
-    expect(isTransientVisionFailure(ApiErrorCategory.TIMEOUT, 'user')).toBe(true);
-    expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'system')).toBe(true);
+  const expectedTransient = new Set<ApiErrorCategory>([
+    ApiErrorCategory.RATE_LIMIT,
+    ApiErrorCategory.SERVER_ERROR,
+    ApiErrorCategory.NETWORK,
+    ApiErrorCategory.ROUTING_EXHAUSTED,
+    ApiErrorCategory.EMPTY_RESPONSE,
+  ]);
+
+  const expectedNonTransient = new Set<ApiErrorCategory>([
+    ApiErrorCategory.TIMEOUT,
+    ApiErrorCategory.CREDIT_EXHAUSTION,
+    ApiErrorCategory.FREE_TIER_QUOTA,
+    ApiErrorCategory.QUOTA_EXCEEDED,
+    ApiErrorCategory.BAD_REQUEST,
+    ApiErrorCategory.MEDIA_NOT_FOUND,
+    ApiErrorCategory.CONTENT_POLICY,
+    ApiErrorCategory.CENSORED,
+    ApiErrorCategory.MODEL_NOT_FOUND,
+    ApiErrorCategory.PROVIDER_CONTENT_REFUSED,
+    ApiErrorCategory.VOICE_NOT_FOUND,
+    ApiErrorCategory.CLONING_FAILED,
+    ApiErrorCategory.UNKNOWN,
+  ]);
+
+  it('classifies every ApiErrorCategory exhaustively', () => {
+    const allCategories = Object.values(ApiErrorCategory);
+    const classified = new Set<ApiErrorCategory>([
+      ApiErrorCategory.AUTHENTICATION,
+      ...expectedTransient,
+      ...expectedNonTransient,
+    ]);
+    expect(new Set(allCategories)).toEqual(classified);
   });
 
-  it('returns false for long-TTL attachment-bound categories and user-key auth errors', () => {
-    expect(isTransientVisionFailure(ApiErrorCategory.MEDIA_NOT_FOUND, 'system')).toBe(false);
-    expect(isTransientVisionFailure(ApiErrorCategory.CONTENT_POLICY, 'system')).toBe(false);
+  it.each([...expectedTransient])(
+    'returns true for transient category %s regardless of key source',
+    category => {
+      expect(isTransientVisionFailure(category, 'system')).toBe(true);
+      expect(isTransientVisionFailure(category, 'user')).toBe(true);
+      expect(isTransientVisionFailure(category, undefined)).toBe(true);
+    }
+  );
+
+  it.each([...expectedNonTransient])(
+    'returns false for non-transient/excluded category %s regardless of key source',
+    category => {
+      expect(isTransientVisionFailure(category, 'system')).toBe(false);
+      expect(isTransientVisionFailure(category, 'user')).toBe(false);
+      expect(isTransientVisionFailure(category, undefined)).toBe(false);
+    }
+  );
+
+  it('treats AUTHENTICATION as transient only when the key is not user-owned', () => {
+    expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'system')).toBe(true);
+    expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, undefined)).toBe(true);
     expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'user')).toBe(false);
   });
 });
