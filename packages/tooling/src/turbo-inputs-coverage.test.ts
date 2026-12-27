@@ -134,6 +134,7 @@ type ManifestEntry = { reads: readonly string[]; why?: string } | { exempt: stri
  * outcome.
  */
 const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
+  'audits/advisories-overrides.test.ts': { reads: ['package.json'] },
   'audits/audit-tool-registry.test.ts': { exempt: EXEMPT.fixtureStrings },
   'audits/canary.test.ts': { exempt: EXEMPT.packageLocal },
   'audits/check-audit-tool-docs.test.ts': { exempt: EXEMPT.packageLocal },
