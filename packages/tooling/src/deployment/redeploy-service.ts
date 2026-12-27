@@ -13,10 +13,10 @@ import {
 } from './railway-api.js';
 import { resolveRailwayIds } from './railway-status.js';
 import { confirmPrompt } from '../utils/confirm.js';
-import { getRailwayEnvName } from '../utils/env-runner.js';
+import { getRailwayEnvName, type RemoteEnvironment } from '../utils/env-runner.js';
 
 export interface RedeployServiceOptions {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   service: string;
   dryRun: boolean;
   yes: boolean;

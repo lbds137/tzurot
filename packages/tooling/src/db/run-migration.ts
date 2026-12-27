@@ -16,6 +16,7 @@
 import chalk from 'chalk';
 import {
   type Environment,
+  type RemoteEnvironment,
   validateEnvironment,
   showEnvironmentBanner,
   runPrismaCommand,
@@ -67,7 +68,7 @@ async function runLocalMigration(dryRun: boolean): Promise<void> {
 /**
  * Run migrations for Railway environments (dev/prod)
  */
-async function runRailwayMigration(env: 'dev' | 'prod', dryRun: boolean): Promise<void> {
+async function runRailwayMigration(env: RemoteEnvironment, dryRun: boolean): Promise<void> {
   if (dryRun) {
     console.log(chalk.yellow('\n🔍 Dry run mode - showing current status:\n'));
     const result = await runPrismaCommand(env, 'migrate', ['status']);

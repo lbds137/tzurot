@@ -50,7 +50,11 @@ import {
   requireRailwayApiToken,
   upsertRailwayVariable,
 } from '../deployment/railway-api.js';
-import { getRailwayDatabaseUrl, getRailwayEnvName } from '../utils/env-runner.js';
+import {
+  getRailwayDatabaseUrl,
+  getRailwayEnvName,
+  type RemoteEnvironment,
+} from '../utils/env-runner.js';
 import { assertByokServicesConsistent, assertNoPendingNext } from './byok-consistency.js';
 import {
   assertFinalizeWindowState,
@@ -102,8 +106,6 @@ export function warnIfCapped(count: number, label: string): boolean {
   return true;
 }
 
-export type SecretsEnv = 'dev' | 'prod';
-
 interface EncryptedRow extends EncryptedData {
   id: string;
 }
@@ -135,7 +137,7 @@ function delegateFor(
 }
 
 /** Read one variable from a Railway service (value stays in-process). */
-export function getServiceVariable(env: SecretsEnv, service: string, key: string): string {
+export function getServiceVariable(env: RemoteEnvironment, service: string, key: string): string {
   const value = readServiceVariable(env, service, key);
   if (value === undefined) {
     throw new Error(`${key} not found on ${service} (${env})`);
@@ -149,11 +151,19 @@ export function getServiceVariable(env: SecretsEnv, service: string, key: string
  * reads must use this: before the first rotation ever (or after stage 3
  * deletes it), the variable does not exist.
  */
-export function getServiceVariableOrEmpty(env: SecretsEnv, service: string, key: string): string {
+export function getServiceVariableOrEmpty(
+  env: RemoteEnvironment,
+  service: string,
+  key: string
+): string {
   return readServiceVariable(env, service, key) ?? '';
 }
 
-function readServiceVariable(env: SecretsEnv, service: string, key: string): string | undefined {
+function readServiceVariable(
+  env: RemoteEnvironment,
+  service: string,
+  key: string
+): string | undefined {
   const output = execFileSync(
     'railway',
     ['variables', '--environment', getRailwayEnvName(env), '--service', service, '--json'],
@@ -165,7 +175,7 @@ function readServiceVariable(env: SecretsEnv, service: string, key: string): str
 
 /** Open a Prisma client against the target environment's database. */
 async function withEnvPrisma<T>(
-  env: SecretsEnv,
+  env: RemoteEnvironment,
   fn: (prisma: Awaited<ReturnType<typeof createPrismaClient>>['prisma']) => Promise<T>
 ): Promise<T> {
   const previousUrl = process.env.DATABASE_URL;
@@ -181,7 +191,7 @@ async function withEnvPrisma<T>(
 
 /** Upsert a ledger row: the secret was rotated NOW. */
 export async function markSecretRotated(options: {
-  env: SecretsEnv;
+  env: RemoteEnvironment;
   name: string;
   intervalDays?: number;
 }): Promise<void> {
@@ -204,7 +214,7 @@ export async function markSecretRotated(options: {
 }
 
 /** Print the ledger with overdue state. */
-export async function showRotationStatus(options: { env: SecretsEnv }): Promise<void> {
+export async function showRotationStatus(options: { env: RemoteEnvironment }): Promise<void> {
   const rows = await withEnvPrisma(options.env, prisma =>
     prisma.secretRotation.findMany({ orderBy: { name: 'asc' }, take: 100 })
   );
@@ -350,14 +360,14 @@ async function reencryptAndVerifyRows(
   }
 }
 
-function resolveByokIds(env: SecretsEnv): ByokServiceIds {
+function resolveByokIds(env: RemoteEnvironment): ByokServiceIds {
   return Object.fromEntries(
     BYOK_SERVICES.map(svc => [svc, resolveServiceIds(env, svc)])
   ) as ByokServiceIds;
 }
 
 async function redeployByokServices(
-  env: SecretsEnv,
+  env: RemoteEnvironment,
   ids: ByokServiceIds,
   buildFailureMessage: (failures: RedeployFailure[]) => string
 ): Promise<void> {
@@ -382,7 +392,7 @@ async function redeployByokServices(
   throw new Error(message);
 }
 
-async function finalizeByokWindow(env: SecretsEnv, resume: boolean): Promise<void> {
+async function finalizeByokWindow(env: RemoteEnvironment, resume: boolean): Promise<void> {
   requireRailwayApiToken(env);
 
   const currentRaw = getServiceVariable(env, GATEWAY_SERVICE, CURRENT_VAR);
@@ -435,7 +445,7 @@ async function finalizeByokWindow(env: SecretsEnv, resume: boolean): Promise<voi
 
 /** Staged BYOK key rotation. See module doc for the three stages. */
 export async function rotateByokKey(options: {
-  env: SecretsEnv;
+  env: RemoteEnvironment;
   stage: string;
   resume?: boolean;
 }): Promise<void> {

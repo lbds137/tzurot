@@ -42,6 +42,7 @@ import chalk from 'chalk';
 
 import { upsertRailwayVariable } from '../deployment/railway-api.js';
 import { confirmPrompt } from '../utils/confirm.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 import { composeRedeployRepair, partitionRedeployFailures } from './redeploy-repair-text.js';
 import { getDualAcceptance, resolveStageAlias, runStagedRotation } from './rotate-env-stages.js';
@@ -54,7 +55,7 @@ import {
 } from './rotate-env-context.js';
 
 export interface RotateEnvSecretOptions {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   name: string;
   dryRun: boolean;
   yes: boolean;

@@ -8,10 +8,11 @@
  * names and commands only, never a key value.
  */
 
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { BYOK_SERVICES, CURRENT_VAR, NEXT_VAR, PREVIOUS_VAR } from './byok-stage-helpers.js';
 
 /** Absent-tolerant variable read: a missing variable and an empty one both return ''. */
-export type ByokVarReader = (env: 'dev' | 'prod', service: string, key: string) => string;
+export type ByokVarReader = (env: RemoteEnvironment, service: string, key: string) => string;
 
 /** A NEXT equal to its own service's CURRENT counts as unset. */
 export function effectiveNext(current: string, nextRaw: string): string {
@@ -24,7 +25,7 @@ export function effectiveNext(current: string, nextRaw: string): string {
  * deleting the variable by hand; otherwise it is an interrupted stage 1 prepare.
  */
 export function nextSetRefusal(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   windowOpen: boolean;
   servicesWithNext: readonly string[];
 }): Error {
@@ -51,7 +52,7 @@ export function nextSetRefusal(args: {
  * Reads every service, so a NEXT left on only one is caught too.
  */
 export function assertNoPendingNext(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   read: ByokVarReader;
   current: string;
   windowOpen: boolean;
@@ -111,7 +112,7 @@ function laggingService(args: {
  * regenerating the value.
  */
 export function assertByokServicesConsistent(
-  env: 'dev' | 'prod',
+  env: RemoteEnvironment,
   read: ByokVarReader,
   options: { compareNext: boolean }
 ): void {

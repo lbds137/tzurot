@@ -6,6 +6,7 @@
 
 import chalk from 'chalk';
 
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 import type { checkDeployedCodeAcceptsPrevious } from './deployed-code-gate.js';
 import {
@@ -101,7 +102,7 @@ export function stage3NextStep(args: {
   verifierName: string;
   failures: RedeployFailure[];
   ledgerName: string;
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
 }): string {
   const { verifierName, failures, ledgerName, env } = args;
   const { refusedRepair, commands } = partitionRedeployFailures(failures, env);
@@ -122,7 +123,7 @@ export function stage3RedeployFailureError(args: {
   verifierName: string;
   failures: RedeployFailure[];
   ledgerName: string;
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
 }): Error {
   return new Error(
     `secrets:rotate-env stage 3: "${args.previousName}" was deleted from Railway, but "${args.verifierName}" ` +

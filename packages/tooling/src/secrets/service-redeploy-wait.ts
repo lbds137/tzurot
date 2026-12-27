@@ -69,9 +69,9 @@ import {
   getRailwayServiceLatestDeployment,
   RailwayRedeployRefusedError,
   redeployRailwayServiceReusingImageWithSource,
-  type RailwayEnv,
   type RailwayServiceLatestDeployment,
 } from '../deployment/railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 
 export const DEFAULT_SERVICE_WAIT_TIMEOUT_MS = 10 * 60 * 1000;
 export const DEFAULT_SERVICE_POLL_INTERVAL_MS = 5 * 1000;
@@ -83,7 +83,7 @@ const TERMINAL_BAD_STATUSES = new Set(['FAILED', 'CRASHED', 'REMOVED', 'SKIPPED'
 /** The service and environment a refusal is about, handed to the function-valued wording fields. */
 export interface RedeployWordingContext {
   service: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -147,7 +147,7 @@ const DEFAULT_WORDING: RedeployWaitWording = {
 function resolveRerunNote(
   wording: RedeployWaitWording,
   serviceName: string,
-  env: RailwayEnv
+  env: RemoteEnvironment
 ): string {
   const { rerunNote } = wording;
   return typeof rerunNote === 'function' ? rerunNote({ service: serviceName, env }) : rerunNote;
@@ -157,7 +157,7 @@ function resolveRerunNote(
 function resolveShortRerunNote(
   wording: RedeployWaitWording,
   serviceName: string,
-  env: RailwayEnv
+  env: RemoteEnvironment
 ): string {
   const { shortRerunNote } = wording;
   if (shortRerunNote === undefined) {
@@ -197,7 +197,7 @@ function errorDetail(error: unknown): string {
 
 function formatRedeployTriggerError(
   serviceName: string,
-  env: RailwayEnv,
+  env: RemoteEnvironment,
   error: unknown,
   wording: RedeployWaitWording
 ): Error {
@@ -215,7 +215,7 @@ function formatRedeployTriggerError(
 
 function formatPollFailureError(
   serviceName: string,
-  env: RailwayEnv,
+  env: RemoteEnvironment,
   consecutivePollErrors: number,
   error: unknown,
   wording: RedeployWaitWording
@@ -238,7 +238,7 @@ interface PollEvaluationContext {
   newDeploymentId: string;
   previousDeploymentId: string;
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   lastPrintedStatus: string | undefined;
   wording: RedeployWaitWording;
 }
@@ -298,7 +298,7 @@ function evaluateNewDeploymentStatus(
 async function triggerServiceRedeploy(args: {
   environmentId: string;
   service: { id: string; name: string };
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   redeploy: typeof redeployRailwayServiceReusingImageWithSource;
   wording: RedeployWaitWording;
 }): Promise<{ previousDeploymentId: string; newDeploymentId: string }> {
@@ -324,7 +324,7 @@ async function triggerServiceRedeploy(args: {
 export interface RedeployAndWaitForServiceArgs {
   environmentId: string;
   service: { id: string; name: string };
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   timeoutMs?: number;
   pollIntervalMs?: number;
   redeploy?: typeof redeployRailwayServiceReusingImageWithSource;
@@ -420,7 +420,7 @@ export async function redeployAndWaitForService(
 export interface AssertPresentersStillReadyArgs {
   environmentId: string;
   presenters: { id: string; name: string }[];
-  env: RailwayEnv;
+  env: RemoteEnvironment;
   getLatestDeployment?: typeof getRailwayServiceLatestDeployment;
 }
 
