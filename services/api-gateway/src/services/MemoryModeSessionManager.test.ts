@@ -6,7 +6,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Redis } from 'ioredis';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
-import { type MemoryModeSession } from '@tzurot/common-types/types/memory-modes';
+import {
+  MODE_ENDED_RETENTION_SECONDS,
+  type MemoryModeSession,
+} from '@tzurot/common-types/types/memory-modes';
 
 /**
  * Create a mock Redis client
@@ -43,6 +46,11 @@ describe('MemoryModeSessionManager', () => {
         3600, // 1 hour in seconds
         expect.any(String)
       );
+      expect(redis.setex).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:personality456:incognito`,
+        3600 + MODE_ENDED_RETENTION_SECONDS,
+        JSON.stringify({ endsAt: '2026-01-15T13:00:00.000Z' })
+      );
 
       expect(session).toEqual({
         userId: 'user123',
@@ -60,6 +68,9 @@ describe('MemoryModeSessionManager', () => {
         `${REDIS_KEY_PREFIXES.INCOGNITO}user123:all`,
         expect.any(String)
       );
+      expect(redis.del).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:all:incognito`
+      );
       expect(redis.setex).not.toHaveBeenCalled();
 
       expect(session.expiresAt).toBeNull();
@@ -69,17 +80,27 @@ describe('MemoryModeSessionManager', () => {
     it('calculates correct TTL for each duration', async () => {
       // 30 minutes
       await manager.enable('user1', 'p1', '30m');
-      expect(redis.setex).toHaveBeenLastCalledWith(
-        expect.any(String),
+      expect(redis.setex).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.INCOGNITO}user1:p1`,
         1800, // 30 * 60
+        expect.any(String)
+      );
+      expect(redis.setex).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.MODE_ENDED}user1:p1:incognito`,
+        1800 + MODE_ENDED_RETENTION_SECONDS,
         expect.any(String)
       );
 
       // 4 hours
       await manager.enable('user2', 'p2', '4h');
-      expect(redis.setex).toHaveBeenLastCalledWith(
-        expect.any(String),
+      expect(redis.setex).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.INCOGNITO}user2:p2`,
         14400, // 4 * 60 * 60
+        expect.any(String)
+      );
+      expect(redis.setex).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.MODE_ENDED}user2:p2:incognito`,
+        14400 + MODE_ENDED_RETENTION_SECONDS,
         expect.any(String)
       );
     });
@@ -93,6 +114,9 @@ describe('MemoryModeSessionManager', () => {
 
       expect(redis.del).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.INCOGNITO}user123:personality456`
+      );
+      expect(redis.del).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:personality456:incognito`
       );
       expect(result).toBe(true);
     });
@@ -546,6 +570,11 @@ describe('MemoryModeSessionManager', () => {
         `${REDIS_KEY_PREFIXES.FRESH}user123:personality456`,
         3600,
         expect.any(String)
+      );
+      expect(redis.setex).toHaveBeenCalledWith(
+        `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:personality456:fresh`,
+        3600 + MODE_ENDED_RETENTION_SECONDS,
+        JSON.stringify({ endsAt: '2026-01-15T13:00:00.000Z' })
       );
     });
 

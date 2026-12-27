@@ -429,6 +429,7 @@ export class MultiTagRecovery {
       personality,
       personaId,
       ...(slotSnap.turnMode !== undefined && { turnMode: slotSnap.turnMode }),
+      ...(slotSnap.endedMode !== undefined && { endedMode: slotSnap.endedMode }),
       source: slotSnap.source,
       isAutoResponse: slotSnap.isAutoResponse,
       jobId: slotSnap.jobId,

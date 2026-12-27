@@ -26,6 +26,7 @@
 import { Collection, escapeMarkdown, type Message } from 'discord.js';
 import { chatOptions, randomOptions } from '@tzurot/common-types/generated/commandOptions';
 import { isTypingChannel, type TypingChannel } from '@tzurot/common-types/types/discord-types';
+import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -296,6 +297,10 @@ interface SubmitJobParams {
   triggerMessageIds?: string[];
   /** The turn's row mode, carried on the slash context for the result's rows. */
   turnMode?: TurnMode;
+  /** Whether this summon is anonymous (suppresses personal mode-ended notices). */
+  incognito: boolean;
+  /** One-time timed privacy-mode ended notice; omitted on anonymous summons. */
+  endedMode?: ModeEndedNotice;
 }
 
 async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
@@ -312,6 +317,8 @@ async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
     userId,
     triggerMessageIds,
     turnMode,
+    incognito,
+    endedMode,
   } = params;
 
   const { jobId, requestId, duplicate } = await generate(personality, context);
@@ -337,6 +344,7 @@ async function submitAndTrackJob(params: SubmitJobParams): Promise<void> {
     userId,
     ...(triggerMessageIds !== undefined && triggerMessageIds.length > 0 && { triggerMessageIds }),
     ...(turnMode !== undefined && { turnMode }),
+    ...(!incognito && endedMode !== undefined && { endedMode }),
   });
 }
 
@@ -417,6 +425,21 @@ async function resolveTurnPrereqs(
     displayName: userContext.personaName ?? discordDisplayName,
     extendedContextSettings: buildExtendedContextSettings(resolvedConfig),
   };
+}
+
+async function prepareTurnAnchor(
+  channel: TypingChannel,
+  isWeighInMode: boolean,
+  params: Omit<SendUserMessageParams, 'message'> & { message: string | null }
+): Promise<AnchorMessageResult | null> {
+  const echoParams =
+    isWeighInMode || params.message === null ? null : { ...params, message: params.message };
+  const anchorResult = await getAnchorMessage(channel, isWeighInMode, echoParams);
+  if (!anchorResult.success) {
+    await channel.send(anchorResult.error);
+    return null;
+  }
+  return anchorResult;
 }
 
 /**
@@ -508,25 +531,17 @@ export async function runCharacterTurn(
     // 6. Get a Discord Message object to use for context building with extended context.
     //    For a non-weigh-in turn this posts the echo, whose real Discord timestamp anchors
     //    conversation ordering (see userMessageTime below).
-    const anchorResult = await getAnchorMessage(
+    const anchorResult = await prepareTurnAnchor(channel, isWeighInMode, {
       channel,
-      isWeighInMode,
-      isWeighInMode
-        ? null
-        : {
-            channel,
-            displayName,
-            message,
-            personality,
-            personaId: userContext.personaId,
-            guildId: context.guild?.id ?? null,
-            incognito,
-            turnMode: turnModeForTurn,
-          }
-    );
-
-    if (!anchorResult.success) {
-      await channel.send(anchorResult.error);
+      displayName,
+      message,
+      personality,
+      personaId: userContext.personaId,
+      guildId: context.guild?.id ?? null,
+      incognito,
+      turnMode: turnModeForTurn,
+    });
+    if (anchorResult === null) {
       return;
     }
     const anchorMessage = anchorResult.message;
@@ -568,6 +583,8 @@ export async function runCharacterTurn(
       userId,
       triggerMessageIds: anchorResult.triggerMessageIds,
       turnMode: turnModeForTurn,
+      incognito,
+      endedMode: userContext.endedMode,
     });
   } catch (error) {
     logger.error({ err: error, characterSlug }, 'Error processing chat');

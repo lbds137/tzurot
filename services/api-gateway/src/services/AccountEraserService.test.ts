@@ -8,12 +8,14 @@ const {
   mockDeleteAccount,
   mockProvisioningInvalidate,
   mockDisableAll,
+  mockClearModeEndedMarkers,
   mockUserCacheInvalidate,
   mockDeleteAvatars,
 } = vi.hoisted(() => ({
   mockDeleteAccount: vi.fn(),
   mockProvisioningInvalidate: vi.fn(),
   mockDisableAll: vi.fn().mockResolvedValue(undefined),
+  mockClearModeEndedMarkers: vi.fn().mockResolvedValue(0),
   mockUserCacheInvalidate: vi.fn().mockResolvedValue(undefined),
   mockDeleteAvatars: vi.fn().mockResolvedValue(undefined),
 }));
@@ -41,6 +43,9 @@ vi.mock('./MemoryModeSessionManager.js', () => ({
   MemoryModeSessionManager: function MockMemoryModeManager() {
     return { disableAll: mockDisableAll };
   },
+}));
+vi.mock('./modeEndedStore.js', () => ({
+  clearAllModeEndedMarkers: mockClearModeEndedMarkers,
 }));
 vi.mock('../utils/avatarPaths.js', () => ({ deleteAllAvatarVersions: mockDeleteAvatars }));
 
@@ -96,6 +101,7 @@ describe('AccountEraserService.erase', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockDisableAll.mockResolvedValue(undefined);
+    mockClearModeEndedMarkers.mockResolvedValue(0);
     mockUserCacheInvalidate.mockResolvedValue(undefined);
     mockDeleteAvatars.mockResolvedValue(undefined);
   });
@@ -116,6 +122,8 @@ describe('AccountEraserService.erase', () => {
     // Provisioning-cache eviction (this process) + cross-process broadcast, both keyed on discordId.
     expect(mockProvisioningInvalidate).toHaveBeenCalledWith('d1');
     expect(mockUserCacheInvalidate).toHaveBeenCalledWith('d1');
+    // Ended-marker sweep runs alongside the live memory-mode sweeps.
+    expect(mockClearModeEndedMarkers).toHaveBeenCalledWith(deps.redis, 'd1');
     // Per-character cache invalidation + avatar unlink over the DELETED characters only.
     expect(invalidatePersonality).toHaveBeenCalledWith('x1');
     expect(invalidatePersonality).toHaveBeenCalledWith('x2');
@@ -194,6 +202,7 @@ describe('AccountEraserService.erase', () => {
     // the user-cache broadcast is gated on the injected `userCacheInvalidation`
     // singleton instead).
     expect(mockDisableAll).not.toHaveBeenCalled();
+    expect(mockClearModeEndedMarkers).not.toHaveBeenCalled();
     // … but the non-redis cleanup (provisioning evict, broadcast, per-char
     // cache, avatars) still runs.
     expect(mockProvisioningInvalidate).toHaveBeenCalledWith('d1');
@@ -259,5 +268,19 @@ describe('AccountEraserService.erase', () => {
 
     expect(ok).toBe(false);
     expect(invalidatePersonality).toHaveBeenCalledWith('char-1');
+  });
+
+  it('swallows clearAllModeEndedMarkers errors, keeps sibling sweeps running, and returns false', async () => {
+    const { deps } = makeDeps();
+    mockClearModeEndedMarkers.mockRejectedValueOnce(new Error('redis down'));
+
+    const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+      characterSlugs: [],
+      characterIds: [],
+    });
+
+    expect(ok).toBe(false);
+    expect(mockDisableAll).toHaveBeenCalledTimes(2);
+    expect(mockClearModeEndedMarkers).toHaveBeenCalledWith(deps.redis, 'd1');
   });
 });

@@ -58,6 +58,9 @@ import {
   PresetChangeNoticeAckRequestSchema,
   PresetChangeNoticeAckResponseSchema,
   PRESET_CHANGE_NOTICE_ACK_MAX_IDS,
+  ModeEndedAckRequestSchema,
+  ModeEndedAckResponseSchema,
+  MODE_ENDED_ACK_MAX_MARKERS,
 } from './internal.js';
 
 describe('DiscordSnowflakeSchema', () => {
@@ -2119,5 +2122,108 @@ describe('preset-change notice ack schemas', () => {
     expect(PresetChangeNoticeAckResponseSchema.safeParse({ deleted: 0 }).success).toBe(true);
     expect(PresetChangeNoticeAckResponseSchema.safeParse({ deleted: 3 }).success).toBe(true);
     expect(PresetChangeNoticeAckResponseSchema.safeParse({ deleted: -1 }).success).toBe(false);
+  });
+});
+
+describe('mode-ended notice schemas and routing-context field', () => {
+  const PERSONALITY_ID = '550e8400-e29b-41d4-a716-446655440002';
+  const ENDS_AT = '2026-12-27T15:00:00.000Z';
+  const marker = { target: PERSONALITY_ID, switchName: 'fresh' as const, endsAt: ENDS_AT };
+  const baseRouting = {
+    userId: '550e8400-e29b-41d4-a716-446655440000',
+    personaId: '550e8400-e29b-41d4-a716-446655440001',
+    personaName: 'Alice',
+    timezone: 'UTC',
+    contextEpoch: null,
+    turnMode: { usesPast: true, leavesTrace: true, knowsYou: true },
+  };
+
+  it('accepts RoutingContextResponseSchema with and without endedMode', () => {
+    expect(RoutingContextResponseSchema.safeParse(baseRouting).success).toBe(true);
+    const parsed = RoutingContextResponseSchema.safeParse({
+      ...baseRouting,
+      endedMode: {
+        endedMode: 'fresh',
+        remainingMode: 'normal',
+        scope: 'character',
+        endedAt: ENDS_AT,
+        ackMarkers: [marker],
+      },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.endedMode?.endedMode).toBe('fresh');
+  });
+
+  it('accepts all five valid transitions and rejects invalid ones', () => {
+    const valid = [
+      ['incognito', 'normal'],
+      ['incognito', 'offRecord'],
+      ['incognito', 'fresh'],
+      ['offRecord', 'normal'],
+      ['fresh', 'normal'],
+    ] as const;
+    for (const [endedMode, remainingMode] of valid) {
+      expect(
+        RoutingContextResponseSchema.safeParse({
+          ...baseRouting,
+          endedMode: {
+            endedMode,
+            remainingMode,
+            scope: 'all',
+            endedAt: ENDS_AT,
+            ackMarkers: [marker],
+          },
+        }).success
+      ).toBe(true);
+    }
+
+    for (const [endedMode, remainingMode] of [
+      ['fresh', 'offRecord'],
+      ['offRecord', 'fresh'],
+      ['incognito', 'incognito'],
+    ] as const) {
+      expect(
+        RoutingContextResponseSchema.safeParse({
+          ...baseRouting,
+          endedMode: {
+            endedMode,
+            remainingMode,
+            scope: 'character',
+            endedAt: ENDS_AT,
+            ackMarkers: [marker],
+          },
+        }).success
+      ).toBe(false);
+    }
+  });
+
+  it('validates ModeEndedAckRequestSchema bounds and snowflake format', () => {
+    expect(MODE_ENDED_ACK_MAX_MARKERS).toBe(4);
+    expect(
+      ModeEndedAckRequestSchema.safeParse({
+        discordId: '123456789012345678',
+        markers: [marker],
+      }).success
+    ).toBe(true);
+    expect(
+      ModeEndedAckRequestSchema.safeParse({
+        discordId: '123456789012345678',
+        markers: [],
+      }).success
+    ).toBe(false);
+    expect(
+      ModeEndedAckRequestSchema.safeParse({
+        discordId: '123456789012345678',
+        markers: Array(5).fill(marker),
+      }).success
+    ).toBe(false);
+    expect(
+      ModeEndedAckRequestSchema.safeParse({
+        discordId: 'not-a-snowflake',
+        markers: [marker],
+      }).success
+    ).toBe(false);
+    expect(ModeEndedAckResponseSchema.safeParse({ deleted: 1 }).success).toBe(true);
+    expect(ModeEndedAckResponseSchema.safeParse({ deleted: -1 }).success).toBe(false);
   });
 });
