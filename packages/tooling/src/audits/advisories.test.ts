@@ -184,6 +184,43 @@ describe('recommendedAction', () => {
     expect(action).not.toContain('pnpm.overrides');
     expect(action).not.toContain("Dependabot can't PR");
   });
+
+  it('instructs raising the override ceiling for override-ceiling advisories with or without blockingOverrides', () => {
+    const withEntries = recommendedAction(
+      advisory({
+        package: 'protobufjs',
+        scope: 'override-ceiling',
+        firstPatched: '8.0.0',
+        blockingOverrides: [{ key: 'protobufjs@<7.6.5', range: '>=7.6.5 <8.0.0' }],
+      })
+    );
+    expect(withEntries).toBe(
+      'Raise override ceiling to allow >=8.0.0 (blocked by protobufjs@<7.6.5: ">=7.6.5 <8.0.0"; review breaking changes before raising the cap)'
+    );
+
+    const fallback = recommendedAction(
+      advisory({
+        package: 'protobufjs',
+        scope: 'override-ceiling',
+        firstPatched: '8.0.0',
+      })
+    );
+    expect(fallback).toBe(
+      'Raise override ceiling to allow >=8.0.0 (blocked by root pnpm.overrides; review breaking changes before raising the cap)'
+    );
+
+    const emptyEntries = recommendedAction(
+      advisory({
+        package: 'protobufjs',
+        scope: 'override-ceiling',
+        firstPatched: '8.0.0',
+        blockingOverrides: [],
+      })
+    );
+    expect(emptyEntries).toBe(
+      'Raise override ceiling to allow >=8.0.0 (blocked by root pnpm.overrides; review breaking changes before raising the cap)'
+    );
+  });
 });
 
 describe('hasActionableStrictAdvisory', () => {
@@ -242,6 +279,28 @@ describe('hasActionableStrictAdvisory', () => {
           severity: 'high',
           scope: 'transitive',
           firstPatched: '2.0.0',
+        }),
+      ])
+    ).toBe(true);
+  });
+
+  it('is true for high or critical override-ceiling advisories with a published fix', () => {
+    expect(
+      hasActionableStrictAdvisory([
+        advisory({
+          severity: 'high',
+          scope: 'override-ceiling',
+          firstPatched: '8.0.0',
+          blockingOverrides: [{ key: 'protobufjs@<7.6.5', range: '>=7.6.5 <8.0.0' }],
+        }),
+      ])
+    ).toBe(true);
+    expect(
+      hasActionableStrictAdvisory([
+        advisory({
+          severity: 'critical',
+          scope: 'override-ceiling',
+          firstPatched: '8.0.0',
         }),
       ])
     ).toBe(true);
@@ -441,6 +500,53 @@ describe('formatAdvisoriesReport', () => {
     expect(report).toContain('1 npm advisory needs a manual pnpm.overrides bump');
     expect(report).toContain('PENDING');
     expect(report).toContain('(open on main as CRITICAL)');
+  });
+
+  it('renders override-ceiling verbatim with singular/plural ceiling footer separate from needsOverride', () => {
+    const single = formatAdvisoriesReport({
+      available: true,
+      advisories: [
+        advisory({
+          package: 'protobufjs',
+          severity: 'high',
+          scope: 'override-ceiling',
+          firstPatched: '8.0.0',
+          blockingOverrides: [{ key: 'protobufjs@<7.6.5', range: '>=7.6.5 <8.0.0' }],
+        }),
+      ],
+    });
+    expect(single).toContain('(override-ceiling)');
+    expect(single).toContain('Raise override ceiling to allow >=8.0.0');
+    expect(single).toContain('1 npm advisory crosses a pnpm.overrides ceiling');
+    expect(single).not.toContain('pnpm.overrides bump');
+
+    const mixed = formatAdvisoriesReport({
+      available: true,
+      advisories: [
+        advisory({
+          package: 'protobufjs',
+          severity: 'high',
+          scope: 'override-ceiling',
+          firstPatched: '8.0.0',
+          blockingOverrides: [{ key: 'protobufjs@<7.6.5', range: '>=7.6.5 <8.0.0' }],
+        }),
+        advisory({
+          package: 'undici',
+          severity: 'high',
+          scope: 'override-ceiling',
+          firstPatched: '7.0.0',
+          blockingOverrides: [{ key: 'undici', range: '^6.29.1' }],
+        }),
+        advisory({
+          package: 'glob',
+          severity: 'medium',
+          scope: 'transitive',
+          firstPatched: '10.5.0',
+        }),
+      ],
+    });
+    expect(mixed).toContain('1 npm advisory needs a manual pnpm.overrides bump');
+    expect(mixed).toContain('2 npm advisories cross a pnpm.overrides ceiling');
   });
 });
 
@@ -1357,9 +1463,212 @@ describe('collectOpenAdvisories', () => {
     expect(surface.advisories.map(a => a.package)).toEqual(['glob', 'cross-spawn']);
     const [globAdv, crossAdv] = surface.advisories;
     expect(globAdv.scope).toBe('transitive');
+    expect(globAdv.pendingRelease).toBeUndefined();
     expect(Object.hasOwn(globAdv, 'pendingRelease')).toBe(false);
     expect(crossAdv.scope).toBe('fixed-on-develop-pending-release');
     expect(crossAdv.pendingRelease).toBe('beta.261');
+  });
+
+  it('classifies transitive and direct-declared advisories blocked by root pnpm.overrides as override-ceiling with blockingOverrides populated', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return (
+          'packages:\n' +
+          '  protobufjs@7.6.5:\n' +
+          '    resolution: {}\n' +
+          '  sharp@0.35.5:\n' +
+          '    resolution: {}\n'
+        );
+      }
+      return JSON.stringify({
+        dependencies: { sharp: '^0.35.5' },
+        pnpm: {
+          overrides: {
+            'protobufjs@<7.6.5': '>=7.6.5 <8.0.0',
+            'sharp@<0.35.5': '>=0.35.5 <0.36.0',
+          },
+        },
+      });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      [
+        rawAlertLine({
+          package: 'protobufjs',
+          severity: 'high',
+          vulnerableRange: '< 8.0.0',
+          firstPatched: '8.0.0',
+          ghsaId: 'GHSA-proto-cap',
+        }),
+        rawAlertLine({
+          package: 'sharp',
+          severity: 'high',
+          vulnerableRange: '< 0.36.0',
+          firstPatched: '0.36.0',
+          ghsaId: 'GHSA-sharp-cap',
+        }),
+      ].join('\n') as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const byName = Object.fromEntries(surface.advisories.map(a => [a.package, a]));
+
+    expect(byName['protobufjs'].scope).toBe('override-ceiling');
+    expect(byName['protobufjs'].blockingOverrides).toEqual([
+      { key: 'protobufjs@<7.6.5', range: '>=7.6.5 <8.0.0' },
+    ]);
+    expect(byName['sharp'].scope).toBe('override-ceiling');
+    expect(byName['sharp'].blockingOverrides).toEqual([
+      { key: 'sharp@<0.35.5', range: '>=0.35.5 <0.36.0' },
+    ]);
+  });
+
+  it('keeps advisories whose firstPatched fits inside the ceiling as transitive or direct+transitive and omits blockingOverrides', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return (
+          'packages:\n' +
+          '  protobufjs@7.6.5:\n' +
+          '    resolution: {}\n' +
+          '  sharp@0.35.5:\n' +
+          '    resolution: {}\n'
+        );
+      }
+      return JSON.stringify({
+        dependencies: { sharp: '^0.35.6' },
+        pnpm: {
+          overrides: {
+            'protobufjs@<7.6.5': '>=7.6.5 <8.0.0',
+            'sharp@<0.35.5': '>=0.35.5 <0.36.0',
+          },
+        },
+      });
+    }) as unknown as typeof readFileSync);
+    vi.mocked(execFileSync).mockReturnValue(
+      [
+        rawAlertLine({
+          package: 'protobufjs',
+          severity: 'medium',
+          vulnerableRange: '< 7.9.0',
+          firstPatched: '7.9.0',
+          ghsaId: 'GHSA-proto-in-cap',
+        }),
+        rawAlertLine({
+          package: 'sharp',
+          severity: 'high',
+          vulnerableRange: '< 0.35.6',
+          firstPatched: '0.35.6',
+          ghsaId: 'GHSA-sharp-in-cap',
+        }),
+      ].join('\n') as never
+    );
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const byName = Object.fromEntries(surface.advisories.map(a => [a.package, a]));
+
+    expect(byName['protobufjs'].scope).toBe('transitive');
+    expect(Object.hasOwn(byName['protobufjs'], 'blockingOverrides')).toBe(false);
+    expect(byName['sharp'].scope).toBe('direct+transitive');
+    expect(Object.hasOwn(byName['sharp'], 'blockingOverrides')).toBe(false);
+  });
+
+  it('gives legacy-manifest, non-npm, and fixed-on-develop-pending-release precedence over override-ceiling and omits blockingOverrides', () => {
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (String(path).endsWith('pnpm-lock.yaml')) {
+        return 'packages:\n  protobufjs@7.6.5:\n    resolution: {}\n';
+      }
+      return JSON.stringify({
+        pnpm: {
+          overrides: {
+            'protobufjs@<7.6.5': '>=7.6.5 <8.0.0',
+          },
+        },
+      });
+    }) as unknown as typeof readFileSync);
+
+    const ndjson = [
+      rawAlertLine({
+        package: 'protobufjs',
+        manifestPath: 'tzurot-legacy/package.json',
+        severity: 'high',
+        vulnerableRange: '< 8.0.0',
+        firstPatched: '8.0.0',
+        ghsaId: 'GHSA-legacy-cap',
+      }),
+      rawAlertLine({
+        package: 'protobufjs',
+        ecosystem: 'pip',
+        severity: 'high',
+        vulnerableRange: '< 8.0.0',
+        firstPatched: '8.0.0',
+        ghsaId: 'GHSA-pip-cap',
+      }),
+      rawAlertLine({
+        package: 'protobufjs',
+        severity: 'critical',
+        vulnerableRange: '< 8.0.0',
+        firstPatched: '8.0.0',
+        ghsaId: 'GHSA-pending-cap',
+      }),
+    ].join('\n');
+
+    vi.mocked(execFileSync).mockImplementation(((cmd: string, args: string[]) => {
+      if (cmd === 'gh') return ndjson;
+      const refSpec = args[3];
+      if (refSpec === 'origin/main:pnpm-lock.yaml') {
+        return 'packages:\n  protobufjs@7.6.5:\n    resolution: {}\n';
+      }
+      if (refSpec === 'origin/develop:pnpm-lock.yaml') {
+        return 'packages:\n  protobufjs@8.0.0:\n    resolution: {}\n';
+      }
+      throw new Error('ref missing');
+    }) as unknown as typeof execFileSync);
+
+    const surface = collectOpenAdvisories('/repo');
+    if (!surface.available) throw new Error('expected available');
+    const byId = Object.fromEntries(surface.advisories.map(a => [a.ghsaId, a]));
+
+    expect(byId['GHSA-legacy-cap'].scope).toBe('legacy-manifest');
+    expect(Object.hasOwn(byId['GHSA-legacy-cap'], 'blockingOverrides')).toBe(false);
+    expect(byId['GHSA-pip-cap'].scope).toBe('transitive');
+    expect(Object.hasOwn(byId['GHSA-pip-cap'], 'blockingOverrides')).toBe(false);
+    expect(byId['GHSA-pending-cap'].scope).toBe('fixed-on-develop-pending-release');
+    expect(Object.hasOwn(byId['GHSA-pending-cap'], 'blockingOverrides')).toBe(false);
+  });
+
+  it('skips git show pnpm-lock.yaml calls when alerts are zero, non-npm-only, or legacy-manifest-only', () => {
+    const cases = [
+      '',
+      rawAlertLine({
+        package: 'requests',
+        ecosystem: 'pip',
+        severity: 'high',
+        vulnerableRange: '< 2.32.0',
+        firstPatched: '2.32.0',
+        ghsaId: 'GHSA-pip-only',
+      }),
+      rawAlertLine({
+        package: 'lodash',
+        manifestPath: 'tzurot-legacy/package.json',
+        severity: 'high',
+        vulnerableRange: '< 4.17.23',
+        firstPatched: '4.17.23',
+        ghsaId: 'GHSA-legacy-only',
+      }),
+    ];
+
+    for (const ndjson of cases) {
+      vi.clearAllMocks();
+      vi.mocked(readdirSync).mockReturnValue(['package.json'] as never);
+      vi.mocked(readFileSync).mockReturnValue(JSON.stringify({}) as never);
+      vi.mocked(execFileSync).mockReturnValue(ndjson as never);
+
+      const surface = collectOpenAdvisories('/repo');
+      expect(surface.available).toBe(true);
+      expect(vi.mocked(execFileSync)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(execFileSync).mock.calls[0][0]).toBe('gh');
+    }
   });
 
   const releaseFromNowMd = (nowMd: Record<string, string>): string | undefined => {

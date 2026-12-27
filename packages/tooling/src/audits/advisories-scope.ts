@@ -1,13 +1,17 @@
 /**
  * Pure scope-classification helpers for Dependabot advisory enrichment.
  *
- * Classifies an open advisory into one of six actionable scopes:
+ * Classifies an open advisory into one of seven actionable scopes:
  * - `legacy-manifest`: alert manifest sits under an excluded directory (e.g.
  *   `tzurot-legacy/package.json`) that root `pnpm.overrides` cannot reach.
  * - `fixed-on-develop-pending-release`: workspace npm alert whose vulnerable
  *   range resolves in `origin/main`'s lockfile but is absent from
  *   `origin/develop`'s lockfile — already fixed on `develop` and closes once
  *   merged to `main` (excluded from `--strict` failures).
+ * - `override-ceiling`: workspace npm alert whose `firstPatched` version
+ *   crosses an upper-bound ceiling in root `package.json`'s `pnpm.overrides`
+ *   that applies to the vulnerable versions (`pnpm install` stays pinned below
+ *   the fix until the cap is manually raised).
  * - `direct`: declared in a workspace manifest and no resolved lockfile copy
  *   falls in the vulnerable range (or the vulnerable range does not parse — a
  *   deliberate fallback to name-based `direct` so the alert stays open and
@@ -30,17 +34,19 @@
  *   outside excluded directories).
  */
 
-import { satisfies, validRange } from 'semver';
+import { gt, satisfies, valid, validRange } from 'semver';
 import { parse } from 'yaml';
+import { type OverrideEntry, findBlockingOverrides } from './advisories-overrides.js';
 
-/** Six-way actionable scope for an open Dependabot advisory. */
+/** Seven-way actionable scope for an open Dependabot advisory. */
 export type AdvisoryScope =
   | 'direct'
   | 'direct-stale-lockfile'
   | 'transitive'
   | 'direct+transitive'
   | 'legacy-manifest'
-  | 'fixed-on-develop-pending-release';
+  | 'fixed-on-develop-pending-release'
+  | 'override-ceiling';
 
 /** Direct dependency where every vulnerable lockfile copy satisfies at least one workspace declaration. */
 export const DIRECT_STALE_LOCKFILE = 'direct-stale-lockfile' as const;
@@ -53,6 +59,9 @@ export const LEGACY_MANIFEST = 'legacy-manifest' as const;
 
 /** Advisory open on main whose vulnerable range is absent from origin/develop's lockfile. */
 export const FIXED_ON_DEVELOP_PENDING_RELEASE = 'fixed-on-develop-pending-release' as const;
+
+/** Workspace npm advisory whose firstPatched version crosses a root pnpm.overrides upper bound. */
+export const OVERRIDE_CEILING = 'override-ceiling' as const;
 
 /** Resolved `packages:` keys from `origin/develop` and `origin/main` lockfiles. */
 export interface BranchLockfileKeys {
@@ -88,6 +97,7 @@ export interface ScopeClassificationInput {
   package: string;
   ecosystem: string;
   vulnerableRange: string;
+  firstPatched?: string | null;
   manifestPath?: string | null;
 }
 
@@ -296,10 +306,14 @@ function parsePackageJsonVersion(raw: string | null): string | undefined {
 }
 
 /**
- * Derive the pending release label for advisories fixed on `develop`:
- * prefers a bumped `origin/develop:package.json` version ahead of
- * `origin/main:package.json` (normalized with a leading `v`), falling back to
- * the `Next Release` heading in `now.md` on `origin/develop`.
+ * Derive the pending release label for advisories fixed on `develop`.
+ *
+ * Emits one of two formats depending on the source:
+ * - A `v`-prefixed semver string (e.g. `v3.0.0-beta.261`) when
+ *   `origin/develop:package.json` carries a valid semver version strictly
+ *   greater than `origin/main:package.json`.
+ * - Otherwise, the raw `Next Release` heading label parsed from `now.md` on
+ *   `origin/develop` (e.g. `beta.261` or `v3.0.0-beta.262`).
  */
 export function derivePendingRelease(
   devPackageJson: string | null,
@@ -308,7 +322,13 @@ export function derivePendingRelease(
 ): string | undefined {
   const devVersion = parsePackageJsonVersion(devPackageJson);
   const mainVersion = parsePackageJsonVersion(mainPackageJson);
-  if (devVersion !== undefined && mainVersion !== undefined && devVersion !== mainVersion) {
+  if (
+    devVersion !== undefined &&
+    mainVersion !== undefined &&
+    valid(devVersion) !== null &&
+    valid(mainVersion) !== null &&
+    gt(devVersion, mainVersion)
+  ) {
     return devVersion.startsWith('v') ? devVersion : `v${devVersion}`;
   }
   if (devNowMd !== null) {
@@ -318,18 +338,20 @@ export function derivePendingRelease(
 }
 
 /**
- * Classify one raw advisory's scope against excluded manifest paths,
- * `origin/develop` vs `origin/main` lockfile resolution, the workspace
- * declaration map, and the resolved lockfile tree. Excluded-directory
- * manifests classify `legacy-manifest` ahead of ecosystem, branch-lockfile,
- * and workspace checks; non-npm advisories outside excluded directories
- * classify `transitive` here and are reported by ecosystem instead.
+ * Classify one raw advisory into its seven-way scope against excluded manifest
+ * paths, `origin/develop` vs `origin/main` lockfile resolution, root
+ * `pnpm.overrides` ceilings, the workspace declaration map, and the resolved
+ * lockfile tree. Excluded-directory manifests classify `legacy-manifest` ahead
+ * of ecosystem, branch-lockfile, override-ceiling, and workspace checks;
+ * non-npm advisories outside excluded directories classify `transitive` here
+ * and are reported by ecosystem instead.
  */
 export function classifyScope(
   raw: ScopeClassificationInput,
   directDeps: Map<string, string[]>,
   packageKeys: string[],
-  branchLockfiles?: BranchLockfileKeys
+  branchLockfiles?: BranchLockfileKeys,
+  overrides?: readonly OverrideEntry[]
 ): AdvisoryScope {
   if (isExcludedManifestPath(raw.manifestPath)) {
     return LEGACY_MANIFEST;
@@ -343,12 +365,28 @@ export function classifyScope(
   ) {
     return FIXED_ON_DEVELOP_PENDING_RELEASE;
   }
+  const versions = collectResolvedVersions(packageKeys, raw.package);
+  const vulnerableVersions = collectVulnerableVersions(versions, raw.vulnerableRange);
+  if (
+    overrides !== undefined &&
+    overrides.length > 0 &&
+    findBlockingOverrides(
+      {
+        package: raw.package,
+        vulnerableRange: raw.vulnerableRange,
+        firstPatched: raw.firstPatched ?? null,
+      },
+      overrides,
+      versions,
+      vulnerableVersions
+    ).length > 0
+  ) {
+    return OVERRIDE_CEILING;
+  }
   const declaredRanges = directDeps.get(raw.package);
   if (declaredRanges === undefined) {
     return 'transitive';
   }
-  const versions = collectResolvedVersions(packageKeys, raw.package);
-  const vulnerableVersions = collectVulnerableVersions(versions, raw.vulnerableRange);
   if (vulnerableVersions.length === 0) {
     return 'direct';
   }
