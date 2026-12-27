@@ -52,6 +52,30 @@ describe('collateChunksForSync', () => {
     );
     expect(result).toBeNull();
   });
+
+  it('reports no difference for a delivered bracketed reply (webhook and DM)', () => {
+    const stored = 'Check <https://unseen.example> and [site](<https://other.example>)';
+    const webhookCollated = collateChunksForSync(
+      'db-bracket-wh',
+      { discordMessageId: ['d1'], content: stored },
+      [{ id: 'd1', content: `${stored}\n-# [test-model](<https://openrouter.ai/test-model>)` }]
+    );
+    expect(webhookCollated).toBe(stored);
+    expect(contentsDiffer(webhookCollated ?? '', stored)).toBe(false);
+
+    const dmCollated = collateChunksForSync(
+      'db-bracket-dm',
+      { discordMessageId: ['d2'], content: stored },
+      [
+        {
+          id: 'd2',
+          content: `**Lila:** ${stored}\n-# [test-model](<https://openrouter.ai/test-model>)`,
+        },
+      ]
+    );
+    expect(dmCollated).toBe(stored);
+    expect(contentsDiffer(dmCollated ?? '', stored)).toBe(false);
+  });
 });
 
 describe('contentsDiffer', () => {
