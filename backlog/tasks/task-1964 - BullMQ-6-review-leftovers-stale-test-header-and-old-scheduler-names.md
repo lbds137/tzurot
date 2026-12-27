@@ -1,9 +1,11 @@
 ---
 id: TASK-1964
 title: 'BullMQ 6 review leftovers: stale test header and old scheduler names'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-12-26T23:51:18Z'
+updated_date: '2026-12-27T01:15:37Z'
 labels:
   - area:ai-worker
   - size:S

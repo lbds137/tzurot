@@ -20,7 +20,7 @@ _3.4.0 merged to `main` 2026-12-27 01:01 UTC (PR 3119; one additive migration, a
 
 - **In already**: nothing yet.
 - **Waiting on**: PR 3115 (Tzurot B; in draft until rebased onto the new develop), then the small fixes below.
-- **Rides if ready**: the 3.4.0 review leftovers (`TASK-1964`, `TASK-1965`) · `TASK-1949`, `TASK-1939`, the `TASK-1925` edit half (delete half shipped in PR 3090; survivors under 60s still answer — partial), the sticker-description limit (`TASK-1926` — gated on a few days of prod counts from the PR 3086 log line; measure before building, per the hedge rule).
+- **Rides if ready**: the 3.4.0 review leftovers (`TASK-1964`, `TASK-1965`; one PR) · the `TASK-1925` edit half (delete half shipped in PR 3090; survivors under 60s still answer — partial), the sticker-description limit (`TASK-1926` — gated on a few days of prod counts from the PR 3086 log line; measure before building, per the hedge rule).
 - **Explicitly NOT in**: removing the old `/memory fresh` and `/memory incognito` commands (`TASK-1962`, Deferred to 2027-01-15) · dropping the shapes.inc tables (a later release, needs Lila's direct yes with fresh row counts) · `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the voice test (`TASK-1848`; Lila, 2026-12-22) · `TASK-1760` release 2, until its thresholds are read · `TASK-1956` (cron-parser bump — ruled out 2026-12-25; see Handoff 07:58).
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
 - **Owner decisions**: `TASK-1782`, `TASK-1788`.
