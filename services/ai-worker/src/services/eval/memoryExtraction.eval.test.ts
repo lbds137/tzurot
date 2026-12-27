@@ -24,6 +24,7 @@ import {
   extractionResponseSchema,
   extractJsonPayload,
 } from '../extraction/extractionPrompt.js';
+import { episodeTextForExtraction } from '../extraction/episodeTextForExtraction.js';
 import { invokeExtractionModel } from '../extraction/FactExtractionService.js';
 import { scoreExtraction } from './factEquivalence.js';
 
@@ -137,38 +138,48 @@ describe('memory extraction eval (real model — manual run only)', () => {
         isLocked: false,
         tier: 'observed',
       }));
-      const prompt = buildExtractionPrompt(
-        golden.episodes,
-        knownForContext,
-        golden.isFiction === true
-      );
+      const preparedEpisodes = golden.episodes
+        .map(ep => episodeTextForExtraction(ep))
+        .filter((text): text is string => text !== null);
 
-      const { content: raw } = await invokeExtractionModel(prompt);
-      const parsed = extractionResponseSchema.safeParse(JSON.parse(extractJsonPayload(raw)));
-      // A schema-invalid response is a HARD failure: production would skip the
-      // batch entirely, which for a golden means the extractor produced nothing
-      // usable — that's a real quality signal, not harness noise.
-      expect(parsed.success, `schema-invalid response for ${golden.id}`).toBe(true);
-      if (!parsed.success) {
-        return;
+      let extractedStatements: string[] = [];
+      let supersessionHit: boolean | null = null;
+
+      if (preparedEpisodes.length > 0) {
+        const prompt = buildExtractionPrompt(
+          preparedEpisodes,
+          knownForContext,
+          golden.isFiction === true
+        );
+
+        const { content: raw } = await invokeExtractionModel(prompt);
+        const parsed = extractionResponseSchema.safeParse(JSON.parse(extractJsonPayload(raw)));
+        // A schema-invalid response is a HARD failure: production would skip the
+        // batch entirely, which for a golden means the extractor produced nothing
+        // usable — that's a real quality signal, not harness noise.
+        expect(parsed.success, `schema-invalid response for ${golden.id}`).toBe(true);
+        if (!parsed.success) {
+          return;
+        }
+
+        extractedStatements = parsed.data.facts.map(f => f.statement);
+        // Supersession scoring: did any extracted fact name each expected index?
+        if (golden.expectSupersedesKnownIndex.length > 0) {
+          const namedIndexes = new Set(
+            parsed.data.facts.map(f => f.supersedesIndex).filter(i => i !== null)
+          );
+          supersessionHit = golden.expectSupersedesKnownIndex.every(i => namedIndexes.has(i));
+        }
+      } else if (golden.expectSupersedesKnownIndex.length > 0) {
+        supersessionHit = false;
       }
 
-      const extractedStatements = parsed.data.facts.map(f => f.statement);
       const score = await scoreExtraction(
         extractedStatements,
         golden.expectFacts,
         golden.allowedExtras ?? [],
         embeddings
       );
-
-      // Supersession scoring: did any extracted fact name each expected index?
-      let supersessionHit: boolean | null = null;
-      if (golden.expectSupersedesKnownIndex.length > 0) {
-        const namedIndexes = new Set(
-          parsed.data.facts.map(f => f.supersedesIndex).filter(i => i !== null)
-        );
-        supersessionHit = golden.expectSupersedesKnownIndex.every(i => namedIndexes.has(i));
-      }
 
       results[golden.id] = {
         category: golden.category,

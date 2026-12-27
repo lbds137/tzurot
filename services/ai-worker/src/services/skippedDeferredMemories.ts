@@ -84,6 +84,7 @@ export async function buildSkippedDeferredMemories(
         userId: skipped.authorId,
         triggerMessageId: skipped.messageId,
         turnMode: skipped.turnMode,
+        isForwarded: historyEntry.isForwarded,
       };
       const deferredData = await deps.memoryPersistence.buildDeferredMemoryData({
         context: skippedContext,

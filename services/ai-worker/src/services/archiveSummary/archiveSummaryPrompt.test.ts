@@ -41,6 +41,8 @@ describe('buildSummarizerPrompt', () => {
     expect(prompt).toContain('Nova guessed');
     expect(prompt).toContain('corrected from X');
     expect(prompt).toContain('When the cap forces a choice');
+    expect(prompt).toContain('[Forwarded content: ...]');
+    expect(prompt).toContain('Attribute it as forwarded');
   });
 
   it('includes the referenced-content block when non-null', () => {
@@ -123,7 +125,7 @@ describe('prompt overhead', () => {
         assistantText: '',
         referenced: null,
       });
-      expect(countTextTokens(empty)).toBe(1383);
+      expect(countTextTokens(empty)).toBe(1456);
     }
   );
 });

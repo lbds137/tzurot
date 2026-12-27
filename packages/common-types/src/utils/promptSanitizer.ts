@@ -106,6 +106,13 @@ export const PROTECTED_TAGS = [
   'character_participant',
   'role',
   'note',
+  // Fact-extraction data fence (escaping breaks out of conversation data into
+  // extraction instructions).
+  'conversation_excerpts',
+  'excerpt',
+  // Shared-words boundary (quoted or forwarded text) in both fact extraction
+  // and memory-archive recall.
+  'shared_text',
 ] as const;
 
 /**
@@ -209,4 +216,28 @@ export function neutralizeWrapperClosingTags(content: string): string {
   return content
     .replace(/<\s*\/\s*transcript\s*>/gi, '&lt;/transcript&gt;')
     .replace(/<\s*\/\s*voice_transcripts\s*>/gi, '&lt;/voice_transcripts&gt;');
+}
+
+const EXTRACTION_FENCE_TAG_REGEXES = (['conversation_excerpts', 'excerpt'] as const).map(tag => ({
+  tag,
+  closing: new RegExp(`<\\s*/\\s*${tag}\\s*>`, 'gi'),
+  opening: new RegExp(`<\\s*${tag}(\\s[^>]*)?>`, 'gi'),
+}));
+
+/**
+ * Neutralize opening and closing `<conversation_excerpts>` and `<excerpt>`
+ * data-fence tags inside pre-formatted extraction episodes while leaving
+ * `<shared_text>` boundaries untouched (mirrors `neutralizeWrapperClosingTags`).
+ */
+export function neutralizeExtractionFenceTags(content: string): string {
+  if (!content) {
+    return content;
+  }
+
+  let escaped = content;
+  for (const { tag, closing, opening } of EXTRACTION_FENCE_TAG_REGEXES) {
+    escaped = escaped.replace(closing, `&lt;/${tag}&gt;`);
+    escaped = escaped.replace(opening, match => match.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+  }
+  return escaped;
 }

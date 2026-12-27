@@ -98,3 +98,30 @@ describe('rawAssemblyInputsSchema — rawBlockDeniedDiscordIds', () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe('rawAssemblyInputsSchema — rawIsForwarded', () => {
+  const base = { rawMessageContent: 'forwarded text' };
+
+  it('parses payloads both with rawIsForwarded: true and without rawIsForwarded', () => {
+    const withField = rawAssemblyInputsSchema.safeParse({ ...base, rawIsForwarded: true });
+    expect(withField.success).toBe(true);
+    if (withField.success) {
+      expect(withField.data.rawIsForwarded).toBe(true);
+    }
+
+    const withoutField = rawAssemblyInputsSchema.safeParse(base);
+    expect(withoutField.success).toBe(true);
+    if (withoutField.success) {
+      expect(withoutField.data.rawIsForwarded).toBeUndefined();
+    }
+  });
+
+  it('rolling-deploy compatibility: an older schema without rawIsForwarded strips the unknown key cleanly', () => {
+    const oldSchema = rawAssemblyInputsSchema.omit({ rawIsForwarded: true });
+    const parsed = oldSchema.safeParse({ ...base, rawIsForwarded: true });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual(base);
+    }
+  });
+});

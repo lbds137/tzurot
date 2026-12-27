@@ -188,6 +188,8 @@ export interface ConversationContext {
   userName?: string;
   userTimezone?: string;
   isProxyMessage?: boolean;
+  /** True when the triggering user message was a Discord forward (marks stored memories as forwarded). */
+  isForwarded?: boolean;
   /** Discord id of the triggering user message — links captured memories to
    * their source turn (deletion propagation; response ids aren't known at
    * capture time since bot-client sends after generation). */

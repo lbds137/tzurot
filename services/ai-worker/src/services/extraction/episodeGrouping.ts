@@ -52,10 +52,10 @@ export function groupEpisodesByPersona(
     };
     group.ids.push(ep.id);
     if (text !== null) {
+      if (group.texts.length === 0 || ep.createdAt > group.newestSourceAt) {
+        group.newestSourceAt = ep.createdAt;
+      }
       group.texts.push(text);
-    }
-    if (ep.createdAt > group.newestSourceAt) {
-      group.newestSourceAt = ep.createdAt;
     }
     groups.set(ep.personaId, group);
   }
