@@ -3,11 +3,10 @@ id: TASK-1973
 title: >-
   Character replies: handle links without automatic previews where they are not
   wanted
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T16:34:32Z'
-updated_date: '2026-12-27T21:02:00Z'
+updated_date: '2026-12-27T22:42:27Z'
 labels:
   - area:bot-client
   - size:M
@@ -39,4 +38,6 @@ Done when: unit tests cover those cases on every send path, and one more dev run
 
 <!-- SECTION:NOTES:BEGIN -->
 Design, 2026-12-27: brackets are added once, in the worker, right after the reply is finished, so Discord, history, memory, late results and rerolls all hold the same text (history sync compares them). Edit Response does the same for typed links, with the links already bare in the stored reply counting as given. Speech gets the text without brackets.
+
+Shipped in PR #3145 (merged 2026-12-27), in the next release. Final dev test: 12 messages, only the link that was given got a preview; masked, titled, extended, uppercase, code and plain links did not. All test messages deleted.
 <!-- SECTION:NOTES:END -->
