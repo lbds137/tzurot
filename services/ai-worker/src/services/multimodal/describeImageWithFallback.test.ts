@@ -1770,4 +1770,46 @@ describe('z.ai piggyback vision tier (walkFallbackChain)', () => {
 
     expect(mockZaiReactor).not.toHaveBeenCalled();
   });
+
+  it('sets failureKind transient when chain exhausts on RATE_LIMIT and permanent on MEDIA_NOT_FOUND', async () => {
+    const personality = makePersonality({ visionFallbackModels: ['tier-a'] });
+    mockDescribeImage.mockRejectedValue(
+      new VisionModelError(ApiErrorCategory.RATE_LIMIT, 'rate limited')
+    );
+
+    const transientResult = await describeImageWithFallback(
+      attachment,
+      personality,
+      makeAuthOptions({ personality }),
+      { model: 'primary/model' }
+    );
+    expect(transientResult.attribution).toBeNull();
+    expect(transientResult.failureKind).toBe('transient');
+
+    mockDescribeImage.mockRejectedValueOnce(
+      new VisionModelError(ApiErrorCategory.MEDIA_NOT_FOUND, '404 gone')
+    );
+    const permanentResult = await describeImageWithFallback(
+      attachment,
+      personality,
+      makeAuthOptions({ personality }),
+      { model: 'primary/model' }
+    );
+    expect(permanentResult.attribution).toBeNull();
+    expect(permanentResult.failureKind).toBe('permanent');
+  });
+
+  it('sets failureKind permanent when every tier fails fast with no usable key', async () => {
+    const personality = makePersonality({ visionFallbackModels: [] });
+    mockResolveVisionAuth.mockResolvedValue({ kind: 'failFast' });
+
+    const result = await describeImageWithFallback(
+      attachment,
+      personality,
+      makeAuthOptions({ personality }),
+      { model: 'primary/model' }
+    );
+    expect(result.attribution).toBeNull();
+    expect(result.failureKind).toBe('permanent');
+  });
 });
