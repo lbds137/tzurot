@@ -13,7 +13,8 @@
  */
 
 import { z } from 'zod';
-import { railwayGraphql, type RailwayEnv } from './railway-api.js';
+import { railwayGraphql } from './railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 
 const DEPLOYMENT_STATUS_QUERY = `
   query DeploymentStatus($id: String!) {
@@ -64,7 +65,7 @@ const LiveDeploymentsResponseSchema = z
  */
 export async function getRailwayDeploymentStatus(args: {
   deploymentId: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }): Promise<string> {
   const rawData = await railwayGraphql<unknown>(
     DEPLOYMENT_STATUS_QUERY,
@@ -92,7 +93,7 @@ export async function getRailwayDeploymentStatus(args: {
 export async function listRailwayLiveDeploymentIds(args: {
   serviceId: string;
   environmentId: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }): Promise<string[]> {
   const rawData = await railwayGraphql<unknown>(
     LIVE_DEPLOYMENTS_QUERY,

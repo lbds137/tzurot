@@ -14,6 +14,7 @@ import { DB_POOL_DEFAULTS } from '@tzurot/common-types/services/poolConfig';
 import { createPrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   type Environment,
+  type RemoteEnvironment,
   validateEnvironment,
   showEnvironmentBanner,
   runPrismaCommand,
@@ -144,7 +145,7 @@ export function isDbUnreachable(result: { stderr: string; exitCode: number }): b
  * Note: Prisma migrate status returns exit code 1 when there are pending
  * or failed migrations, which is informational not an error.
  */
-async function showStatusViaPrisma(env: 'dev' | 'prod'): Promise<void> {
+async function showStatusViaPrisma(env: RemoteEnvironment): Promise<void> {
   console.log(chalk.dim('\nRunning: npx prisma migrate status\n'));
 
   const result = await runPrismaCommand(env, 'migrate', ['status']);

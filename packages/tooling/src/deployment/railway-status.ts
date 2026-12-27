@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { z } from 'zod';
 
 import { UsageError } from '../utils/errors.js';
-import { getRailwayEnvName } from '../utils/env-runner.js';
+import { getRailwayEnvName, type RemoteEnvironment } from '../utils/env-runner.js';
 
 /** A hung CLI — network stall, an unexpected prompt — otherwise blocks the operator indefinitely. */
 const RAILWAY_STATUS_TIMEOUT_MS = 30_000;
@@ -81,7 +81,7 @@ type RailwayStatus = z.infer<typeof RailwayStatusSchema>;
  * throw byte-identical "unexpected shape" and "environment not found"
  * errors.
  */
-function parseStatusAndFindEnvironment(env: 'dev' | 'prod'): {
+function parseStatusAndFindEnvironment(env: RemoteEnvironment): {
   status: RailwayStatus;
   environmentNode: { id: string; name: string };
 } {
@@ -112,7 +112,7 @@ function parseStatusAndFindEnvironment(env: 'dev' | 'prod'): {
 }
 
 /** Resolve the project, environment, and (optional) service ids for `env`/`service`. */
-export function resolveRailwayIds(env: 'dev' | 'prod', service: string | null): RailwayIds {
+export function resolveRailwayIds(env: RemoteEnvironment, service: string | null): RailwayIds {
   const { status, environmentNode } = parseStatusAndFindEnvironment(env);
 
   if (service === null) {
@@ -133,7 +133,7 @@ export function resolveRailwayIds(env: 'dev' | 'prod', service: string | null): 
  * so a caller can derive which services inherit a shared variable without
  * hardcoding the service set.
  */
-export function listRailwayServices(env: 'dev' | 'prod'): RailwayServiceList {
+export function listRailwayServices(env: RemoteEnvironment): RailwayServiceList {
   const { status, environmentNode } = parseStatusAndFindEnvironment(env);
 
   return {

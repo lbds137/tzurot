@@ -48,6 +48,7 @@
 
 import { parseEncryptionKeyMaterial } from '@tzurot/common-types/utils/encryption';
 import type { assertRailwayServiceDeploymentReady } from '../deployment/railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { assertNoPendingNext } from './byok-consistency.js';
 import {
   assertByokServicesDeploymentReady,
@@ -81,14 +82,14 @@ export const BYOK_REDEPLOY_WORDING: RedeployWaitWording = {
 };
 
 export interface ByokReencryptStageDeps {
-  env: 'dev' | 'prod';
-  getServiceVariable: (env: 'dev' | 'prod', service: string, key: string) => string;
-  getServiceVariableOrEmpty: (env: 'dev' | 'prod', service: string, key: string) => string;
-  resolveByokIds: (env: 'dev' | 'prod') => ByokServiceIds;
+  env: RemoteEnvironment;
+  getServiceVariable: (env: RemoteEnvironment, service: string, key: string) => string;
+  getServiceVariableOrEmpty: (env: RemoteEnvironment, service: string, key: string) => string;
+  resolveByokIds: (env: RemoteEnvironment) => ByokServiceIds;
   assertServiceDeploymentReady: typeof assertRailwayServiceDeploymentReady;
   redeployAndWait: typeof redeployAndWaitForService;
   /** Throws when the two BYOK services disagree on CURRENT, PREVIOUS or NEXT. */
-  assertServicesConsistent: (env: 'dev' | 'prod') => void;
+  assertServicesConsistent: (env: RemoteEnvironment) => void;
   /** Re-encrypt every row still on the previous key, then run the verify sweep. */
   reencryptAndVerify: (currentKey: Buffer, previousKey: Buffer) => Promise<void>;
 }

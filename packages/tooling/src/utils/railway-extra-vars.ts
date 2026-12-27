@@ -13,6 +13,7 @@
 
 import { readRailwayVariableValue } from '../deployment/railway-api.js';
 import { resolveRailwayIds } from '../deployment/railway-status.js';
+import type { RemoteEnvironment } from './env-runner.js';
 import { UsageError } from './errors.js';
 
 /**
@@ -50,7 +51,7 @@ export function parseWithVarNames(raw: string | string[] | undefined): string[] 
  * never any value — including the value of a sibling name that DID resolve.
  */
 export async function resolveExtraRailwayVars(
-  env: 'dev' | 'prod',
+  env: RemoteEnvironment,
   names: string[]
 ): Promise<Record<string, string>> {
   if (names.length === 0) {

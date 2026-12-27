@@ -11,6 +11,7 @@
 
 import type { assertRailwayServiceDeploymentReady } from '../deployment/railway-api.js';
 import type { RailwayIds } from '../deployment/railway-status.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import {
   composeRedeployRepair,
   partitionRedeployFailures,
@@ -27,7 +28,7 @@ export type ByokServiceIds = Record<(typeof BYOK_SERVICES)[number], Required<Rai
 export type StageUpsertPhase = 'next' | 'previous' | 'current' | 'delete-next';
 
 export function stageUpsertFailureError(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   phase: StageUpsertPhase;
   failedService: string;
 }): Error {
@@ -65,7 +66,7 @@ export function stageUpsertFailureError(args: {
  * (the caller returns early when nothing failed).
  */
 export function finalizeRedeployFailureMessage(args: {
-  env: 'dev' | 'prod';
+  env: RemoteEnvironment;
   failures: RedeployFailure[];
 }): string {
   const { env, failures } = args;
@@ -95,7 +96,7 @@ export function stageRedeployFailureMessage(failedServices: string): string {
  * stages 2 and 3 pass `assertRailwayServiceDeploymentReady` directly.
  */
 export async function assertByokServicesDeploymentReady(
-  env: 'dev' | 'prod',
+  env: RemoteEnvironment,
   ids: ByokServiceIds,
   assertFn: typeof assertRailwayServiceDeploymentReady
 ): Promise<void> {

@@ -7,6 +7,7 @@
  */
 
 import { RailwayRedeployRefusedError } from '../deployment/railway-api.js';
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 
 export interface RedeployFailure {
   name: string;
@@ -23,7 +24,7 @@ export interface RedeployFailure {
  */
 export function partitionRedeployFailures(
   failures: RedeployFailure[],
-  env: 'dev' | 'prod'
+  env: RemoteEnvironment
 ): { refusedRepair: string | null; commands: string; plainNames: string[] } {
   const isRefused = (f: RedeployFailure): boolean => f.error instanceof RailwayRedeployRefusedError;
   const commandsFor = (list: RedeployFailure[]): string =>

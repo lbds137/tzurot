@@ -19,7 +19,7 @@
  *
  * Every call is env-scoped: the Railway dashboard mints project-scoped
  * tokens PER ENVIRONMENT, so `requireRailwayApiToken`/`railwayGraphql` take a
- * `RailwayEnv` and select `TZUROT_RAILWAY_API_TOKEN_DEV` or `_PROD`
+ * `RemoteEnvironment` and select `TZUROT_RAILWAY_API_TOKEN_DEV` or `_PROD`
  * accordingly — there is no unsuffixed fallback.
  *
  * No `console.*` in this file: it stays unit-testable and secret-safe.
@@ -27,6 +27,7 @@
 
 import { z } from 'zod';
 
+import type { RemoteEnvironment } from '../utils/env-runner.js';
 import { UsageError } from '../utils/errors.js';
 import { DeploymentMetaSchema } from './deployment-meta.js';
 
@@ -59,14 +60,7 @@ function unexpectedShapeError(operationLabel: string): Error {
   );
 }
 
-/**
- * The Railway dashboard mints project-scoped API tokens PER ENVIRONMENT —
- * one for `development`, one for `production` — so a single token cannot
- * authenticate calls against both.
- */
-export type RailwayEnv = 'dev' | 'prod';
-
-const RAILWAY_API_TOKEN_ENV_VAR: Record<RailwayEnv, string> = {
+const RAILWAY_API_TOKEN_ENV_VAR: Record<RemoteEnvironment, string> = {
   dev: 'TZUROT_RAILWAY_API_TOKEN_DEV',
   prod: 'TZUROT_RAILWAY_API_TOKEN_PROD',
 };
@@ -78,7 +72,7 @@ const RAILWAY_API_TOKEN_ENV_VAR: Record<RailwayEnv, string> = {
  * fallback to an unsuffixed variable name: a dev token must never be able to
  * authenticate a prod call.
  */
-export function requireRailwayApiToken(env: RailwayEnv): string {
+export function requireRailwayApiToken(env: RemoteEnvironment): string {
   const varName = RAILWAY_API_TOKEN_ENV_VAR[env];
   const token = process.env[varName];
   if (token === undefined || token.length === 0) {
@@ -114,7 +108,7 @@ export function requireRailwayApiToken(env: RailwayEnv): string {
 export async function railwayGraphql<T>(
   query: string,
   variables: Record<string, unknown>,
-  env: RailwayEnv
+  env: RemoteEnvironment
 ): Promise<T> {
   const token = requireRailwayApiToken(env);
 
@@ -167,7 +161,7 @@ export interface DeleteRailwayVariableArgs {
   serviceId?: string;
   name: string;
   /** Selects which env-suffixed API token authenticates the call. */
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -234,7 +228,7 @@ export interface ListRailwayVariableNamesArgs {
   environmentId: string;
   /** Omitted to read the shared (project-level) tier. */
   serviceId?: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -280,7 +274,7 @@ export interface ReadRailwayVariableValueArgs {
   /** Omitted to read the shared (project-level) tier. */
   serviceId?: string;
   name: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -337,7 +331,7 @@ export interface UpsertRailwayVariableArgs {
    * implicit per-variable deploys.
    */
   skipDeploys: boolean;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -437,7 +431,7 @@ const SERVICE_INSTANCE_DEPLOYMENT_SHAPE = 'service-instance-deployment';
 async function fetchServiceInstanceLatestDeployment(args: {
   environmentId: string;
   serviceId: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }): Promise<z.infer<typeof ServiceInstanceLatestDeploymentSchema> | null> {
   const rawData = await railwayGraphql<unknown>(
     SERVICE_INSTANCE_DEPLOYMENT_QUERY,
@@ -456,7 +450,7 @@ async function fetchServiceInstanceLatestDeployment(args: {
 export interface GetRailwayServiceLatestDeploymentArgs {
   environmentId: string;
   serviceId: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 export interface RailwayServiceLatestDeployment {
@@ -482,7 +476,7 @@ export interface AssertRailwayServiceDeploymentReadyArgs {
   environmentId: string;
   serviceId: string;
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -527,7 +521,7 @@ export interface RedeployRailwayServiceReusingImageArgs {
   serviceId: string;
   /** Operator-facing service name, for the refusal messages. */
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -608,7 +602,7 @@ export interface GetLiveDeploymentArgs {
   serviceId: string;
   /** Operator-facing service name, for the refusal message. */
   serviceName: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
@@ -665,7 +659,7 @@ const ServiceInstanceWatchPatternsResponseSchema = z
 export interface GetRailwayServiceWatchPatternsArgs {
   environmentId: string;
   serviceId: string;
-  env: RailwayEnv;
+  env: RemoteEnvironment;
 }
 
 /**
