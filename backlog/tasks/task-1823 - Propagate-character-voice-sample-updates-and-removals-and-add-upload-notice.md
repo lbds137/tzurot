@@ -24,6 +24,8 @@ Why: When a character's voice sample is replaced or removed, cached/cloned copie
 What: (1) ensure a replaced voice sample takes effect on the next reply; (2) when a voice sample is removed, delete the self-hosted server copy; (3) ensure existing copies in users' own ElevenLabs or Mistral accounts stop being used after replacement or removal; (4) add an upload-time line stating to only use a voice you have the right to use (send exact upload wording to Deck for owner approval alongside voice policy wording before merge).
 
 Acceptance: unit/component tests verify new sample takes effect on next reply, removal deletes self-hosted copy, external provider copies are no longer used after replace/remove, and approved upload wording is shown.
+
+Account deletion (added 2026-12-27): (5) deleting an account removes the stored ElevenLabs or Mistral key but leaves the voices the bot made in that person's provider account. The delete call already exists for the voice commands (services/api-gateway/src/routes/user/voices.ts): use it before the key goes, and do not let a provider failure block the deletion.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes
