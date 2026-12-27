@@ -14,11 +14,13 @@ import { mapWithConcurrency } from './mapWithConcurrency.js';
  * because parallel items have per-item error handling, so a single
  * error context callback would be misleading.
  */
-interface ParallelRetryOptions {
+interface ParallelRetryOptions<TResult = unknown> {
   /** Maximum number of retry attempts (default: 3) */
   maxAttempts?: number;
   /** Max items in flight per attempt; omitted = all at once. Must be >= 1: a value below 1 or NaN rejects the call */
   concurrency?: number;
+  /** Optional delay in milliseconds waited before starting each retry round (`attempt > 1`). Must be >= 0: negative or NaN rejects the call */
+  retryDelayMs?: number;
   /** Logger instance for logging retry attempts */
   logger?: Logger;
   /** Operation name for logging */
@@ -29,6 +31,13 @@ interface ParallelRetryOptions {
    * Default: all errors are retried.
    */
   shouldRetry?: (error: unknown) => boolean;
+  /**
+   * Optional classifier for resolved return values (e.g. graceful-degradation
+   * placeholders that do not throw). Returning `'retry'` or `'failed'` marks
+   * the item failed while preserving `value` on its result; only `'retry'`
+   * schedules another attempt. Default: all resolved values are `'success'`.
+   */
+  classifyResult?: (value: TResult, attempt: number) => 'success' | 'retry' | 'failed';
 }
 
 /**
@@ -39,9 +48,9 @@ export interface ParallelItemResult<T> {
   index: number;
   /** Status of the operation */
   status: 'success' | 'failed';
-  /** The successful result (if status is 'success') */
+  /** The resolved result (for `'success'`, or for `'failed'` when `classifyResult` rejected a resolved value) */
   value?: T;
-  /** The error (if status is 'failed') */
+  /** The error (if status is 'failed' due to a thrown/rejected error) */
   error?: unknown;
   /** Number of attempts made */
   attempts: number;
@@ -55,15 +64,47 @@ interface AttemptOutcome<TResult> {
   error?: unknown;
 }
 
+/** Record one item's attempt outcome and return whether it should be retried in the next round. */
+function foldAttemptResult<TResult>(
+  target: ParallelItemResult<TResult>,
+  promiseResult: PromiseSettledResult<AttemptOutcome<TResult>>,
+  attempt: number,
+  hooks: Pick<ParallelRetryOptions<TResult>, 'shouldRetry' | 'classifyResult'>
+): boolean {
+  const { shouldRetry, classifyResult } = hooks;
+  target.attempts = attempt;
+  if (promiseResult.status !== 'fulfilled') {
+    // Deliberate defensive guard: runItem never rejects, so neither the bounded path
+    // nor the allSettled path reaches this arm today. Kept so a future change to runItem
+    // cannot silently drop a failure.
+    target.status = 'failed';
+    target.error = promiseResult.reason;
+    return shouldRetry === undefined || shouldRetry(promiseResult.reason);
+  }
+  const { status, value, error } = promiseResult.value;
+  if (status === 'success') {
+    const verdict =
+      classifyResult === undefined ? 'success' : classifyResult(value as TResult, attempt);
+    target.value = value;
+    target.status = verdict === 'success' ? 'success' : 'failed';
+    return verdict === 'retry';
+  }
+  target.status = 'failed';
+  target.error = error;
+  return shouldRetry === undefined || shouldRetry(error);
+}
+
 /**
  * Process multiple items in parallel with retry logic
  *
  * Attempts to process all items, retrying failed items in subsequent rounds.
  * Returns results for all items, including both successes and failures.
  *
- * Note: unlike {@link withRetry}, this function does not add delays between
- * retry rounds. Use `shouldRetry` to fast-fail non-retryable errors (e.g., 429s)
- * rather than relying on backoff.
+ * By default this function does not add delays between retry rounds; pass
+ * `retryDelayMs` to pause before each retry round (e.g. to let a concurrency
+ * burst clear). Use `shouldRetry` to fast-fail non-retryable thrown errors,
+ * and `classifyResult` to treat degraded resolved values as retryable or
+ * permanent failures while preserving them on the result.
  *
  * @param items - Array of items to process
  * @param fn - Async function to process each item
@@ -77,6 +118,7 @@ interface AttemptOutcome<TResult> {
  *   {
  *     maxAttempts: 3,
  *     concurrency: 4,
+ *     retryDelayMs: 1000,
  *     logger,
  *     operationName: 'Image description'
  *   }
@@ -85,20 +127,27 @@ interface AttemptOutcome<TResult> {
 export async function withParallelRetry<TItem, TResult>(
   items: TItem[],
   fn: (item: TItem, index: number) => Promise<TResult>,
-  options: ParallelRetryOptions = {}
+  options: ParallelRetryOptions<TResult> = {}
 ): Promise<ParallelItemResult<TResult>[]> {
   const {
     maxAttempts = 3,
     concurrency,
+    retryDelayMs,
     logger,
     operationName = 'operation',
     shouldRetry,
+    classifyResult,
   } = options;
 
   // Validate up front so an empty `items` array rejects too; the attempt loop below
   // breaks before mapWithConcurrency runs when there is nothing to process.
   if (concurrency !== undefined && !(concurrency >= 1)) {
     throw new RangeError(`withParallelRetry: concurrency must be at least 1 (got ${concurrency})`);
+  }
+  if (retryDelayMs !== undefined && !(retryDelayMs >= 0)) {
+    throw new RangeError(
+      `withParallelRetry: retryDelayMs must be non-negative (got ${retryDelayMs})`
+    );
   }
 
   // Track results for each item
@@ -114,6 +163,10 @@ export async function withParallelRetry<TItem, TResult>(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (remainingIndices.length === 0) {
       break; // All items succeeded
+    }
+
+    if (attempt > 1 && retryDelayMs !== undefined && retryDelayMs > 0) {
+      await new Promise<void>(resolve => setTimeout(resolve, retryDelayMs));
     }
 
     logger?.info(
@@ -145,34 +198,10 @@ export async function withParallelRetry<TItem, TResult>(
 
     attemptResults.forEach((promiseResult, i) => {
       const index = remainingIndices[i];
-
-      if (promiseResult.status === 'fulfilled') {
-        const { status, value, error } = promiseResult.value;
-
-        results[index].attempts = attempt;
-
-        if (status === 'success') {
-          results[index].status = 'success';
-          results[index].value = value;
-        } else {
-          results[index].status = 'failed';
-          results[index].error = error;
-          const canRetry = shouldRetry === undefined || shouldRetry(error);
-          if (canRetry) {
-            stillFailing.push(index);
-          }
-        }
-      } else {
-        // Deliberate defensive guard: runItem never rejects, so neither the bounded path
-        // nor the allSettled path reaches this arm today. Kept so a future change to runItem
-        // cannot silently drop a failure.
-        results[index].attempts = attempt;
-        results[index].status = 'failed';
-        results[index].error = promiseResult.reason;
-        const canRetry = shouldRetry === undefined || shouldRetry(promiseResult.reason);
-        if (canRetry) {
-          stillFailing.push(index);
-        }
+      if (
+        foldAttemptResult(results[index], promiseResult, attempt, { shouldRetry, classifyResult })
+      ) {
+        stillFailing.push(index);
       }
     });
 
@@ -180,8 +209,9 @@ export async function withParallelRetry<TItem, TResult>(
 
     // Log progress
     const successCount = results.filter(r => r.status === 'success').length;
+    const failedCount = items.length - successCount;
     logger?.info(
-      { attempt, successCount, failedCount: remainingIndices.length },
+      { attempt, successCount, failedCount },
       `[ParallelRetry] ${operationName} attempt ${attempt} complete: ${successCount}/${items.length} succeeded`
     );
   }

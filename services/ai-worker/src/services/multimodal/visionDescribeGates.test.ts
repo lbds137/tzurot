@@ -15,6 +15,7 @@ import { INTERVALS } from '@tzurot/common-types/constants/timing';
 import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import {
   buildFailureFallback,
+  isTransientVisionFailure,
   runDescribeImageGates,
   VisionModelError,
   LONG_TTL_FAILURE_CATEGORIES,
@@ -381,5 +382,19 @@ describe('runDescribeImageGates', () => {
     expect(result).toEqual({ kind: 'resolved', description: 'A cached description' });
     expect(mockGetFailure).not.toHaveBeenCalled();
     expect(mockEnterSingleFlight).not.toHaveBeenCalled();
+  });
+});
+
+describe('isTransientVisionFailure', () => {
+  it('returns true for transient categories and system-key auth errors', () => {
+    expect(isTransientVisionFailure(ApiErrorCategory.RATE_LIMIT, 'system')).toBe(true);
+    expect(isTransientVisionFailure(ApiErrorCategory.TIMEOUT, 'user')).toBe(true);
+    expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'system')).toBe(true);
+  });
+
+  it('returns false for long-TTL attachment-bound categories and user-key auth errors', () => {
+    expect(isTransientVisionFailure(ApiErrorCategory.MEDIA_NOT_FOUND, 'system')).toBe(false);
+    expect(isTransientVisionFailure(ApiErrorCategory.CONTENT_POLICY, 'system')).toBe(false);
+    expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'user')).toBe(false);
   });
 });

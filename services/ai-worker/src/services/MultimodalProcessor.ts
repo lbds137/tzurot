@@ -201,12 +201,18 @@ function sharedAssetVisionModel(): string {
   return getSystemSetting('fallbackVisionModel');
 }
 
+/** Internal per-attachment outcome carrying retry classification without leaking it onto `ProcessedAttachment`. */
+interface SingleAttachmentOutcome {
+  processed: ProcessedAttachment;
+  failureKind?: 'transient' | 'permanent';
+}
+
 /** Transcribe an audio attachment and shape the result; `prefetched` carries bytes a caller already fetched. */
 async function transcribeAudioAttachment(
   attachment: AttachmentMetadata,
   sttDispatch: SttDispatch | undefined,
   prefetched?: ArrayBuffer
-): Promise<ProcessedAttachment> {
+): Promise<SingleAttachmentOutcome> {
   // In-band attachment STT honors the user's resolved STT preference (or
   // the voice-engine fallback when no caller computed one).
   const dispatch: SttDispatch = sttDispatch ?? { provider: 'voice-engine' };
@@ -220,10 +226,12 @@ async function transcribeAudioAttachment(
     'Processed audio attachment'
   );
   return {
-    type: AttachmentType.Audio,
-    description: transcribed.text,
-    originalUrl: attachment.url,
-    metadata: attachment,
+    processed: {
+      type: AttachmentType.Audio,
+      description: transcribed.text,
+      originalUrl: attachment.url,
+      metadata: attachment,
+    },
   };
 }
 
@@ -234,7 +242,7 @@ async function transcribeAudioAttachment(
  */
 async function resolveUnavailableImage(
   attachment: AttachmentMetadata
-): Promise<ProcessedAttachment> {
+): Promise<SingleAttachmentOutcome> {
   const cached = await readValidCachedDescription(
     { attachmentId: attachment.id, url: attachment.url },
     attachment
@@ -245,11 +253,13 @@ async function resolveUnavailableImage(
       'Using cached image description — vision auth unavailable'
     );
     return {
-      type: AttachmentType.Image,
-      description: cached.description,
-      originalUrl: attachment.url,
-      metadata: attachment,
-      attribution: { model: cached.model, fromCache: true },
+      processed: {
+        type: AttachmentType.Image,
+        description: cached.description,
+        originalUrl: attachment.url,
+        metadata: attachment,
+        attribution: { model: cached.model, fromCache: true },
+      },
     };
   }
   logger.info(
@@ -257,11 +267,15 @@ async function resolveUnavailableImage(
     'Skipping image description — vision auth unavailable'
   );
   return {
-    type: AttachmentType.Image,
-    description: visionAuthFailFastDescription(attachment.name),
-    originalUrl: attachment.url,
-    metadata: attachment,
-    attribution: null,
+    processed: {
+      type: AttachmentType.Image,
+      description: visionAuthFailFastDescription(attachment.name),
+      originalUrl: attachment.url,
+      metadata: attachment,
+      attribution: null,
+      processingFailed: true,
+    },
+    failureKind: 'permanent',
   };
 }
 
@@ -273,7 +287,7 @@ async function processImageAttachment(
   attachment: AttachmentMetadata,
   personality: LoadedPersonality,
   options: ProcessAttachmentOptions
-): Promise<ProcessedAttachment> {
+): Promise<SingleAttachmentOutcome> {
   const {
     isGuestMode,
     userApiKey,
@@ -339,6 +353,7 @@ async function processImageAttachment(
     visionAuth !== undefined && isSharedAsset ? asInstanceFundedAuth(visionAuth) : visionAuth;
   let description: string;
   let attribution: AttachmentDescriptionAttribution | null = null;
+  let failureKind: 'transient' | 'permanent' | undefined;
   if (effectiveAuth !== undefined) {
     const result = await describeImageWithFallback(attachment, personality, effectiveAuth, {
       loggingContext,
@@ -346,6 +361,7 @@ async function processImageAttachment(
     });
     description = result.description;
     attribution = result.attribution;
+    failureKind = result.failureKind;
   } else {
     description = await describeImage(
       attachment,
@@ -368,11 +384,15 @@ async function processImageAttachment(
   }
   logger.info({ file: filenameShape(attachment.name) }, 'Processed image attachment');
   return {
-    type: AttachmentType.Image,
-    description,
-    originalUrl: attachment.url,
-    metadata: attachment,
-    attribution,
+    processed: {
+      type: AttachmentType.Image,
+      description,
+      originalUrl: attachment.url,
+      metadata: attachment,
+      attribution,
+      ...(failureKind !== undefined ? { processingFailed: true } : {}),
+    },
+    ...(failureKind !== undefined ? { failureKind } : {}),
   };
 }
 
@@ -383,7 +403,7 @@ async function processSingleAttachment(
   attachment: AttachmentMetadata,
   personality: LoadedPersonality,
   options: ProcessAttachmentOptions
-): Promise<ProcessedAttachment | null> {
+): Promise<SingleAttachmentOutcome> {
   // The gateway's classifier: audio-or-voice first, then image, else file.
   const kind = classifyForPreprocessing(attachment);
   if (kind === 'image') {
@@ -415,10 +435,12 @@ async function processSingleAttachment(
     'Attachment type unsupported — passing through as file stub'
   );
   return {
-    type: AttachmentType.File,
-    description: `Attachment type ${attachment.contentType} is not supported — content not analyzed`,
-    originalUrl: attachment.url,
-    metadata: attachment,
+    processed: {
+      type: AttachmentType.File,
+      description: `Attachment type ${attachment.contentType} is not supported — content not analyzed`,
+      originalUrl: attachment.url,
+      metadata: attachment,
+    },
   };
 }
 
@@ -460,15 +482,14 @@ export async function processAttachments(
 
   // Use retryService for consistent retry behavior.
   //
-  // Scope note: this outer retry cannot fire for an image on the fallback path.
-  // `describeImageWithFallback` retries INTERNALLY across vision tiers and never
-  // throws by contract — it degrades to a null/marker description instead — so a
-  // failure there returns normally and the wrapper sees success. What the wrapper
-  // is actually live for: non-vision attachment types (audio/STT, documents) and
-  // the legacy single-model `describeImage` branch taken when no `visionAuth`
-  // bundle was supplied, both of which can still throw. Deterministic STT
-  // rejections are excluded from `shouldRetry` because a retry would re-send
-  // identical bytes to the same pre-inference decision.
+  // `describeImageWithFallback` degrades to a placeholder without throwing, so
+  // `classifyResult` inspects its `failureKind`: a transiently exhausted vision
+  // chain gets one delayed outer re-attempt (attempt 1 -> attempt 2 after
+  // `RETRY_CONFIG.INITIAL_DELAY_MS`) and counts honestly as failed if still
+  // exhausted; permanent failures (terminate category, user-key auth, all-failFast)
+  // count as failed immediately without retrying. Thrown errors (audio/STT,
+  // legacy single-model `describeImage`) keep up to `maxAttempts` via `shouldRetry`,
+  // excluding deterministic STT rejections.
   const results = await withParallelRetry(
     attachments,
     attachment =>
@@ -488,18 +509,25 @@ export async function processAttachments(
       maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,
       // Also bounds audio and document attachments on this path, not only images.
       concurrency: VISION_ATTACHMENT_CONCURRENCY,
+      retryDelayMs: RETRY_CONFIG.INITIAL_DELAY_MS,
       logger,
       operationName: 'Attachment processing',
       shouldRetry: error => !isDeterministicSttRejection(error) && shouldRetryError(error),
+      classifyResult: (outcome, attempt) => {
+        if (outcome.failureKind === undefined) {
+          return 'success';
+        }
+        return outcome.failureKind === 'transient' && attempt === 1 ? 'retry' : 'failed';
+      },
     }
   );
 
-  // Separate successes from failures and add fallback descriptions for failures
+  // Separate successes from failures and add fallback descriptions for thrown errors
   const processed: ProcessedAttachment[] = results.map((result, index) => {
     const attachment = attachments[index];
 
-    if (result.status === 'success' && result.value) {
-      return result.value;
+    if (result.value !== undefined) {
+      return result.value.processed;
     }
 
     // Failed after all retries - provide fallback description with error category
