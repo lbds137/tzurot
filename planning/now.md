@@ -14,19 +14,20 @@ _Recently resolved items move to the GitHub release notes at ship time — this 
 
 ---
 
-### 🚢 Next Release — after 3.5.0 (theme: finish the memory data repairs, and Tzurot B's open drafts)
+### 🚢 Next Release — after 3.5.1 (theme: memory keeps to what was said to the character, then the data repairs)
 
-_3.5.0 merged to `main` 2026-12-27 13:30 UTC (PR 3129; one additive migration, applied before the merge). New features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
+_3.5.1 merged to `main` 2026-12-27 16:27 UTC (PR 3137; no migration). New features bump the middle number, fixes the last, and the first changes only when something people use breaks, with Lila's yes._
 
 - **In already**: nothing yet.
-- **Waiting on**: at least one user-visible fix; none is picked yet. The data repairs below run in prod on their own and do not hold a cut.
-- **Data repairs, in order (each prod read or change needs Lila's yes)**: `TASK-1901` fact catch-up for 8,499 older episodes, small batch first (Lila said yes to the plan 2026-12-23) · the recount in `TASK-1914` · `TASK-1788` duplicate facts, once the dry-run list and undo plan are written.
-- **Rides if ready**: Tzurot B's drafts PR 3124 (self-hosting guide), 3125 (`release:migration-preview`), 3126 (cloud-results guard) and 3127 (RemoteEnvironment refactor), once rebased onto the new `develop` · `TASK-1968`, edits during the group hold · the sticker-description limit (`TASK-1926` — gated on a few days of prod counts from the PR 3086 log line; measure before building, per the hedge rule) · `TASK-1969`, two privacy policy sentences (wording needs Lila's yes).
+- **Waiting on**: `TASK-1972`, fact extraction reads only the turn itself, not quoted messages. It can ship alone: the full `TASK-1901` run waits for it in production (Lila, 2026-12-27).
+- **Data repairs, in order (each prod read or change needs Lila's yes)**: the full `TASK-1901` run over about 8,400 older episodes, approved 2026-12-27, after `TASK-1972` is live · the recount in `TASK-1914` · `TASK-1788` duplicate facts, once the dry-run list and undo plan are written.
+- **Next units, in order**: `TASK-1973` with `TASK-1979` · `TASK-1974` · `TASK-1975`, `TASK-1976`, `TASK-1977` · `TASK-1978` · `TASK-1823`, `TASK-1980`, `TASK-1981`, `TASK-1983` · `TASK-1971` (README).
+- **Rides if ready**: `TASK-1968`, edits during the group hold · the sticker-description limit (`TASK-1926` — gated on a few days of prod counts from the PR 3086 log line; measure before building, per the hedge rule) · `TASK-1969`, two privacy policy sentences (wording needs Lila's yes).
 - **Explicitly NOT in**: removing the old `/memory fresh` and `/memory incognito` commands (`TASK-1962`, Deferred to 2027-01-15) · dropping the shapes.inc tables (a later release, needs Lila's direct yes with fresh row counts) · `TASK-1356` (BYOK rotation redesign: design first, security-critical) · `TASK-1347`/`1174` (design- or ops-sized) · recap on for everyone, which waits for the rest of the voice test (`TASK-1967`, split from `TASK-1848`; Lila, 2026-12-22) · `TASK-1760` release 2, until its thresholds are read · `TASK-1956` (cron-parser bump — ruled out 2026-12-25; see Handoff 07:58).
 - **Own `main`-cut PR, not this train**: `TASK-1862` (review-workflow port; its hand merge needs Lila's yes).
 - **Owner decisions**: `TASK-1782`, `TASK-1788`, `TASK-1969`.
 - **Deploy notes**: no migration waiting. Keep `FORGOTTEN_MEMORY_ERASE_ENABLED` unset in dev (a dev erase reaches prod at the next sync); it is on in prod since 2026-12-27 01:05 UTC. Avoid restarting the prod ai-worker 09:10-09:48 UTC, when the daily cleanups run. Before any rollback to a release older than 3.4.0 (BullMQ 5), remove the job schedulers on `scheduled-jobs`, or every scheduled job runs twice; a maintenance window started on v6 ends with `ops maintenance off` from a v6 checkout. Railway starts services in parallel, so a "gateway before bot" order cannot be relied on: at 3.4.0 the bot was up 28 seconds earlier, with no errors, so new routes must fail safe. The merge or push to `main`, any prod migration and any force-push each need their own yes.
-- **Cut when**: a user-visible fix or feature is in, or a backstop fires (`pnpm ops release:range`; 0 runtime PRs at cut, 2026-12-27).
+- **Cut when**: a user-visible fix or feature is in, or a backstop fires (`pnpm ops release:range`; 0 runtime PRs at the 3.5.1 cut, 2026-12-27).
 - **Still owed from 3.3.0**: one green weekly export smoke in dev and the prod recount (`TASK-1870`; smoke evidence deadline 2026-12-31 15:43 UTC) · `TASK-1903` closes when its alerts do · the duplicate-`memory_facts` watch query once the first real message edits land (3.3.0 section in CURRENT.md).
 - **After (`vNext+1` sketch)**: shapes.inc table drops · 12-06 triage queue (`TASK-1694..1696`, `1698..1700`, owner tasks `1704`/`1705`) · `TASK-1644` Fable waves PR-7..10 (`2026-12-20 → 2027-01-03`) · `TASK-880` watch on the next z.ai timeout.
 

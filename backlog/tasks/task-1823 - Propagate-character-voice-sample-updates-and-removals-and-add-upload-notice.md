@@ -4,6 +4,7 @@ title: Propagate character voice sample updates and removals and add upload noti
 status: To Do
 assignee: []
 created_date: '2026-12-20T18:42:23Z'
+updated_date: '2026-12-27T16:50:21Z'
 labels:
   - area:api-gateway
   - area:ai-worker
@@ -24,3 +25,9 @@ What: (1) ensure a replaced voice sample takes effect on the next reply; (2) whe
 
 Acceptance: unit/component tests verify new sample takes effect on next reply, removal deletes self-hosted copy, external provider copies are no longer used after replace/remove, and approved upload wording is shown.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Widened 2026-12-27: the stored sample should also follow the character when a slug is used again, when the character is deleted and when the account is erased. Needs a delete endpoint in the voice engine; consider keying by slug plus sample hash.
+<!-- SECTION:NOTES:END -->
