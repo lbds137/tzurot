@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-26)**: 3.4.0 is live. First check: the first erase of forgotten memories runs in prod 2026-12-27 09:10 UTC (`TASK-1916`, about 862 rows; log line "Erased forgotten memories"). Then pick from the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.5.0 is live and the first erase of forgotten memories ran clean (862 due, 862 erased; `TASK-1916` Done). Then pick from the 🚢 Next Release plan in `planning/now.md`, starting with `TASK-1901` (small prod batch first, with the owner's yes for each prod run). Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. `TASK-1870` (shapes removal, shipped) waits only for the dev export smoke, due by 2026-12-27 19:52 UTC. cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.4.0 — live deletes, preset-change notices, the forgotten-memory erase, BullMQ 6 — merged to `main` 2026-12-27 01:01 UTC (PR 3119; one additive migration `20261225142233_add_preset_change_notice`, applied to prod before the merge). Before it: v3.3.1, a patch cut from `main`, merged 2026-12-26 17:53 UTC (PR 3109). Earlier versions: the git tags.
+> **Version**: v3.5.0 — hourly PluralKit re-checks, timeout notices for replies lost in a restart, `/inspect` token counts without a known context window — merged to `main` 2026-12-27 13:30 UTC (PR 3129; one additive migration `20261226225925_add_proxy_repost_deferral_partial_index`, applied to prod before the merge). Before it: v3.4.0, merged 2026-12-27 01:01 UTC (PR 3119). Earlier versions: the git tags.
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 
@@ -12,17 +12,18 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
 - **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
 
+## 🧪 3.5.0 watch (merged 2026-12-27 13:30 UTC, PR 3129; tiers per /tzurot-testing; no owner smoke)
+
+- **(watch, agent-checkable, prod post-deploy):** the hourly `settle-deferred-reposts` job completes at minute 53, and its first run that scans a real row settles it correctly (in dev it only ever scanned 0) · a single reply lost in a restart gets one timeout notice, never two (#3121) · `/inspect` on a model with no known context window still shows token counts (#3122).
+
 ## 🧪 3.4.0 smoke + watch (merged 2026-12-27 01:01 UTC, PR 3119; tiers per /tzurot-testing)
 
 - **(scripted against the dev bot in the test client)** Status: not run. (1) Edit the model of a shared preset someone else has picked: their next reply carries the "was updated" line once, the editor's reply does not. (2) Tag two characters in one message with a notice pending: only one reply carries it. (3) Stop sharing the preset: the "is no longer shared" line shows once. (#3110)
-- **(watch, agent-checkable, prod post-deploy):** the first erase run (#3067, `TASK-1916`) · deleted messages leave stored history (#3105) · preset notices show once (#3110) · the 13 scheduled jobs keep running once each after the BullMQ 6 swap (#3116; all 13 were re-registered at boot, 01:05 UTC).
+- **(watch, agent-checkable, prod post-deploy):** deleted messages leave stored history (#3105) · preset notices show once (#3110) · the 13 scheduled jobs keep running once each after the BullMQ 6 swap (#3116; all 13 were re-registered at boot, 01:05 UTC).
 
 ## 🧪 3.3.1 smoke (merged 2026-12-26 17:53 UTC, PR 3109; tiers per /tzurot-testing)
 
-- **(scripted against the dev bot in the test client)** Status: not run.
-  1. `/inspect` on a character you do not own: the hidden sections stay hidden in the JSON and message views (#3107).
-  2. Mention someone who has not spoken: the character uses their Discord name; once they speak, their preferred name (#3108).
-  3. A message link in channel history opens when both people can see its channel, and a proxied one stays a plain address (#3108).
+- **(scripted against the dev bot in the test client)** Status: not run. (1) `/inspect` on a character you do not own: the hidden sections stay hidden in the JSON and message views (#3107). (2) Mention someone who has not spoken: the character uses their Discord name; once they speak, their preferred name (#3108). (3) A message link in channel history opens when both people can see its channel, and a proxied one stays a plain address (#3108).
 
 ## 🧪 3.3.0 smoke + watch (merged 2026-12-25 19:20 UTC, PR 3104; tiers per /tzurot-testing)
 
@@ -38,8 +39,7 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 ## 🧪 3.2.0 smoke + watch (merged 2026-12-24 15:16 UTC, PR 3082; tiers per /tzurot-testing)
 
 - **(needs-smoke; who runs each step: § Smoke steps, sorted)** Status: not run.
-  1. `/character import` with a file whose slug belongs to a character you own (#3075): it asks "Replace This Character?", and Cancel leaves the character unchanged.
-  2. Tag two characters in one message (#3073): both answer, once each.
+  (1) `/character import` with a file whose slug belongs to a character you own (#3075): it asks "Replace This Character?", and Cancel leaves the character unchanged. (2) Tag two characters in one message (#3073): both answer, once each.
 - **(watch, agent-checkable, prod post-deploy):** `/shapes` is gone from Discord and the counts hold: 10,491 shapes-inc memories, 6 mappings (#3051, #3053) · the first hourly cleanup removes the 10 old undelivered replies (#3060) · the avatar sweep logs 2 orphans (#3065) · "Forgotten memories due for erase" logs a count once a day and nothing is erased (#3067) · at most one alert a day per failing job, none for a healthy one (#3064) · reroll commit latency, transaction timeouts and new MEMORY_BLOCKED (409) answers (#3052) · "Unreadable memory-mode session value" stays rare (#3078).
 
 ## 🧪 3.1.0 smoke + watch (merged 2026-12-23 14:07 UTC, PR 3046; tiers per /tzurot-testing)

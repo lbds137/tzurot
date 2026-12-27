@@ -1,10 +1,10 @@
 ---
 id: TASK-1916
 title: Remove forgotten memories for good after 30 days
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-23T20:32:27Z'
-updated_date: '2026-12-25T04:56:40Z'
+updated_date: '2026-12-27T13:32:49Z'
 labels:
   - area:db
   - size:M
@@ -41,3 +41,9 @@ Before the switch goes on, in this order:
 
 Acceptance: a PGLite test where a memory hidden 31 days ago is gone, one hidden 29 days ago stays, and a visible old one stays; the screens and the policy say what happens.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Done 2026-12-27. First prod erase ran at 09:10:01 UTC: "Erased forgotten memories" due=862 erased=862 daysToKeep=30, and cleanup-conversation-retention completed with enabled=true. The count matches the 862 the owner approved. Both wording leftovers (items 4 and 5) moved to TASK-1969.
+<!-- SECTION:NOTES:END -->
