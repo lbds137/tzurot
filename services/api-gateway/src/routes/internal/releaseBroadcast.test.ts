@@ -73,23 +73,50 @@ function createMockReqRes(body: Record<string, unknown>) {
 }
 
 describe('POST /api/internal/release-broadcast/:releaseId/pending', () => {
+  const RELEASE_CREATED_AT = new Date('2026-07-15T10:00:00Z');
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.releaseAnnouncement.findUnique.mockResolvedValue({ createdAt: RELEASE_CREATED_AT });
   });
 
-  it('returns the still-pending subset', async () => {
+  it('returns the still-pending, unsuperseded subset', async () => {
     mockPrisma.releaseDeliveryLog.findMany.mockResolvedValueOnce([{ id: LOG_A }]);
     const handler = handleReleaseBroadcastPending(makeDeps());
     const { req, res } = createMockReqRes({ deliveryLogIds: [LOG_A, LOG_B] });
 
     await handler(req, res, vi.fn());
 
+    expect(mockPrisma.releaseAnnouncement.findUnique).toHaveBeenCalledWith({
+      where: { id: RELEASE_ID },
+      select: { createdAt: true },
+    });
     expect(mockPrisma.releaseDeliveryLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { releaseId: RELEASE_ID, id: { in: [LOG_A, LOG_B] }, status: 'pending' },
+        where: {
+          releaseId: RELEASE_ID,
+          id: { in: [LOG_A, LOG_B] },
+          status: 'pending',
+          user: {
+            releaseDeliveries: {
+              none: { release: { createdAt: { gt: RELEASE_CREATED_AT } } },
+            },
+          },
+        },
       })
     );
     expect(res.json).toHaveBeenCalledWith({ pendingDeliveryLogIds: [LOG_A] });
+  });
+
+  it('returns an empty list without querying deliveries when the announcement does not exist', async () => {
+    mockPrisma.releaseAnnouncement.findUnique.mockResolvedValueOnce(null);
+    const handler = handleReleaseBroadcastPending(makeDeps());
+    const { req, res } = createMockReqRes({ deliveryLogIds: [LOG_A] });
+
+    await handler(req, res, vi.fn());
+
+    expect(mockPrisma.releaseDeliveryLog.findMany).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ pendingDeliveryLogIds: [] });
   });
 
   it('rejects an empty id list with 400', async () => {
@@ -348,7 +375,7 @@ describe('POST /api/internal/release-broadcast/:releaseId/deliveries', () => {
         userId: USER_A,
         id: { not: LOG_A },
         status: { not: 'pending' },
-        NOT: { errorCode: 'opted_out' },
+        OR: [{ errorCode: null }, { errorCode: { notIn: ['opted_out', 'superseded'] } }],
       },
       orderBy: { updatedAt: 'desc' },
       select: { status: true },
@@ -530,7 +557,34 @@ describe('POST /api/internal/release-broadcast/:releaseId/deliveries', () => {
     });
   });
 
-  it('auto-disable lookup ignores resweep opted-out rows (no send happened)', async () => {
+  it('splits resweep superseded terminalizations out of the failedPermanent tally', async () => {
+    mockPrisma.releaseDeliveryLog.count.mockResolvedValueOnce(0);
+    mockPrisma.releaseDeliveryLog.groupBy.mockResolvedValueOnce([
+      { status: 'sent', errorCode: null, _count: { _all: 3 } },
+      { status: 'failed_permanent', errorCode: '50007', _count: { _all: 1 } },
+      { status: 'failed_permanent', errorCode: 'superseded', _count: { _all: 2 } },
+    ]);
+    const handler = handleReleaseBroadcastDeliveries(makeDeps());
+    const { req, res } = createMockReqRes({
+      results: [{ deliveryLogId: LOG_A, status: 'sent' }],
+    });
+
+    await handler(req, res, vi.fn());
+
+    const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0] as {
+      summary?: { failedPermanent: number; optedOut: number };
+    };
+    expect(payload.summary).toEqual({
+      version: 'v-test',
+      sent: 3,
+      failedPermanent: 1,
+      failedTransient: 0,
+      failedBotLevel: 0,
+      optedOut: 0,
+    });
+  });
+
+  it('auto-disable lookup ignores resweep opted-out and superseded rows (no send happened)', async () => {
     mockPrisma.releaseDeliveryLog.findUnique.mockResolvedValueOnce({ userId: USER_A });
     mockPrisma.releaseDeliveryLog.findFirst.mockResolvedValueOnce(null);
     const handler = handleReleaseBroadcastDeliveries(makeDeps());
@@ -540,16 +594,15 @@ describe('POST /api/internal/release-broadcast/:releaseId/deliveries', () => {
 
     await handler(req, res, vi.fn());
 
-    // An opted_out terminalization is an eligibility record, not a delivery
-    // event — it must never count toward the two-consecutive-failures streak
-    // (it could silently undo a user's own re-enable).
+    // Administrative resweep terminalizations are not delivery events — they
+    // must never count toward the two-consecutive-failures streak.
     expect(mockPrisma.releaseDeliveryLog.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           userId: USER_A,
           id: { not: LOG_A },
           status: { not: 'pending' },
-          NOT: { errorCode: 'opted_out' },
+          OR: [{ errorCode: null }, { errorCode: { notIn: ['opted_out', 'superseded'] } }],
         },
       })
     );

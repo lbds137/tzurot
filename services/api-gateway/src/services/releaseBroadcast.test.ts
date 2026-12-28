@@ -26,8 +26,14 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   };
 });
 
-const { eligibleThresholds, resolveEligibleRecipients, enqueueBroadcast, BROADCAST_BATCH_SIZE } =
-  await import('./releaseBroadcast.js');
+const {
+  eligibleThresholds,
+  resolveEligibleRecipients,
+  resolvePreviousDms,
+  computeCompletionSummary,
+  enqueueBroadcast,
+  BROADCAST_BATCH_SIZE,
+} = await import('./releaseBroadcast.js');
 
 const USER_A = '423e4567-e89b-42d3-a456-426614174000';
 const USER_B = '523e4567-e89b-42d3-a456-426614174000';
@@ -226,6 +232,7 @@ describe('enqueueBroadcast', () => {
         where: {
           userId: { in: [USER_A, USER_B] },
           releaseId: { not: releaseId },
+          release: { createdAt: { lt: expect.any(Date) } },
           sentMessageId: { not: null },
           messageDeletedAt: null,
         },
@@ -309,5 +316,89 @@ describe('enqueueBroadcast', () => {
     expect(createArg.data.completedAt).toBeInstanceOf(Date);
     expect(prisma.releaseDeliveryLog.createMany).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolvePreviousDms', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('restricts standing DMs to releases created strictly before releaseCreatedAt', async () => {
+    const releaseCreatedAt = new Date('2026-07-15T10:00:00Z');
+    const prisma = makePrisma();
+    prisma.releaseDeliveryLog.findMany.mockResolvedValueOnce([
+      { id: '723e4567-e89b-42d3-a456-426614174000', userId: USER_A, sentMessageId: 'old-msg-1' },
+    ]);
+
+    const result = await resolvePreviousDms(
+      prisma as unknown as PrismaClient,
+      'release-1',
+      releaseCreatedAt,
+      [USER_A, USER_B]
+    );
+
+    expect(prisma.releaseDeliveryLog.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: { in: [USER_A, USER_B] },
+        releaseId: { not: 'release-1' },
+        release: { createdAt: { lt: releaseCreatedAt } },
+        sentMessageId: { not: null },
+        messageDeletedAt: null,
+      },
+      select: { id: true, userId: true, sentMessageId: true },
+      orderBy: { attemptedAt: 'desc' },
+      distinct: ['userId'],
+      take: 2,
+    });
+    expect(result.get(USER_A)).toEqual({
+      deliveryLogId: '723e4567-e89b-42d3-a456-426614174000',
+      messageId: 'old-msg-1',
+    });
+    expect(result.has(USER_B)).toBe(false);
+  });
+
+  it('returns an empty map without querying Prisma when userIds is empty', async () => {
+    const prisma = makePrisma();
+
+    const result = await resolvePreviousDms(
+      prisma as unknown as PrismaClient,
+      'release-1',
+      new Date('2026-07-15T10:00:00Z'),
+      []
+    );
+
+    expect(result.size).toBe(0);
+    expect(prisma.releaseDeliveryLog.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('computeCompletionSummary', () => {
+  it('excludes both opted_out and superseded terminalizations from failedPermanent', async () => {
+    const prisma = {
+      releaseAnnouncement: {
+        findUnique: vi.fn().mockResolvedValue({ version: 'v-summary' }),
+      },
+      releaseDeliveryLog: {
+        groupBy: vi.fn().mockResolvedValue([
+          { status: 'sent', errorCode: null, _count: { _all: 4 } },
+          { status: 'failed_permanent', errorCode: '50007', _count: { _all: 1 } },
+          { status: 'failed_permanent', errorCode: null, _count: { _all: 1 } },
+          { status: 'failed_permanent', errorCode: 'opted_out', _count: { _all: 2 } },
+          { status: 'failed_permanent', errorCode: 'superseded', _count: { _all: 3 } },
+        ]),
+      },
+    };
+
+    const summary = await computeCompletionSummary(prisma as unknown as PrismaClient, 'release-1');
+
+    expect(summary).toEqual({
+      version: 'v-summary',
+      sent: 4,
+      failedPermanent: 2,
+      failedTransient: 0,
+      failedBotLevel: 0,
+      optedOut: 2,
+    });
   });
 });

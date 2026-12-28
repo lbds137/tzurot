@@ -21,8 +21,8 @@ api-gateway /webhooks/github/release ──► changelog classifier (level: majo
                     │
                     ▼
 bot-client DM worker (single replica, concurrency 1)
-        ├─ /pending pre-filter (stall-rerun double-DM guard)
-        ├─ delete previous release DM (one standing note per user)
+        ├─ /pending pre-filter (stall-rerun and supersession guard)
+        ├─ delete previous release DM (one standing note per user, older releases only)
         ├─ send at ~1 DM/sec, opt-out footer appended
         └─ report each outcome immediately → /deliveries ledger
                     │
@@ -69,12 +69,14 @@ All four run in api-gateway, triggered hourly by ai-worker's scheduler through
 - **Bounded transient retry** — a `failed_transient` row is a bot-client-side
   hiccup (rate limit, network, 5xx), not a recipient-side terminal outcome. A
   release's `failed_transient` rows are reopened to `pending` (and their
-  announcement back to incomplete) once the release is past the
-  incomplete-wedge threshold, within a `TRANSIENT_RETRY_WINDOW_MS` (24h)
-  window from the release's creation — so a row gets up to ~24 hourly
-  retries before it stays failed_transient for good. Runs before the
-  incomplete-broadcast sweep so a just-reopened row is re-enqueued in the
-  same run.
+  announcement back to incomplete if it was already completed) once the
+  release is past the incomplete-wedge threshold, within a
+  `TRANSIENT_RETRY_WINDOW_MS` (24h) window from the release's creation — so a
+  row gets up to ~24 hourly retries before it stays failed_transient for good.
+  It is skipped when the user has a delivery row for a newer release (same rule
+  as the bot-level retry), so an older retry does not deliver stale notes or
+  delete a newer standing DM. Runs before the incomplete-broadcast sweep so a
+  just-reopened row is re-enqueued in the same run.
 - **Single bot-level retry** — a `failed_bot_level` row (Discord 20026, the
   bot itself was blocked) is reopened to `pending` once, at least 12 hours
   after its attempt and still inside the 24h window, and stamped
@@ -86,8 +88,12 @@ All four run in api-gateway, triggered hourly by ai-worker's scheduler through
   is the manual path). Zero pending rows → stamped complete (a crash between
   the last transition and the stamp). Pending rows → rows whose user is no
   longer eligible (opted out, auto-disabled, or raised their level above
-  this release) are terminalized (`opted_out`), the rest re-enqueued as
-  fresh batches. Delivery is thereby at-least-once: a row whose report was
+  this release) are terminalized (`opted_out`), and rows whose user already
+  has a delivery row for a newer release are terminalized (`superseded`), so
+  the announcement can still complete; the rest are re-enqueued as fresh
+  batches. Both `/pending` (for stalled or BullMQ-retried batches) and
+  standing-DM lookup (`resolvePreviousDms`, which considers strictly older
+  releases only) enforce the same supersession ordering. Delivery is thereby at-least-once: a row whose report was
   permanently lost gets re-DMed rather than silently dropped — the accepted
   trade, bounded by the worker's /pending pre-filter and single-replica
   topology. That bound is a DESIGN CONSTRAINT, not an incident of the
@@ -113,11 +119,13 @@ Daily scheduled job (`cleanup-notifications-retention`), 90-day handled-only:
   tags (that namespace belongs to GitHub announcements).
 - Completion embed — one per worker-completed blast in the owner channel:
   version, sent, permanent-failed, transient-failed (+ opted-out exclusions
-  when the resweep terminalized any). The same tally is logged at the gateway
-  at flip time (the durable record; the embed is best-effort). A blast whose
-  completion was stamped by the resweep itself logs its full tally at the
-  gateway instead — no embed, because the stamp consumes the completion flip
-  and the sweep has no Discord client.
+  when the resweep terminalized any). Administrative resweep terminalizations
+  (`opted_out` and `superseded`) stay out of `failedPermanent` and the
+  auto-disable streak. The same tally is logged at the gateway at flip time
+  (the durable record; the embed is best-effort). A blast whose completion was
+  stamped by the resweep itself logs its full tally at the gateway instead
+  (including the `superseded` count) — no embed, because the stamp consumes the
+  completion flip and the sweep has no Discord client.
 - Ledger queries — `release_delivery_log` by `releaseId` for per-recipient
   outcomes and error codes.
 

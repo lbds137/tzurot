@@ -22,6 +22,7 @@ import {
   reopenTransientFailures,
   sweepIncompleteBroadcasts,
 } from './releaseReconcile.js';
+import { resolvePreviousDms } from './releaseBroadcast.js';
 
 const USER_A = 'ab1e0000-0000-4000-8000-0000000000a1';
 const USER_B = 'ab1e0000-0000-4000-8000-0000000000b1';
@@ -487,5 +488,302 @@ describe('reopenBotLevelFailures (component, PGLite)', () => {
       recipients: { deliveryLogId: string }[];
     };
     expect(jobData.recipients.map(recipient => recipient.deliveryLogId)).toEqual([rowId]);
+  });
+});
+
+describe('reopenTransientFailures + sweepIncompleteBroadcasts supersession (component, PGLite)', () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const USER_SUPERSEDED = 'ab1e0000-0000-4000-8000-0000000001a1';
+  const USER_RETRY = 'ab1e0000-0000-4000-8000-0000000001b1';
+  const DISCORD_SUPERSEDED = '900000000000000201';
+  const DISCORD_RETRY = '900000000000000202';
+  const queue = {} as Queue;
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+  let seq = 0;
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+    await seedUserWithPersona(prisma, {
+      userId: USER_SUPERSEDED,
+      personaId: 'ab1e0000-0000-4000-8000-0000000021a1',
+      discordId: DISCORD_SUPERSEDED,
+      username: 'supersededuser',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: USER_RETRY,
+      personaId: 'ab1e0000-0000-4000-8000-0000000021b1',
+      discordId: DISCORD_RETRY,
+      username: 'retryuser',
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  beforeEach(async () => {
+    addValidatedJobMock.mockClear();
+    await prisma.releaseDeliveryLog.deleteMany({});
+    await prisma.releaseAnnouncement.deleteMany({});
+  });
+
+  async function seedRelease(options: {
+    ageHours: number;
+    completedHoursAgo?: number | null;
+    rows: {
+      userId: string;
+      status: 'pending' | 'sent' | 'failed_transient' | 'failed_permanent' | 'failed_bot_level';
+      sentMessageId?: string;
+      attemptedHoursAgo?: number;
+    }[];
+  }): Promise<{ releaseId: string; createdAt: Date; rowIds: Record<string, string> }> {
+    seq += 1;
+    const suffix = String(seq).padStart(4, '0');
+    const releaseId = `ab1e0000-0000-4000-8000-0000e1${suffix}00`;
+    const now = Date.now();
+    const createdAt = new Date(now - options.ageHours * HOUR_MS);
+    const completedAt =
+      options.completedHoursAgo === null
+        ? null
+        : new Date(now - (options.completedHoursAgo ?? options.ageHours - 1) * HOUR_MS);
+    await prisma.releaseAnnouncement.create({
+      data: {
+        id: releaseId,
+        version: `v-supersede-${suffix}`,
+        level: 'major',
+        githubReleaseId: `3${suffix}`,
+        body: 'notes',
+        createdAt,
+        completedAt,
+      },
+    });
+    const rowIds: Record<string, string> = {};
+    for (let i = 0; i < options.rows.length; i++) {
+      const row = options.rows[i];
+      const rowId = `ab1e0000-0000-4000-8000-0000f1${suffix}${String(i + 1).padStart(2, '0')}`;
+      await prisma.releaseDeliveryLog.create({
+        data: {
+          id: rowId,
+          releaseId,
+          userId: row.userId,
+          status: row.status,
+          errorCode: row.status === 'failed_transient' ? 'ECONNRESET' : null,
+          sentMessageId: row.sentMessageId ?? null,
+          attemptedAt: new Date(now - (row.attemptedHoursAgo ?? options.ageHours) * HOUR_MS),
+        },
+      });
+      rowIds[row.userId] = rowId;
+    }
+    return { releaseId, createdAt, rowIds };
+  }
+
+  const readRow = (id: string) => prisma.releaseDeliveryLog.findUniqueOrThrow({ where: { id } });
+  const readRelease = (id: string) =>
+    prisma.releaseAnnouncement.findUniqueOrThrow({ where: { id } });
+
+  it('skips the user with a newer release and retries the user without one', async () => {
+    const older = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: 4,
+      rows: [
+        { userId: USER_SUPERSEDED, status: 'failed_transient' },
+        { userId: USER_RETRY, status: 'failed_transient' },
+      ],
+    });
+    const newer = await seedRelease({
+      ageHours: 2,
+      completedHoursAgo: 1,
+      rows: [{ userId: USER_SUPERSEDED, status: 'sent', sentMessageId: 'msg-newer' }],
+    });
+
+    const reopened = await reopenTransientFailures(prisma);
+    await sweepIncompleteBroadcasts({ prisma, queue });
+
+    expect(reopened).toEqual({ announcementsReopened: 1, rowsReopened: 1 });
+    expect(addValidatedJobMock).toHaveBeenCalledTimes(1);
+    const jobData = addValidatedJobMock.mock.calls[0][2] as {
+      releaseId: string;
+      recipients: {
+        deliveryLogId: string;
+        userId: string;
+        previousDm?: { deliveryLogId: string; messageId: string };
+      }[];
+    };
+    expect(jobData.releaseId).toBe(older.releaseId);
+    expect(jobData.recipients).toHaveLength(1);
+    expect(jobData.recipients[0].userId).toBe(USER_RETRY);
+    expect(jobData.recipients[0].deliveryLogId).toBe(older.rowIds[USER_RETRY]);
+    expect(jobData.recipients[0].previousDm).toBeUndefined();
+
+    // Superseded user stays failed_transient on the older release and keeps the newer DM intact.
+    expect((await readRow(older.rowIds[USER_SUPERSEDED])).status).toBe('failed_transient');
+    const newerRow = await readRow(newer.rowIds[USER_SUPERSEDED]);
+    expect(newerRow.sentMessageId).toBe('msg-newer');
+    expect(newerRow.messageDeletedAt).toBeNull();
+
+    // Unsuperseded user is reopened to pending.
+    const retryRow = await readRow(older.rowIds[USER_RETRY]);
+    expect(retryRow.status).toBe('pending');
+    expect(retryRow.errorCode).toBeNull();
+  });
+
+  it('keeps an older completed announcement closed when all its transient rows are superseded', async () => {
+    const older = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: 4,
+      rows: [{ userId: USER_SUPERSEDED, status: 'failed_transient' }],
+    });
+    await seedRelease({
+      ageHours: 2,
+      completedHoursAgo: 1,
+      rows: [{ userId: USER_SUPERSEDED, status: 'sent', sentMessageId: 'msg-newer' }],
+    });
+
+    const reopened = await reopenTransientFailures(prisma);
+    await sweepIncompleteBroadcasts({ prisma, queue });
+
+    expect(reopened).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    expect(addValidatedJobMock).not.toHaveBeenCalled();
+    expect((await readRow(older.rowIds[USER_SUPERSEDED])).status).toBe('failed_transient');
+    expect((await readRelease(older.releaseId)).completedAt).not.toBeNull();
+  });
+
+  it('allows an older release standing DM as previousDm without blocking retry of a middle release', async () => {
+    const earliest = await seedRelease({
+      ageHours: 10,
+      completedHoursAgo: 9,
+      rows: [{ userId: USER_RETRY, status: 'sent', sentMessageId: 'msg-earliest' }],
+    });
+    const middle = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: 4,
+      rows: [{ userId: USER_RETRY, status: 'failed_transient' }],
+    });
+    await seedRelease({
+      ageHours: 2,
+      completedHoursAgo: 1,
+      rows: [{ userId: USER_SUPERSEDED, status: 'sent', sentMessageId: 'msg-newest' }],
+    });
+
+    const reopened = await reopenTransientFailures(prisma);
+    await sweepIncompleteBroadcasts({ prisma, queue });
+
+    expect(reopened).toEqual({ announcementsReopened: 1, rowsReopened: 1 });
+    expect(addValidatedJobMock).toHaveBeenCalledTimes(1);
+    const jobData = addValidatedJobMock.mock.calls[0][2] as {
+      releaseId: string;
+      recipients: {
+        userId: string;
+        previousDm?: { deliveryLogId: string; messageId: string };
+      }[];
+    };
+    expect(jobData.releaseId).toBe(middle.releaseId);
+    expect(jobData.recipients).toHaveLength(1);
+    expect(jobData.recipients[0].userId).toBe(USER_RETRY);
+    expect(jobData.recipients[0].previousDm).toEqual({
+      deliveryLogId: earliest.rowIds[USER_RETRY],
+      messageId: 'msg-earliest',
+    });
+  });
+
+  it('terminalizes superseded pending rows on a wedged announcement and re-enqueues only unsuperseded users', async () => {
+    const wedged = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: null,
+      rows: [
+        { userId: USER_SUPERSEDED, status: 'pending' },
+        { userId: USER_RETRY, status: 'pending' },
+      ],
+    });
+    await seedRelease({
+      ageHours: 2,
+      completedHoursAgo: 1,
+      rows: [{ userId: USER_SUPERSEDED, status: 'sent', sentMessageId: 'msg-newer' }],
+    });
+
+    await sweepIncompleteBroadcasts({ prisma, queue });
+
+    const supersededRow = await readRow(wedged.rowIds[USER_SUPERSEDED]);
+    expect(supersededRow.status).toBe('failed_permanent');
+    expect(supersededRow.errorCode).toBe('superseded');
+    expect((await readRow(wedged.rowIds[USER_RETRY])).status).toBe('pending');
+    expect(addValidatedJobMock).toHaveBeenCalledTimes(1);
+    const jobData = addValidatedJobMock.mock.calls[0][2] as {
+      recipients: { userId: string }[];
+    };
+    expect(jobData.recipients.map(recipient => recipient.userId)).toEqual([USER_RETRY]);
+  });
+
+  it('stamps a wedged announcement complete when every remaining pending row is superseded', async () => {
+    const wedged = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: null,
+      rows: [{ userId: USER_SUPERSEDED, status: 'pending' }],
+    });
+    await seedRelease({
+      ageHours: 2,
+      completedHoursAgo: 1,
+      rows: [{ userId: USER_SUPERSEDED, status: 'sent', sentMessageId: 'msg-newer' }],
+    });
+
+    const summary = await sweepIncompleteBroadcasts({ prisma, queue });
+
+    const supersededRow = await readRow(wedged.rowIds[USER_SUPERSEDED]);
+    expect(supersededRow.status).toBe('failed_permanent');
+    expect(supersededRow.errorCode).toBe('superseded');
+    expect((await readRelease(wedged.releaseId)).completedAt).not.toBeNull();
+    expect(summary.reEnqueued).toEqual([]);
+    expect(summary.stamped).toHaveLength(1);
+    expect(addValidatedJobMock).not.toHaveBeenCalled();
+  });
+
+  it('resolvePreviousDms never returns a standing DM from a newer release', async () => {
+    const older = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: 4,
+      rows: [{ userId: USER_SUPERSEDED, status: 'failed_transient' }],
+    });
+    await seedRelease({
+      ageHours: 2,
+      completedHoursAgo: 1,
+      rows: [{ userId: USER_SUPERSEDED, status: 'sent', sentMessageId: 'msg-newer' }],
+    });
+
+    const previousDms = await resolvePreviousDms(prisma, older.releaseId, older.createdAt, [
+      USER_SUPERSEDED,
+    ]);
+
+    expect(previousDms.size).toBe(0);
+  });
+
+  it('reopens unsuperseded failed_transient rows on an already-incomplete announcement', async () => {
+    const incomplete = await seedRelease({
+      ageHours: 5,
+      completedHoursAgo: null,
+      rows: [
+        { userId: USER_SUPERSEDED, status: 'failed_transient' },
+        { userId: USER_RETRY, status: 'pending' },
+      ],
+    });
+
+    const reopened = await reopenTransientFailures(prisma);
+    await sweepIncompleteBroadcasts({ prisma, queue });
+
+    expect(reopened).toEqual({ announcementsReopened: 0, rowsReopened: 1 });
+    expect((await readRow(incomplete.rowIds[USER_SUPERSEDED])).status).toBe('pending');
+    expect((await readRow(incomplete.rowIds[USER_RETRY])).status).toBe('pending');
+    expect(addValidatedJobMock).toHaveBeenCalledTimes(1);
+    const jobData = addValidatedJobMock.mock.calls[0][2] as {
+      releaseId: string;
+      recipients: { userId: string }[];
+    };
+    expect(jobData.releaseId).toBe(incomplete.releaseId);
+    expect(jobData.recipients.map(recipient => recipient.userId).sort()).toEqual(
+      [USER_RETRY, USER_SUPERSEDED].sort()
+    );
   });
 });

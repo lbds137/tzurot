@@ -50,6 +50,7 @@ import {
   MAX_RESWEEPS_PER_RUN,
   INCOMPLETE_WEDGE_THRESHOLD_MS,
   TRANSIENT_RETRY_WINDOW_MS,
+  MAX_TRANSIENT_REOPENS_PER_RUN,
   BOT_LEVEL_RETRY_DELAY_MS,
   MAX_BOT_LEVEL_REOPENS_PER_RUN,
   type FetchGitHubReleases,
@@ -297,12 +298,14 @@ describe('sweepIncompleteBroadcasts', () => {
   const RELEASE_ID = '123e4567-e89b-42d3-a456-426614174000';
   const USER_A = '223e4567-e89b-42d3-a456-426614174000';
   const USER_B = '323e4567-e89b-42d3-a456-426614174000';
+  const WEDGED_CREATED_AT = new Date(NOW.getTime() - 2 * 60 * 60 * 1000);
 
   function makePrisma(overrides: {
-    wedged?: { id: string; version: string; body: string; level: string }[];
+    wedged?: { id: string; version: string; body: string; level: string; createdAt: Date }[];
     totalRows?: number;
     pendingRows?: { id: string; userId: string; user: { discordId: string } }[];
     enabledUserIds?: string[];
+    supersededUserIds?: string[];
   }) {
     return {
       releaseAnnouncement: {
@@ -311,7 +314,10 @@ describe('sweepIncompleteBroadcasts', () => {
       },
       releaseDeliveryLog: {
         count: vi.fn().mockResolvedValue(overrides.totalRows ?? 0),
-        findMany: vi.fn().mockResolvedValue(overrides.pendingRows ?? []),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce(overrides.pendingRows ?? [])
+          .mockResolvedValue((overrides.supersededUserIds ?? []).map(userId => ({ userId }))),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       user: {
@@ -321,7 +327,13 @@ describe('sweepIncompleteBroadcasts', () => {
   }
 
   const queue = {} as Queue;
-  const wedgedAnnouncement = { id: RELEASE_ID, version: 'v-wedged', body: 'notes', level: 'minor' };
+  const wedgedAnnouncement = {
+    id: RELEASE_ID,
+    version: 'v-wedged',
+    body: 'notes',
+    level: 'minor',
+    createdAt: WEDGED_CREATED_AT,
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -493,6 +505,9 @@ describe('sweepIncompleteBroadcasts', () => {
     });
     await sweepIncompleteBroadcasts({ prisma: prisma as unknown as PrismaClient, queue });
 
+    expect(resolvePreviousDmsMock).toHaveBeenCalledWith(prisma, RELEASE_ID, WEDGED_CREATED_AT, [
+      USER_A,
+    ]);
     const payload = addValidatedJobMock.mock.calls[0][2] as {
       recipients: { previousDm?: { deliveryLogId: string; messageId: string } }[];
     };
@@ -500,6 +515,70 @@ describe('sweepIncompleteBroadcasts', () => {
       deliveryLogId: 'old-row',
       messageId: 'old-msg',
     });
+  });
+
+  it('terminalizes pending rows superseded by a newer release and re-enqueues only unsuperseded users', async () => {
+    const prisma = makePrisma({
+      wedged: [wedgedAnnouncement],
+      totalRows: 2,
+      pendingRows: [
+        { id: 'row-a', userId: USER_A, user: { discordId: '111' } },
+        { id: 'row-b', userId: USER_B, user: { discordId: '222' } },
+      ],
+      enabledUserIds: [USER_A, USER_B],
+      supersededUserIds: [USER_B],
+    });
+    prisma.releaseDeliveryLog.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const summary = await sweepIncompleteBroadcasts({
+      prisma: prisma as unknown as PrismaClient,
+      queue,
+    });
+
+    expect(prisma.releaseDeliveryLog.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['row-b'] }, status: 'pending' },
+      data: {
+        status: 'failed_permanent',
+        errorCode: 'superseded',
+        attemptedAt: NOW,
+      },
+    });
+    expect(summary.optedOutTerminalized).toBe(0);
+    expect(summary.reEnqueued).toEqual(['v-wedged']);
+    expect(addValidatedJobMock).toHaveBeenCalledTimes(1);
+    const payload = addValidatedJobMock.mock.calls[0][2] as {
+      recipients: { deliveryLogId: string }[];
+    };
+    expect(payload.recipients.map(recipient => recipient.deliveryLogId)).toEqual(['row-a']);
+  });
+
+  it('stamps the announcement complete when every remaining pending row is superseded', async () => {
+    const prisma = makePrisma({
+      wedged: [wedgedAnnouncement],
+      totalRows: 1,
+      pendingRows: [{ id: 'row-b', userId: USER_B, user: { discordId: '222' } }],
+      enabledUserIds: [USER_B],
+      supersededUserIds: [USER_B],
+    });
+    prisma.releaseDeliveryLog.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const summary = await sweepIncompleteBroadcasts({
+      prisma: prisma as unknown as PrismaClient,
+      queue,
+    });
+
+    expect(summary.stamped).toEqual(['v-wedged']);
+    expect(summary.reEnqueued).toEqual([]);
+    expect(summary.optedOutTerminalized).toBe(0);
+    expect(addValidatedJobMock).not.toHaveBeenCalled();
+    expect(prisma.releaseAnnouncement.updateMany).toHaveBeenCalledWith({
+      where: { id: RELEASE_ID, completedAt: null },
+      data: { completedAt: NOW },
+    });
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ releaseId: RELEASE_ID, superseded: 1 }),
+      expect.stringContaining('stamped completion')
+    );
   });
 
   it('splits a large pending set into 50-recipient batches', async () => {
@@ -525,6 +604,7 @@ describe('sweepIncompleteBroadcasts', () => {
       version: `v-${i}`,
       body: 'notes',
       level: 'major',
+      createdAt: WEDGED_CREATED_AT,
     }));
     const prisma = makePrisma({ wedged, totalRows: 0, pendingRows: [] });
     const summary = await sweepIncompleteBroadcasts({
@@ -538,14 +618,29 @@ describe('sweepIncompleteBroadcasts', () => {
 });
 
 describe('reopenTransientFailures', () => {
+  const CANDIDATE_CREATED_AT = new Date(NOW.getTime() - 4 * 60 * 60 * 1000);
+  const owed = { status: 'failed_transient' as const };
+  const eligible = {
+    ...owed,
+    user: {
+      releaseDeliveries: { none: { release: { createdAt: { gt: CANDIDATE_CREATED_AT } } } },
+    },
+  };
+
   function makePrisma(
     overrides: {
       announcementUpdateCount?: number;
       rowUpdateCount?: number;
+      candidates?: { id: string; createdAt: Date }[];
     } = {}
   ) {
     return {
       releaseAnnouncement: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue(
+            overrides.candidates ?? [{ id: 'release-1', createdAt: CANDIDATE_CREATED_AT }]
+          ),
         updateMany: vi.fn().mockResolvedValue({ count: overrides.announcementUpdateCount ?? 1 }),
       },
       releaseDeliveryLog: {
@@ -568,28 +663,73 @@ describe('reopenTransientFailures', () => {
     lt: new Date(NOW.getTime() - INCOMPLETE_WEDGE_THRESHOLD_MS),
   };
 
-  it('re-opens completed announcements with a failed_transient row, back to incomplete', async () => {
+  it('re-opens completed announcements with an unsuperseded failed_transient row, back to incomplete', async () => {
     const prisma = makePrisma();
 
     await reopenTransientFailures(prisma as unknown as PrismaClient);
 
-    expect(prisma.releaseAnnouncement.updateMany).toHaveBeenCalledWith({
+    expect(prisma.releaseAnnouncement.findMany).toHaveBeenCalledWith({
       where: {
         createdAt: expectedCreatedAt,
-        completedAt: { not: null },
-        deliveries: { some: { status: 'failed_transient' } },
+        deliveries: { some: owed },
       },
+      select: { id: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_TRANSIENT_REOPENS_PER_RUN,
+    });
+    expect(prisma.releaseAnnouncement.updateMany).toHaveBeenCalledWith({
+      where: { id: 'release-1', completedAt: { not: null }, deliveries: { some: eligible } },
       data: { completedAt: null },
     });
   });
 
-  it('re-opens failed_transient rows to pending with errorCode cleared', async () => {
+  it('re-opens unsuperseded failed_transient rows to pending with errorCode cleared', async () => {
     const prisma = makePrisma();
 
     await reopenTransientFailures(prisma as unknown as PrismaClient);
 
     expect(prisma.releaseDeliveryLog.updateMany).toHaveBeenCalledWith({
-      where: { status: 'failed_transient', release: { createdAt: expectedCreatedAt } },
+      where: { releaseId: 'release-1', ...eligible },
+      data: { status: 'pending', errorCode: null },
+    });
+  });
+
+  it('touches neither updateMany when no release has a failed_transient row in the window', async () => {
+    const prisma = makePrisma({ candidates: [] });
+
+    const result = await reopenTransientFailures(prisma as unknown as PrismaClient);
+
+    expect(result).toEqual({ announcementsReopened: 0, rowsReopened: 0 });
+    expect(prisma.releaseAnnouncement.updateMany).not.toHaveBeenCalled();
+    expect(prisma.releaseDeliveryLog.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('filters each candidate release by its own createdAt when multiple releases are in the window', async () => {
+    const newerCreatedAt = new Date(NOW.getTime() - 2 * 60 * 60 * 1000);
+    const olderCreatedAt = new Date(NOW.getTime() - 6 * 60 * 60 * 1000);
+    const prisma = makePrisma({
+      candidates: [
+        { id: 'release-newer', createdAt: newerCreatedAt },
+        { id: 'release-older', createdAt: olderCreatedAt },
+      ],
+    });
+
+    await reopenTransientFailures(prisma as unknown as PrismaClient);
+
+    expect(prisma.releaseDeliveryLog.updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        releaseId: 'release-newer',
+        status: 'failed_transient',
+        user: { releaseDeliveries: { none: { release: { createdAt: { gt: newerCreatedAt } } } } },
+      },
+      data: { status: 'pending', errorCode: null },
+    });
+    expect(prisma.releaseDeliveryLog.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        releaseId: 'release-older',
+        status: 'failed_transient',
+        user: { releaseDeliveries: { none: { release: { createdAt: { gt: olderCreatedAt } } } } },
+      },
       data: { status: 'pending', errorCode: null },
     });
   });
