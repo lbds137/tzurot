@@ -18,6 +18,7 @@ import {
   assertNotesFinalized,
   assertNoUnapprovedBroadcast,
 } from './publish.js';
+import { BREAKING_CHANGES_DRAFT_COMMENT } from './notes-format.js';
 
 describe('assertNotesFinalized', () => {
   it('accepts a finalized compare trailer matching the tag', () => {
@@ -117,6 +118,11 @@ describe('assertNoUnapprovedBroadcast', () => {
   it('does not throw on Breaking-Changes-like text in the preamble before any H3', () => {
     const notes = 'Breaking Changes: none\n\n### Features\n- y\n';
     expect(() => assertNoUnapprovedBroadcast(notes, false)).not.toThrow();
+  });
+
+  it('throws when Breaking Changes contains only the unremoved draft HTML comment (fail-safe mirror)', () => {
+    const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n### Features\n- y\n`;
+    expect(() => assertNoUnapprovedBroadcast(notes, false)).toThrow(/--broadcast-all/);
   });
 });
 

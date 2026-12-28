@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { RELEASE_LEVEL_SECTIONS } from '@tzurot/common-types/constants/releaseNotes';
 import chalk from 'chalk';
+import { hasNonEmptyMajorSection } from './notes-format.js';
 
 /**
  * The prerelease identifiers where the "newest holds latest, demote the
@@ -29,11 +30,6 @@ import chalk from 'chalk';
  * (with or without a numeric suffix). A stable `X.Y.Z` tag has no match.
  */
 const PRERELEASE_CHANNEL_RE = /-(?:alpha|beta|rc)(?:[.-]?\d+)?$/i;
-
-/** H3 category heading in Conventional-Changelog release notes. */
-const H3_HEADING_RE = /^###[ \t]+(\S.*)$/;
-/** The compare-link trailer line, excluded from every section by the classifier. */
-const TRAILER_RE = /^\*\*full changelog\*\*:/i;
 
 export interface PublishOptions {
   /** Path to the release-notes markdown (Conventional-Changelog body). */
@@ -104,26 +100,7 @@ export function assertNotesFinalized(notes: string, tag: string): void {
  * notify level. Refuses unless `broadcastAll` is true.
  */
 export function assertNoUnapprovedBroadcast(notes: string, broadcastAll: boolean): void {
-  const majorHeading = RELEASE_LEVEL_SECTIONS.major.toLowerCase();
-  let inMajorSection = false;
-  let hasMajorContent = false;
-
-  for (const line of notes.split(/\r?\n/)) {
-    if (TRAILER_RE.test(line.trim())) {
-      continue;
-    }
-    const heading = H3_HEADING_RE.exec(line);
-    if (heading !== null) {
-      inMajorSection = heading[1].trim().toLowerCase() === majorHeading;
-      continue;
-    }
-    if (inMajorSection && line.trim() !== '') {
-      hasMajorContent = true;
-      break;
-    }
-  }
-
-  if (!hasMajorContent) {
+  if (!hasNonEmptyMajorSection(notes)) {
     return;
   }
   if (!broadcastAll) {

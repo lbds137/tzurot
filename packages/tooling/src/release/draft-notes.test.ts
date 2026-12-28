@@ -8,6 +8,7 @@ vi.mock('./github-prs.js', () => ({
 
 import { draftNotes } from './draft-notes.js';
 import { discoverPrevTag, tagTimestamp, listMergedPrsSince } from './github-prs.js';
+import { BREAKING_CHANGES_DRAFT_COMMENT } from './notes-format.js';
 
 const mockedDiscoverPrevTag = vi.mocked(discoverPrevTag);
 const mockedTagTimestamp = vi.mocked(tagTimestamp);
@@ -111,5 +112,38 @@ describe('draftNotes', () => {
     expect(stderr).toContain('Drafted notes for 2 PRs');
     expect(stderr).toContain('1 unparseable');
     expect(stdout).toContain('### Unparseable');
+  });
+
+  it('emits a stderr warning (not leaked to stdout) and includes the HTML draft comment when a breaking PR is in range', () => {
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(prisma)!: rename column', mergedAt: '2026-04-22T11:00:00Z' },
+      { number: 870, title: 'fix(bot): Y', mergedAt: '2026-04-22T12:00:00Z' },
+    ]);
+
+    draftNotes({});
+
+    expect(stdout).toContain(BREAKING_CHANGES_DRAFT_COMMENT);
+    expect(stdout).not.toContain('routed under "Breaking Changes"');
+    expect(stderr).toContain('1 PR routed under "Breaking Changes"');
+    expect(stderr).toContain('USER-FACING');
+    expect(stderr).toContain('--broadcast-all');
+    expect(stderr).toContain('Database Migrations');
+  });
+
+  it('emits no Breaking Changes stderr warning when no breaking PR is in range', () => {
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(ai): X', mergedAt: '2026-04-22T11:00:00Z' },
+      { number: 870, title: 'fix(bot): Y', mergedAt: '2026-04-22T12:00:00Z' },
+    ]);
+
+    draftNotes({});
+
+    expect(stdout).not.toContain(BREAKING_CHANGES_DRAFT_COMMENT);
+    expect(stderr).not.toContain('Breaking Changes');
+    expect(stderr).not.toContain('--broadcast-all');
   });
 });

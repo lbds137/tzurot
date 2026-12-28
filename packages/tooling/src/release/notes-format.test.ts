@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  BREAKING_CHANGES_DRAFT_COMMENT,
   parseConventional,
   formatLineItem,
   groupBySections,
+  hasNonEmptyMajorSection,
   renderMarkdown,
   type MergedPr,
 } from './notes-format.js';
@@ -234,5 +236,70 @@ describe('renderMarkdown', () => {
     const grouped = groupBySections([pr(1, 'chore: minor')]);
     const md = renderMarkdown(grouped, OPTIONS);
     expect(md).toContain('WARNING');
+  });
+
+  it('emits BREAKING_CHANGES_DRAFT_COMMENT under ### Breaking Changes before the first bullet', () => {
+    const grouped = groupBySections([
+      pr(1, 'feat(api)!: remove legacy endpoint'),
+      pr(2, 'feat(ai): normal'),
+    ]);
+    const md = renderMarkdown(grouped, OPTIONS);
+
+    const headingIdx = md.indexOf('### Breaking Changes');
+    const commentIdx = md.indexOf(BREAKING_CHANGES_DRAFT_COMMENT);
+    const bulletIdx = md.indexOf('- **api:** remove legacy endpoint (#1)');
+    expect(headingIdx).toBeGreaterThanOrEqual(0);
+    expect(commentIdx).toBeGreaterThan(headingIdx);
+    expect(bulletIdx).toBeGreaterThan(commentIdx);
+  });
+
+  it('omits BREAKING_CHANGES_DRAFT_COMMENT when no breaking PRs exist', () => {
+    const grouped = groupBySections([pr(1, 'feat(ai): normal'), pr(2, 'fix(bot): bugfix')]);
+    const md = renderMarkdown(grouped, OPTIONS);
+
+    expect(md).not.toContain(BREAKING_CHANGES_DRAFT_COMMENT);
+    expect(md).not.toContain('### Breaking Changes');
+  });
+});
+
+describe('hasNonEmptyMajorSection', () => {
+  it('returns true for a populated Breaking Changes section', () => {
+    const notes = '### Breaking Changes\n\n- **api:** remove x (#1)\n\n### Features\n- y\n';
+    expect(hasNonEmptyMajorSection(notes)).toBe(true);
+  });
+
+  it('matches lowercase ### breaking changes headings', () => {
+    const notes = '### breaking changes\n- lower (#1)\n';
+    expect(hasNonEmptyMajorSection(notes)).toBe(true);
+  });
+
+  it('returns false when Breaking Changes has only blank lines before the next heading', () => {
+    const notes = '### Breaking Changes\n\n   \n### Features\n- y\n';
+    expect(hasNonEmptyMajorSection(notes)).toBe(false);
+  });
+
+  it('returns false when Breaking Changes is followed only by the Full Changelog trailer', () => {
+    const notes = '### Breaking Changes\n\n**Full Changelog**: https://x/compare/v1...v2\n';
+    expect(hasNonEmptyMajorSection(notes)).toBe(false);
+  });
+
+  it('returns true with CRLF line endings', () => {
+    const notes = '### Breaking Changes\r\n\r\n- x (#1)\r\n';
+    expect(hasNonEmptyMajorSection(notes)).toBe(true);
+  });
+
+  it('returns true when the heading uses a tab and trailing spaces', () => {
+    const notes = '###\tBreaking Changes   \n- x (#1)\n';
+    expect(hasNonEmptyMajorSection(notes)).toBe(true);
+  });
+
+  it('ignores H2 headings and preamble text before any H3', () => {
+    expect(hasNonEmptyMajorSection('## Breaking Changes\n- x (#1)\n')).toBe(false);
+    expect(hasNonEmptyMajorSection('Breaking Changes: none\n\n### Features\n- y\n')).toBe(false);
+  });
+
+  it('returns true when Breaking Changes contains only an HTML comment (fail-safe mirror)', () => {
+    const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n### Features\n- y\n`;
+    expect(hasNonEmptyMajorSection(notes)).toBe(true);
   });
 });
