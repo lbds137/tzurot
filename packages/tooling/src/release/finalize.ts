@@ -6,9 +6,15 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import chalk from 'chalk';
 import { isPrereleaseVersion } from './publish.js';
+
+const DEVELOP_REF = 'refs/heads/develop';
+const ORIGIN_DEVELOP = 'origin/develop';
 
 export interface FinalizeOptions {
   dryRun?: boolean;
@@ -61,19 +67,60 @@ async function confirmInteractively(prompt: string): Promise<boolean> {
 }
 
 /**
- * Assert tracked files are clean. Uses `--untracked-files=no` so stray
- * untracked files (scratch notes, build artifacts, `.env.local`) don't
- * block the command — git checkout only fails on untracked files when
- * one would collide with a tracked file in the target branch, which is
- * rare and git will refuse loudly if it happens anyway. The 99% case is
- * "untracked file sits there harmlessly," so scoping to tracked-only
- * makes the check match the actual risk surface.
+ * Locate a non-prunable worktree currently holding `refs/heads/develop` from
+ * `git worktree list --porcelain` output. Returns `null` if no worktree has
+ * `develop` checked out. Locked worktrees are still included because git
+ * refuses to check out `develop` elsewhere regardless of lock state.
  */
-function assertCleanWorkingTree(): void {
-  const status = git(['status', '--porcelain', '--untracked-files=no']);
+export function findDevelopWorktree(porcelainOutput: string): string | null {
+  let currentPath: string | null = null;
+  let currentBranch: string | null = null;
+  let isPrunable = false;
+
+  const flush = (): string | null => {
+    if (currentPath !== null && currentBranch === DEVELOP_REF && !isPrunable) {
+      return currentPath;
+    }
+    return null;
+  };
+
+  for (const line of porcelainOutput.split(/\r?\n/)) {
+    if (line === '') {
+      const match = flush();
+      if (match !== null) return match;
+      currentPath = null;
+      currentBranch = null;
+      isPrunable = false;
+      continue;
+    }
+    if (line.startsWith('worktree ')) {
+      const match = flush();
+      if (match !== null) return match;
+      currentPath = line.slice('worktree '.length);
+      currentBranch = null;
+      isPrunable = false;
+    } else if (line.startsWith('branch ')) {
+      currentBranch = line.slice('branch '.length);
+    } else if (line === 'prunable' || line.startsWith('prunable ')) {
+      isPrunable = true;
+    }
+  }
+
+  return flush();
+}
+
+/**
+ * Assert tracked files are clean in the target worktree. Uses
+ * `--untracked-files=no` so stray untracked files (scratch notes, build
+ * artifacts, `.env.local`) don't block the command — rebase only fails on
+ * untracked files when one would collide with a tracked file, which git
+ * refuses loudly anyway.
+ */
+function assertCleanWorkingTree(worktreePath: string): void {
+  const status = git(['-C', worktreePath, 'status', '--porcelain', '--untracked-files=no']);
   if (status.length > 0) {
     throw new Error(
-      'Working tree has uncommitted tracked changes (staged or unstaged). Commit or stash them before running release:finalize.'
+      `Worktree '${worktreePath}' (holding develop) has uncommitted tracked changes (staged or unstaged). Commit or stash them before running release:finalize.`
     );
   }
 }
@@ -93,18 +140,18 @@ function commitsMainAheadOfDevelop(): number {
 }
 
 /**
- * Run the rebase step with conflict-safe teardown: if rebase throws, try
- * to `--abort` so the user lands back on develop at the pre-rebase tip,
- * then re-throw the original error. A secondary abort failure is
- * swallowed to avoid clobbering the primary error message.
+ * Run the rebase step in `worktreePath` with conflict-safe teardown: if rebase
+ * throws, try to `--abort` so the worktree lands back at its pre-rebase tip,
+ * then re-throw the original error. A secondary abort failure is swallowed to
+ * avoid clobbering the primary error message.
  */
-function rebaseOrAbortCleanly(): void {
+function rebaseOrAbortCleanly(worktreePath: string): void {
   try {
-    git(['rebase', 'origin/main']);
+    git(['-C', worktreePath, 'rebase', 'origin/main']);
   } catch (err) {
     console.error(chalk.red('Rebase failed — aborting to leave develop at original tip.'));
     try {
-      git(['rebase', '--abort']);
+      git(['-C', worktreePath, 'rebase', '--abort']);
     } catch {
       // Secondary failure — original error is what matters.
     }
@@ -129,44 +176,6 @@ async function shouldProceedWithForcePush(yes: boolean): Promise<boolean> {
 }
 
 /**
- * Return the current branch name, or `''` if git can't resolve it
- * (detached HEAD, missing upstream, etc.). Best-effort — callers treat
- * `''` as "no branch info available" and silently skip downstream uses.
- *
- * Note: `git rev-parse --abbrev-ref HEAD` does NOT throw in detached
- * HEAD state — it outputs the literal string `HEAD`. Translate that to
- * `''` so downstream drift messages don't recommend `git checkout HEAD`
- * (which means something different from "return to your previous branch").
- */
-function captureCurrentBranch(): string {
-  try {
-    const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-    return branch === 'HEAD' ? '' : branch;
-  } catch {
-    return '';
-  }
-}
-
-/**
- * If an error left us on a different branch than we started on, log a
- * hint so the user can orient themselves quickly. Git's own error
- * messages say nothing about HEAD position, and `git status` after an
- * unexpected failure is easy to miss. Best-effort: rev-parse failures
- * are swallowed so this helper never shadows the primary error.
- */
-function reportBranchDrift(startBranch: string): void {
-  const currentBranch = captureCurrentBranch();
-  if (currentBranch !== '' && currentBranch !== startBranch) {
-    console.error(
-      chalk.yellow(
-        `Note: you started on '${startBranch}' but are now on '${currentBranch}'. ` +
-          `Run \`git checkout ${startBranch}\` to return.`
-      )
-    );
-  }
-}
-
-/**
  * Check whether main has commits ahead of develop. Returns `'noop'` when
  * develop already contains every main commit (exit early) or `'proceed'`
  * when a rebase is needed. Reads the remote-tracking refs, so the caller
@@ -184,14 +193,12 @@ function checkAheadCount(): 'noop' | 'proceed' {
 }
 
 /**
- * True only when local `develop` (as checked out right now) is already the
- * result of a completed finalize: it contains every commit on `origin/main`
- * AND holds every commit `origin/develop` has. Used to make
- * `runCheckoutRebasePushSequence` re-entrant: a retry after a partial run
+ * True only when local `develop` (checked out in `worktreePath`, or HEAD when
+ * omitted) is already the result of a completed finalize: it contains every
+ * commit on `origin/main` AND holds every commit `origin/develop` has. Used to
+ * make `finalizeInExistingWorktree` re-entrant: a retry after a partial run
  * (rebase succeeded, push failed) would otherwise abort the `pull --ff-only
- * origin develop` step with "Not possible to fast-forward" — the rebase
- * already moved local develop past what origin/develop knows about, which is
- * exactly what a ff-only pull refuses.
+ * origin develop` step with "Not possible to fast-forward".
  *
  * BOTH checks are required, and neither alone is enough:
  * - `merge-base --is-ancestor origin/main HEAD` alone doesn't prove
@@ -201,84 +208,146 @@ function checkAheadCount(): 'noop' | 'proceed' {
  *   rebase onto main actually happened — HEAD could simply be an ordinary
  *   ancestor of origin/develop with main never rebased in at all.
  *
- * `merge-base --is-ancestor` signals via EXIT CODE (not stdout), so it's
- * wrapped in try/catch — `git()` throws on any non-zero exit, which is
- * exactly "not an ancestor" here. Any git error on EITHER check is treated as
- * "unanswerable" and returns `false` — the safe direction is the existing
- * loud pull failure, never a silently-skipped precondition.
+ * Any git error on EITHER check is treated as "unanswerable" and returns
+ * `false` — the safe direction is the existing loud pull failure, never a
+ * silently-skipped precondition.
  *
  * Pinned by `finalize.test.ts`: resumable state skips the pull; a genuinely
  * diverged develop (cherry non-empty) still runs the pull; and a
  * `merge-base --is-ancestor` failure also still runs the pull.
  */
-export function isAlreadyRebasedOntoMain(): boolean {
+export function isAlreadyRebasedOntoMain(worktreePath?: string): boolean {
+  const prefix = worktreePath !== undefined ? ['-C', worktreePath] : [];
   try {
-    git(['merge-base', '--is-ancestor', 'origin/main', 'HEAD']);
+    git([...prefix, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD']);
   } catch {
     return false;
   }
   try {
-    return git(['cherry', 'HEAD', 'origin/develop']) === '';
+    return git([...prefix, 'cherry', 'HEAD', ORIGIN_DEVELOP]) === '';
   } catch {
     return false;
   }
 }
 
 /**
- * The sequence of writes that the finalize runs (or previews, in dry-run):
- * sync main locally, switch to develop, pull, rebase onto main, force-push.
- *
- * Explicit `origin <branch>` refspecs on pulls avoid depending on upstream
- * tracking being configured (usually is, but a fresh clone or manually-reset
- * branch can be missing the link). Explicit `origin develop` on push guards
- * against the unlikely case where `checkout develop` landed on an unexpected
- * branch — push refuses rather than silently pushing the wrong tracking ref.
+ * Finalize inside the existing worktree holding `refs/heads/develop`, without
+ * checking out `main` or `develop` in the invoking tree. The force-push runs
+ * from the invoking checkout so `.husky/pre-push` finds installed tooling.
  */
-function runCheckoutRebasePushSequence(dryRun: boolean): void {
-  // Sync main locally. Nice-to-have: keeps the local main pointer matching
-  // origin/main; not strictly required since rebase uses the remote-tracking
-  // ref directly.
-  console.log(chalk.dim('Syncing main...'));
-  planStep(['checkout', 'main'], dryRun);
-  planStep(['pull', '--ff-only', 'origin', 'main'], dryRun);
-
-  // Switch back to develop and pull. The ff-only pull fails loudly if the
-  // local tip has diverged from origin/develop — better than a surprise
-  // mid-rebase. Skipped on a RESUMED finalize (rebase already landed, only
-  // the push failed last time).
-  //
-  // The predicate is evaluated in dry-run too, since both its checks are
-  // read-only. Note the preview is only exact when the caller already sits
-  // on develop: dry-run does not execute the `checkout develop` above, so
-  // the predicate reads whatever branch HEAD is on. That errs toward
-  // reporting the pull (a foreign HEAD generally leaves origin/develop
-  // commits it lacks, so `cherry` is non-empty), which is the same loud
-  // direction every other unanswerable case takes.
-  console.log(chalk.dim('Syncing develop and rebasing onto main...'));
-  planStep(['checkout', 'develop'], dryRun);
-  if (isAlreadyRebasedOntoMain()) {
+function finalizeInExistingWorktree(worktreePath: string, dryRun: boolean): void {
+  console.log(
+    chalk.dim(`Syncing develop in worktree '${worktreePath}' and rebasing onto origin/main...`)
+  );
+  if (isAlreadyRebasedOntoMain(worktreePath)) {
     console.log(
       chalk.dim(
         '  develop already contains main and holds every origin/develop commit — skipping the ff-only pull (resumed finalize)'
       )
     );
   } else {
-    planStep(['pull', '--ff-only', 'origin', 'develop'], dryRun);
+    planStep(['-C', worktreePath, 'pull', '--ff-only', 'origin', 'develop'], dryRun);
   }
 
-  // Can't use planStep for rebase: it needs try/catch for --abort teardown
-  // on conflicts. Dry-run branch mirrors planStep's output format manually
-  // to keep the preview consistent.
   if (dryRun) {
-    console.log(chalk.dim('  [dry-run] git rebase origin/main'));
+    console.log(chalk.dim(`  [dry-run] git -C ${worktreePath} rebase origin/main`));
   } else {
-    rebaseOrAbortCleanly();
+    rebaseOrAbortCleanly(worktreePath);
   }
 
   // Force-push with --force-with-lease (never raw --force) so a concurrent
   // push from someone else refuses instead of clobbering it.
   console.log(chalk.dim('Force-pushing develop...'));
   planStep(['push', '--force-with-lease', 'origin', 'develop'], dryRun);
+}
+
+/**
+ * Best-effort update of an unchecked-out local `refs/heads/develop` ref when
+ * it still points at `originDevelopSha`. Leaves diverged or absent local refs
+ * untouched so no local commits are lost.
+ */
+function syncUncheckedOutLocalDevelop(originDevelopSha: string, rebasedSha: string): void {
+  try {
+    const localSha = git(['rev-parse', '--verify', DEVELOP_REF]);
+    if (localSha === originDevelopSha) {
+      git(['update-ref', DEVELOP_REF, rebasedSha, originDevelopSha]);
+    }
+  } catch {
+    // Local develop does not exist or could not be updated — safe to skip.
+  }
+}
+
+/**
+ * Remove the temporary detached worktree and its directory, falling back to
+ * `git worktree prune` if `worktree remove` itself failed.
+ */
+function cleanupTempWorktree(tmpDir: string, worktreeAdded: boolean): void {
+  let removed = false;
+  if (worktreeAdded) {
+    try {
+      git(['worktree', 'remove', '--force', tmpDir]);
+      removed = true;
+    } catch {
+      // Fall through to rmSync + prune.
+    }
+  }
+  try {
+    rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    // Best-effort cleanup.
+  }
+  if (worktreeAdded && !removed) {
+    try {
+      git(['worktree', 'prune']);
+    } catch {
+      // Best-effort cleanup.
+    }
+  }
+}
+
+/**
+ * Finalize via a temporary detached worktree at `origin/develop` when no
+ * existing worktree holds `refs/heads/develop`. Leaves the invoking checkout
+ * completely untouched and force-pushes from it with an explicit lease.
+ */
+function finalizeInTempWorktree(dryRun: boolean): void {
+  const originDevelopSha = git(['rev-parse', ORIGIN_DEVELOP]);
+  if (dryRun) {
+    console.log(
+      chalk.dim('No worktree holds develop — would rebase via a temporary detached worktree:')
+    );
+    console.log(chalk.dim('  [dry-run] git worktree add --detach <temp-worktree> origin/develop'));
+    console.log(chalk.dim('  [dry-run] git -C <temp-worktree> rebase origin/main'));
+    console.log(
+      chalk.dim(
+        `  [dry-run] git push --force-with-lease=refs/heads/develop:${originDevelopSha} origin <rebased-sha>:refs/heads/develop`
+      )
+    );
+    console.log(chalk.dim('  [dry-run] git worktree remove --force <temp-worktree>'));
+    return;
+  }
+
+  const tmpDir = mkdtempSync(join(tmpdir(), 'tzurot-finalize-'));
+  let worktreeAdded = false;
+  try {
+    console.log(
+      chalk.dim('No worktree holds develop — rebasing in temporary detached worktree...')
+    );
+    git(['worktree', 'add', '--detach', tmpDir, ORIGIN_DEVELOP]);
+    worktreeAdded = true;
+    rebaseOrAbortCleanly(tmpDir);
+    const rebasedSha = git(['-C', tmpDir, 'rev-parse', 'HEAD']);
+    console.log(chalk.dim('Force-pushing develop...'));
+    git([
+      'push',
+      `--force-with-lease=refs/heads/develop:${originDevelopSha}`,
+      'origin',
+      `${rebasedSha}:refs/heads/develop`,
+    ]);
+    syncUncheckedOutLocalDevelop(originDevelopSha, rebasedSha);
+  } finally {
+    cleanupTempWorktree(tmpDir, worktreeAdded);
+  }
 }
 
 /**
@@ -342,31 +411,25 @@ function sweepPrereleaseFlags(dryRun: boolean): void {
 export async function finalizeRelease(options: FinalizeOptions): Promise<void> {
   const { dryRun = false, yes = false } = options;
 
-  if (!dryRun) {
-    assertCleanWorkingTree();
-  }
+  const developWorktree = findDevelopWorktree(git(['worktree', 'list', '--porcelain']));
 
-  // Capture the starting branch so we can emit a "you're now on X" hint
-  // if any of the checkout/pull steps fail mid-sequence. Skipped in
-  // dry-run since no writes happen there.
-  const startBranch = dryRun ? '' : captureCurrentBranch();
+  if (!dryRun && developWorktree !== null) {
+    assertCleanWorkingTree(developWorktree);
+  }
 
   console.log(chalk.cyan(dryRun ? '[dry-run] Finalizing release' : 'Finalizing release'));
 
   // Step 1: fetch. Runs even in dry-run — `fetch` is read-only (it only
   // updates remote-tracking refs; no working-tree, branch, or push writes), and
   // the ahead-count check below MUST read fresh remote state or the preview
-  // lies: a stale origin/main (e.g. predating the just-merged release PR) looks
-  // like an ancestor of develop, so the dry-run falsely reports "nothing to
-  // finalize" while the real run correctly rebases.
+  // lies.
   console.log(chalk.dim('Fetching remote refs...'));
   git(['fetch', '--all']);
 
   // Step 2: prerelease sweep. House convention: only the NEWEST release
   // stays un-marked; every older release is a pre-release. Runs as an
   // idempotent sweep before the no-op check so a re-run heals flags even
-  // when develop is already aligned, and it self-heals releases missed by
-  // past manual flows (the recurring miss this step exists to kill).
+  // when develop is already aligned.
   sweepPrereleaseFlags(dryRun);
 
   // Step 3: detect no-op against the freshly-fetched refs (accurate in dry-run).
@@ -381,24 +444,10 @@ export async function finalizeRelease(options: FinalizeOptions): Promise<void> {
     return;
   }
 
-  // Any failure in the checkout/pull/rebase/push dance may have left
-  // the user on a different branch than they started on. Log the drift
-  // (git's own error says nothing about HEAD) then re-throw to preserve
-  // the non-zero exit code. `startBranch` is empty in dry-run, so the
-  // hint is skipped there.
-  try {
-    runCheckoutRebasePushSequence(dryRun);
-  } catch (err) {
-    // Outer guard handles "no useful startBranch" (detached HEAD, or
-    // rev-parse failed entirely); inner guard inside `reportBranchDrift`
-    // handles "we can't discover currentBranch post-failure." Both are
-    // load-bearing — without the outer guard, a detached-HEAD start
-    // followed by ending on a real branch would emit a misleading
-    // "you started on '' but are now on 'main'" message.
-    if (startBranch !== '') {
-      reportBranchDrift(startBranch);
-    }
-    throw err;
+  if (developWorktree !== null) {
+    finalizeInExistingWorktree(developWorktree, dryRun);
+  } else {
+    finalizeInTempWorktree(dryRun);
   }
 
   console.log(

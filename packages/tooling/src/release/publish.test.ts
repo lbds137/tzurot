@@ -18,7 +18,10 @@ import {
   assertNotesFinalized,
   assertNoUnapprovedBroadcast,
 } from './publish.js';
-import { BREAKING_CHANGES_DRAFT_COMMENT } from './notes-format.js';
+import {
+  BREAKING_CHANGES_DRAFT_COMMENT,
+  BREAKING_CHANGES_DRAFT_COMMENT_PREFIX,
+} from './notes-format.js';
 
 describe('assertNotesFinalized', () => {
   it('accepts a finalized compare trailer matching the tag', () => {
@@ -57,6 +60,13 @@ describe('assertNotesFinalized', () => {
 
   it('rejects notes containing BREAKING_CHANGES_DRAFT_COMMENT even without a /compare/ trailer', () => {
     const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n- **api:** remove old route (#1)\n`;
+    expect(() => assertNotesFinalized(notes, 'v3.0.0-beta.171')).toThrow(
+      /draft "Breaking Changes" HTML warning comment/
+    );
+  });
+
+  it('rejects notes containing a partially edited or line-wrapped Breaking Changes draft comment prefix', () => {
+    const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT_PREFIX} is for\nUSER-FACING breaks only. -->\n`;
     expect(() => assertNotesFinalized(notes, 'v3.0.0-beta.171')).toThrow(
       /draft "Breaking Changes" HTML warning comment/
     );
@@ -219,7 +229,19 @@ describe('publishRelease', () => {
     expect(ghEdit?.args).toEqual(['release', 'edit', 'v3.0.0-beta.154', '--prerelease']);
   });
 
-  it('a STABLE release creates as --latest and does NOT demote the previous tag', () => {
+  it('a STABLE release whose previous release is STABLE does NOT demote the previous tag', () => {
+    stubTagAbsentThenReleaseList('v3.1.0\nv3.0.0\n');
+
+    publishRelease('3.1.0', { notesFile: '/tmp/notes.md' });
+
+    const ghCreate = calls().find(c => c.cmd === 'gh' && c.args[1] === 'create');
+    expect(ghCreate?.args).toContain('--latest');
+
+    const ghEdit = calls().find(c => c.cmd === 'gh' && c.args[1] === 'edit');
+    expect(ghEdit).toBeUndefined();
+  });
+
+  it('a STABLE release whose previous release is a PRERELEASE demotes the previous prerelease', () => {
     stubTagAbsentThenReleaseList('v3.0.0\nv3.0.0-beta.155\n');
 
     publishRelease('3.0.0', { notesFile: '/tmp/notes.md' });
@@ -227,9 +249,8 @@ describe('publishRelease', () => {
     const ghCreate = calls().find(c => c.cmd === 'gh' && c.args[1] === 'create');
     expect(ghCreate?.args).toContain('--latest');
 
-    // The whole point of the gate: no demotion on a GA release.
     const ghEdit = calls().find(c => c.cmd === 'gh' && c.args[1] === 'edit');
-    expect(ghEdit).toBeUndefined();
+    expect(ghEdit?.args).toEqual(['release', 'edit', 'v3.0.0-beta.155', '--prerelease']);
   });
 
   it('a prerelease whose PREVIOUS release is stable GA does NOT demote the stable one', () => {

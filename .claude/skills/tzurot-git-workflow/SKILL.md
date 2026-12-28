@@ -514,7 +514,7 @@ pnpm ops release:finalize --yes     # Skip the prompt (non-TTY safe)
 pnpm ops release:finalize --dry-run # Preview the steps without executing
 ```
 
-The command runs the full `fetch → checkout main → pull → checkout develop → pull → rebase origin/main → push --force-with-lease` sequence with safety rails: refuses on dirty working tree, no-op exit when already aligned, aborts rebase cleanly on conflicts.
+The command locates any worktree holding `develop` (or uses a temporary detached worktree if none does), rebases onto `origin/main`, and force-pushes `origin develop` with `--force-with-lease` — without checking out `main` or `develop` in your current tree. Safety rails: refuses if the `develop` worktree has uncommitted tracked changes, exits early when already aligned, aborts rebase cleanly on conflicts, and cleans up the temporary worktree in `finally`.
 
 **Manual fallback (if the tool is broken or you need step-by-step debugging):**
 
@@ -556,12 +556,12 @@ What it does (release-flow steps 7–8):
 1. Creates + pushes an annotated tag on `main` (idempotent — reuses an existing tag).
 2. Creates the GitHub Release holding the **`latest`** badge (never `--prerelease`
    — the newest release always holds `latest`, stable or beta).
-3. **Only for a prerelease-channel version (`-alpha`/`-beta`/`-rc`):** demotes the
-   immediately-previous release to `--prerelease` (found via `gh release list`, the
-   authoritative GitHub state — NOT local `git tag`, which drifts because
-   `gh release create` mints the tag server-side). A **stable** `X.Y.Z` release
-   skips the demote. When the release before it was an alpha/beta/rc, flip that one by hand
-   right after publishing: `gh release edit v<PREV> --prerelease`.
+3. **When the immediately-previous release is on the prerelease channel
+   (`-alpha`/`-beta`/`-rc`):** demotes it to `--prerelease` (found via
+   `gh release list`, the authoritative GitHub state — NOT local `git tag`,
+   which drifts because `gh release create` mints the tag server-side), whether
+   the new release is stable or another prerelease. A stable GA predecessor is
+   never demoted.
 
 The command enforces the channel convention — newest release holds `latest`
 (`prerelease=false`), every older alpha/beta/rc `prerelease=true`, every older stable release `prerelease=false` (`latest=false`) — so **do NOT** mark
