@@ -1,9 +1,10 @@
 ---
 id: TASK-1842
 title: Transient release-DM retry can delete a newer release note and send older ones
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T01:01:10Z'
+updated_date: '2026-12-28T07:24:37Z'
 labels:
   - area:api-gateway
   - size:S
@@ -22,3 +23,9 @@ What: give reopenTransientFailures the same guard as reopenBotLevelFailures (ski
 
 Acceptance: a PGLite test with two releases inside the window shows the older failed_transient row is not re-opened when the user has a newer delivery row, and still is when they do not.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Landed in PR #3156 (56ce1d4f1).
+<!-- SECTION:NOTES:END -->
