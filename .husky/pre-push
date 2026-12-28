@@ -38,6 +38,8 @@ ALL_TAGS_MERGED=1
 ALL_REMOTE_BRANCHES_VALID=1
 HAS_NON_HEAD_BRANCH=0
 HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
+HEAD_TREE=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || echo "")
+PUSHED_TREE_DIFFERS_FROM_HEAD=0
 
 if [ -n "$PUSH_REFS" ]; then
     while read -r _ lsha rref rsha; do
@@ -56,6 +58,10 @@ if [ -n "$PUSH_REFS" ]; then
                     && ! git merge-base --is-ancestor "$TAG_COMMIT" origin/develop 2>/dev/null; then
                     ALL_TAGS_MERGED=0
                 fi
+                REF_TREE=$(git rev-parse -q --verify "${lsha}^{tree}" 2>/dev/null || echo "")
+                if [ -z "$HEAD_TREE" ] || [ -z "$REF_TREE" ] || [ "$REF_TREE" != "$HEAD_TREE" ]; then
+                    PUSHED_TREE_DIFFERS_FROM_HEAD=1
+                fi
                 ;;
             refs/heads/?*)
                 TARGET_BRANCH=${rref#refs/heads/}
@@ -65,6 +71,10 @@ if [ -n "$PUSH_REFS" ]; then
                 fi
                 if [ "$lsha" != "$HEAD_SHA" ]; then
                     HAS_NON_HEAD_BRANCH=1
+                fi
+                REF_TREE=$(git rev-parse -q --verify "${lsha}^{tree}" 2>/dev/null || echo "")
+                if [ -z "$HEAD_TREE" ] || [ -z "$REF_TREE" ] || [ "$REF_TREE" != "$HEAD_TREE" ]; then
+                    PUSHED_TREE_DIFFERS_FROM_HEAD=1
                 fi
                 ;;
             *)
@@ -80,18 +90,27 @@ IS_TAG_ONLY=0
 if [ "$NON_DELETE_COUNT" -gt 0 ] && [ "$TAG_REF_COUNT" -eq "$NON_DELETE_COUNT" ]; then
     IS_TAG_ONLY=1
 fi
+# Intentionally exits before Step 1b (tracker-dirty-push-gate.sh) and Step 1c
+# (guard:env-example): tagging an already-merged commit on origin/main or
+# origin/develop carries no new tree to push or validate.
 if [ "$IS_TAG_ONLY" -eq 1 ] && [ "$ALL_TAGS_MERGED" -eq 1 ]; then
     echo "${GREEN}Tag-only push targeting existing main/develop commit - skipping branch checks${NC}"
     exit 0
 fi
 
 # 1. Validate branch name (skip for main/develop/scratch, tag-only pushes, and
-# detached-HEAD pushes targeting valid remote branch refs)
+# detached-HEAD or non-HEAD pushes targeting valid remote branch refs)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$IS_TAG_ONLY" -eq 1 ]; then
     echo "${YELLOW}Tag-only push detected - skipping branch-name check${NC}"
-elif [ "$BRANCH" = "HEAD" ] && [ "$NON_DELETE_COUNT" -gt 0 ] && [ "$ALL_REMOTE_BRANCHES_VALID" -eq 1 ]; then
-    echo "${YELLOW}Detached HEAD pushing valid remote ref(s) - using pushed refs for checks${NC}"
+elif [ "$NON_DELETE_COUNT" -gt 0 ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ]; }; then
+    if [ "$ALL_REMOTE_BRANCHES_VALID" -ne 1 ]; then
+        echo "${RED}Pushed branch name must follow pattern: type/description${NC}"
+        echo "   Valid types: feat, fix, chore, refactor, docs, test, ci, build, perf, style, revert, debug, dependabot"
+        echo "   Example: feat/add-user-auth"
+        exit 1
+    fi
+    echo "${YELLOW}Pushing explicit remote ref(s) - using pushed refs for checks${NC}"
 elif [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
     # Allow scratch/ prefix for WIP branches (skip all checks)
     if echo "$BRANCH" | grep -q "^scratch/"; then
@@ -204,10 +223,21 @@ ROOT_CONFIG_FILES=$(echo "$CHANGED_FILES" | grep -E '^(tsconfig[^/]*\.json|packa
 # PYTHON_FILES also covers voice-engine's dependency files (pyproject.toml, requirements*.txt).
 PYTHON_FILES=$(echo "$CHANGED_FILES" | grep -E '\.py$|^services/voice-engine/(pyproject\.toml|requirements[^/]*\.txt)$' || true)
 
+# Fail closed when local working-tree gates are about to inspect a checkout
+# whose tree does not match a non-HEAD or detached ref being pushed.
+assert_pushed_tree_matches_head() {
+    if [ "$PUSHED_TREE_DIFFERS_FROM_HEAD" -eq 1 ]; then
+        echo "${RED}Pushed ref tree differs from checked-out HEAD — local pre-push gates inspect the working tree, not the pushed ref.${NC}"
+        echo "Check out the pushed branch/commit to run local gates, or record a green cloud-test stamp for non-Python changes."
+        exit 1
+    fi
+}
+
 if [ -z "$CHANGED_FILES" ]; then
     echo "${YELLOW}No files detected in push - skipping checks${NC}"
     exit 0
 elif [ -z "$CODE_FILES" ] && [ -z "$PYTHON_FILES" ]; then
+    assert_pushed_tree_matches_head
     # Docs-only pushes skip builds and tests, but they are exactly how the
     # always-loaded context surfaces (.claude/rules/*.md, CURRENT.md) and the
     # backlog layout bloat — so the two cheap doc budgets (<2s) still run.
@@ -248,6 +278,7 @@ fi
 # the first failing check.
 run_python_checks() {
     [ -n "$PYTHON_FILES" ] || return 0
+    assert_pushed_tree_matches_head
     if ! command -v uv >/dev/null 2>&1; then
         echo "${RED}uv not found on PATH — install it via mise (mise use -g uv) before pushing.${NC}"
         return 1
@@ -280,9 +311,10 @@ run_python_checks() {
 # so a cloud stamp cannot vouch for it. A new blocking check added to steps 4-11
 # must also run under `scripts.quality` or `pnpm test`, or be added to the stamped
 # arm, or a stamped push skips it silently.
-# The stamp is checked per pushed ref, but the file lists that decide the Python arm
-# (CHANGED_FILES, PYTHON_FILES) are diffed from HEAD, as in the full gate; pushing a ref
-# other than HEAD checks HEAD's changes.
+# The stamp is checked per pushed ref, and when pushing a detached HEAD or a
+# non-HEAD ref Step 2 derives CHANGED_FILES/PYTHON_FILES from the pushed refs.
+# The Python arm still inspects the working tree, so assert_pushed_tree_matches_head
+# fails closed when the pushed ref tree differs from HEAD.
 if [ "$CLOUD_VERDICT" = stamped ]; then
     echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"
     echo "Running workflow-sync guard..."
@@ -295,6 +327,8 @@ if [ "$CLOUD_VERDICT" = stamped ]; then
     echo "${GREEN}All pre-push checks passed!${NC}"
     exit 0
 fi
+
+assert_pushed_tree_matches_head
 
 # 4. Resolve the resource profile through the shared resolver (pnpm ops
 # resource:env), so an unflagged hook run resolves exactly what a bare

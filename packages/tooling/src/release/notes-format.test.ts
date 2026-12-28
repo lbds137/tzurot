@@ -318,6 +318,16 @@ describe('hasBreakingChangesDraftComment', () => {
     expect(hasBreakingChangesDraftComment(wrapped)).toBe(true);
   });
 
+  it('detects a line wrap inside the opening prefix', () => {
+    expect(
+      hasBreakingChangesDraftComment('<!-- WARNING:\nBreaking\nChanges is for users only. -->')
+    ).toBe(true);
+  });
+
+  it('detects a partial deletion that leaves the closing tail', () => {
+    expect(hasBreakingChangesDraftComment('Delete this note before\npublishing. -->')).toBe(true);
+  });
+
   it('returns false for ordinary notes without the draft comment prefix', () => {
     expect(hasBreakingChangesDraftComment('### Features\n- x (#1)\n')).toBe(false);
     expect(
