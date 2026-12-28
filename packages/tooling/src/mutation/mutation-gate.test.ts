@@ -51,6 +51,7 @@ describe('evaluateMutationGate', () => {
     '.github/baselines/mutation-baseline.json',
     'packages/tooling/src/mutation/mutation-check.ts',
     'packages/tooling/src/commands/test.ts',
+    'packages/tooling/src/utils/cli-args.ts',
     'packages/tooling/src/audits/baseline-io.ts',
     'packages/tooling/src/audits/baseline-meta.ts',
     'packages/tooling/src/audits/summary.ts',

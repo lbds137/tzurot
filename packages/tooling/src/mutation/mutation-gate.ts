@@ -22,6 +22,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { MUTATED_PACKAGES } from './mutation-check.js';
+import { DEFAULT_BASE } from './mutation-scoped-shared.js';
 
 /** Repo-root-relative files whose change always runs the mutation suite. */
 const GLOBAL_TRIGGER_EXACT = new Set([
@@ -40,6 +41,8 @@ const GLOBAL_TRIGGER_EXACT = new Set([
   // the machinery prefix below would catch a wiring-only change there —
   // and the gated job is the only thing exercising that wiring.
   'packages/tooling/src/commands/test.ts',
+  // Imported by commands/test.ts for raw --base argv parsing.
+  'packages/tooling/src/utils/cli-args.ts',
   // Shared audit helpers imported by mutation-check.ts from ../audits/.
   'packages/tooling/src/audits/baseline-io.ts',
   'packages/tooling/src/audits/baseline-meta.ts',
@@ -141,7 +144,7 @@ function writeGithubOutput(decision: MutationGateDecision): void {
 }
 
 export function runMutationGate(options: { base?: string } = {}): void {
-  const base = options.base ?? 'origin/develop';
+  const base = options.base ?? DEFAULT_BASE;
   let decision: MutationGateDecision;
 
   try {

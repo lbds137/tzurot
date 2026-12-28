@@ -778,7 +778,7 @@ cd services/bot-client
 pnpm test
 
 # Watch mode (re-run on file changes)
-pnpm test --watch
+pnpm test:watch
 
 # Coverage report
 pnpm test --coverage

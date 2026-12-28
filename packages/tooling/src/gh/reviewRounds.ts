@@ -50,9 +50,11 @@ const REVIEW_ROUND_DEFAULTS = {
  * six pushes with the owner actively directing throughout still counts as
  * six. The warning text says "counts reviewed pushes" for exactly that
  * reason; the §5a judgment stays with the reader. The 1:1 push-to-run
- * assumption also rests on claude-code-review.yml triggering ONLY on
- * pull_request [opened, synchronize] — another trigger (dispatch, schedule)
- * would silently inflate this count. Throws on
+ * assumption also rests on claude-code-review.yml triggering on
+ * pull_request [opened, synchronize, reopened, ready_for_review] — a
+ * close/reopen re-dispatch or draft-to-ready transition (like any future
+ * non-push trigger such as dispatch or schedule) adds a run without a new
+ * push. Throws on
  * any gh/parse failure; the caller decides how loud an unavailable count
  * should be.
  */

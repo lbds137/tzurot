@@ -1,11 +1,19 @@
-# GitGuardian configuration
-# Excludes test files to prevent false positives on fake API keys used in tests
+# GitGuardian configuration for the ggshield CLI ONLY.
 # See: https://docs.gitguardian.com/ggshield-docs/configuration
+#
+# IMPORTANT: The GitGuardian GitHub App PR check does NOT read this file's
+# `secret.ignored_paths` — PR-check path exclusions live in the GitGuardian
+# dashboard workspace settings (test-file exclusions are configured there).
+#
+# When writing test fixtures, use low-entropy self-describing placeholders
+# (e.g. `test-secret`, `webhook-test-secret`, `TEST-FIXTURE-...-not-a-real-token`)
+# rather than realistic secret-shaped strings or RFC-4122 example UUID values
+# that trip secret detectors.
 
 version: 2
 
 secret:
-  # Exclude test files by naming pattern
+  # Excludes test files from local ggshield CLI scans only (not the GitHub App)
   ignored_paths:
     - '**/*.test.ts'
     - '**/*.spec.ts'
