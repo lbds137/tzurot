@@ -1,10 +1,11 @@
 ---
 id: TASK-1823
 title: Propagate character voice sample updates and removals and add upload notice
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-20T18:42:23Z'
-updated_date: '2026-12-27T16:50:21Z'
+updated_date: '2026-12-28T10:24:39Z'
 labels:
   - area:api-gateway
   - area:ai-worker
