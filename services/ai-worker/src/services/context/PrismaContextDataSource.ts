@@ -10,6 +10,7 @@
  * wrapper).
  */
 
+import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
 import { MessageRole, MESSAGE_LIMITS } from '@tzurot/common-types/constants/message';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
@@ -92,6 +93,23 @@ export class PrismaContextDataSource implements ContextDataSource {
       where: { discordId },
       select: { id: true, username: true },
     });
+  }
+
+  async findUserIdsByDiscordIds(discordIds: string[]): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    const validIds = discordIds.filter(isValidDiscordId);
+    if (validIds.length === 0) {
+      return result;
+    }
+    const rows = await this.prisma.user.findMany({
+      where: { discordId: { in: validIds } },
+      select: { id: true, discordId: true },
+      take: validIds.length,
+    });
+    for (const row of rows) {
+      result.set(row.discordId, row.id);
+    }
+    return result;
   }
 
   async getPersonaIdsOwnedByDiscordIds(discordIds: string[]): Promise<string[]> {

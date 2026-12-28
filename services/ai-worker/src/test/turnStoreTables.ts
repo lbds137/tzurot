@@ -185,6 +185,7 @@ export const CONTEXT_READS: Record<keyof ContextDataSource, 'every-mode' | 'need
   getCrossChannelHistory: 'needs-past',
   getMessageByDiscordId: 'every-mode',
   findUserByDiscordId: 'every-mode',
+  findUserIdsByDiscordIds: 'every-mode',
   getPersonaIdsOwnedByDiscordIds: 'every-mode',
   getDeniedMessageIdsForLiveCopies: 'every-mode',
   getUserTimezone: 'every-mode',

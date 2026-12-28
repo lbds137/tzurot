@@ -475,16 +475,49 @@ describe('ExtendedContextPersonaResolver', () => {
       // Ghost's message is stripped (unresolvable) — empty-string sentinel
       expect(messages[1].personaId).toBe('');
 
-      // Reactor for Alice resolves; Ghost reactor is dropped
+      // Reactor for Alice resolves; Ghost reactor is kept with '' and its name
       const reactors = messages[1].messageMetadata?.reactions?.[0].reactors ?? [];
-      expect(reactors).toHaveLength(1);
+      expect(reactors).toHaveLength(2);
       expect(reactors[0].personaId).toBe('uuid-alice');
+      expect(reactors[1]).toEqual({ personaId: '', displayName: 'Ghost' });
 
       // Stats reflect the split
       expect(result.messageCount).toBe(1); // Alice resolved
       expect(result.strippedMessageCount).toBe(1); // Ghost stripped
       expect(result.reactorCount).toBe(1); // Alice reactor resolved
-      expect(result.strippedReactorCount).toBe(1); // Ghost reactor dropped
+      expect(result.strippedReactorCount).toBe(1); // Ghost reactor blanked
+    });
+
+    it('keeps a reactor with no account as empty personaId with its display name, given an empty userMap', async () => {
+      const messages: ConversationMessage[] = [
+        createMessage({
+          role: MessageRole.User,
+          content: 'Anyone there?',
+          personaId: 'discord:555',
+          messageMetadata: {
+            reactions: [
+              {
+                emoji: '👍',
+                reactors: [{ personaId: 'discord:777', displayName: 'Stranger' }],
+              },
+            ],
+          },
+        }),
+      ];
+      const personaResolver = createMockPersonaResolver({});
+
+      const result = await resolveExtendedContextPersonaIds(
+        messages,
+        new Map(),
+        'personality-1',
+        personaResolver
+      );
+
+      const reactors = messages[0].messageMetadata?.reactions?.[0].reactors ?? [];
+      expect(reactors).toEqual([{ personaId: '', displayName: 'Stranger' }]);
+      expect(messages[0].personaId).toBe('');
+      expect(result.strippedReactorCount).toBe(1);
+      expect(result.reactorCount).toBe(0);
     });
 
     it('should return zeros when no discord: IDs exist', async () => {

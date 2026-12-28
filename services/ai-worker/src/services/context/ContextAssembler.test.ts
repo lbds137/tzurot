@@ -54,6 +54,7 @@ function makeDeps(overrides: Partial<Record<string, unknown>> = {}): ContextAsse
       getContextEpoch: vi.fn().mockResolvedValue(undefined),
       getMessageByDiscordId: vi.fn().mockResolvedValue(null),
       findUserByDiscordId: vi.fn().mockResolvedValue(null),
+      findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map()),
       getPersonalityNamesByIds: vi.fn().mockResolvedValue(new Map()),
       getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
       getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
@@ -61,7 +62,6 @@ function makeDeps(overrides: Partial<Record<string, unknown>> = {}): ContextAsse
     } as unknown as ContextDataSource,
     userService: {
       getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-      getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map()),
       ...(overrides.userService as object),
     },
     personaResolver: {
@@ -314,11 +314,13 @@ describe('ContextAssembler.assembleCore', () => {
       discordMessageId: ['d-db'],
     };
     const deps = makeDeps({
-      dataSource: { getChannelHistoryWindow: mockHistoryWindow([dbRow]) },
+      dataSource: {
+        getChannelHistoryWindow: mockHistoryWindow([dbRow]),
+        // The extended-context author has an existing account.
+        findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map([['555', 'internal-555']])),
+      },
       userService: {
         getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-        // Batch maps the extended-context author to an internal UUID.
-        getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map([['555', 'internal-555']])),
       },
       personaResolver: {
         resolve: vi
@@ -351,9 +353,7 @@ describe('ContextAssembler.assembleCore', () => {
       undefined
     );
 
-    expect(deps.userService.getOrCreateUsersInBatch).toHaveBeenCalledWith([
-      { discordId: '555', username: 'extuser', displayName: 'Ext User', isBot: false },
-    ]);
+    expect(deps.dataSource.findUserIdsByDiscordIds).toHaveBeenCalledWith(['555']);
     // Merged: db row + extended row, sorted oldest-first by the REAL merge.
     expect(core.history.map(m => m.id)).toEqual(['db-1', 'd-ext']);
     // The REAL shared resolver replaced the discord: placeholder with a UUID.
@@ -367,6 +367,50 @@ describe('ContextAssembler.assembleCore', () => {
     expect(ext?.guildId).toBeNull();
   });
 
+  it('keeps extended-context messages and skips persona resolution when the account lookup fails', async () => {
+    const resolve = vi
+      .fn()
+      .mockResolvedValue({ config: { personaId: 'persona-555', preferredName: 'Ext' } });
+    const deps = makeDeps({
+      dataSource: {
+        findUserIdsByDiscordIds: vi.fn().mockRejectedValue(new Error('db down')),
+      },
+      personaResolver: { resolve },
+    });
+    const assembler = new ContextAssembler(deps);
+
+    const core = await assembler.assembleCore(
+      makeJobContext({
+        rawAssemblyInputs: {
+          rawMessageContent: 'hello',
+          rawExtendedContextMessages: [
+            {
+              id: 'd-ext',
+              role: MessageRole.User,
+              content: 'extended message',
+              createdAt: '2026-06-02T00:00:00.000Z',
+              personaId: 'discord:555',
+              discordMessageId: ['d-ext'],
+            },
+          ],
+          rawExtendedContextUsers: [
+            { discordId: '555', username: 'extuser', displayName: 'Ext User' },
+          ],
+        },
+      }),
+      PERSONALITY,
+      undefined
+    );
+
+    // The turn goes on: the message survives with its content and no persona.
+    const ext = core.history.find(m => m.id === 'd-ext');
+    expect(ext?.content).toBe('extended message');
+    expect(ext?.personaId).toBe('');
+    // The active speaker still resolves; the failed lookup adds no persona call for user 555.
+    const resolvedIds = resolve.mock.calls.map(call => call[0]);
+    expect(resolvedIds).not.toContain('555');
+  });
+
   it('leaves referencedMessages undefined when the envelope carries no raw references', async () => {
     const assembler = new ContextAssembler(makeDeps());
     const core = await assembler.assembleCore(makeJobContext(), PERSONALITY, undefined);
@@ -375,13 +419,15 @@ describe('ContextAssembler.assembleCore', () => {
 
   it('re-keys the raw guild map to persona UUIDs without mutating the envelope copy', async () => {
     // Models the real resolution chain the shared resolver walks:
-    //   discordId '555' --getOrCreateUsersInBatch--> internal UUID 'internal-555'
+    //   discordId '555' --findUserIdsByDiscordIds--> internal UUID 'internal-555'
     //   --personaResolver.resolve--> persona UUID 'persona-555'
     // so the guild map's `discord:555` key remaps to `persona-555`.
     const deps = makeDeps({
+      dataSource: {
+        findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map([['555', 'internal-555']])),
+      },
       userService: {
         getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-        getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map([['555', 'internal-555']])),
       },
       personaResolver: {
         resolve: vi
@@ -560,6 +606,8 @@ describe('ContextAssembler.assembleCore', () => {
         ),
       },
       dataSource: {
+        // The mentioned person has an account.
+        findUserByDiscordId: vi.fn().mockResolvedValue({ id: 'internal-7', username: 'mentioned' }),
         getChannelHistoryWindow: mockHistoryWindow([
           {
             id: 'db-7',
@@ -1078,7 +1126,7 @@ describe('ContextAssembler.assembleCore', () => {
     const core = await assembler.assembleCore(makeJobContext(), PERSONALITY, undefined);
 
     expect(core.history).toEqual([dbRow]);
-    expect(deps.userService.getOrCreateUsersInBatch).not.toHaveBeenCalled();
+    expect(deps.dataSource.findUserIdsByDiscordIds).not.toHaveBeenCalled();
   });
 
   it('does not read the fields applyAssembledContext writes (idempotency invariant)', async () => {
@@ -1155,10 +1203,10 @@ describe('ContextAssembler.assembleCore — schema-coupled re-derivation', () =>
       dataSource: {
         getChannelHistoryWindow: mockHistoryWindow(),
         getUserTimezone: vi.fn().mockResolvedValue('America/New_York'),
+        findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map([['111', 'u-111']])),
       },
       userService: {
         getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-        getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map([['111', { userId: 'u-111' }]])),
       },
     });
     const assembler = new ContextAssembler(deps);
@@ -1662,9 +1710,11 @@ describe('ContextAssembler guild-info write-through', () => {
     const record = vi.fn().mockResolvedValue(undefined);
     const deps = makeDeps({
       guildInfoRecorder: { record },
+      dataSource: {
+        findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map([['555', 'internal-555']])),
+      },
       userService: {
         getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-        getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map([['555', 'internal-555']])),
       },
       personaResolver: {
         resolve: vi
@@ -1675,7 +1725,7 @@ describe('ContextAssembler guild-info write-through', () => {
     return { deps, record };
   }
 
-  it('records the extended-context participants against their INTERNAL user ids', async () => {
+  it('does not record extended-context participants who are only in the window', async () => {
     const { deps, record } = depsWithRecorder();
 
     await new ContextAssembler(deps).assembleCore(
@@ -1684,13 +1734,13 @@ describe('ContextAssembler guild-info write-through', () => {
       undefined
     );
 
-    // The persisted key is the human, not the persona: the same person can
-    // appear in a roster under two personas, and both must render the same
-    // guild info. Reading the map AFTER the resolver remapped it would have
-    // given `persona-555` here.
-    expect(record).toHaveBeenCalledWith(SERVER, [
-      { userId: 'internal-555', info: { roles: ['Admin'], displayColor: '#FF00FF' } },
-    ]);
+    // Being in the window is not enough to get a guild-info write: user 555
+    // (who has an account) appears only in the window, so nothing is recorded
+    // for them. The active speaker is recorded in the same call, which shows
+    // the recorder ran and the absence is specific to the window participant.
+    const recorded = record.mock.calls.flatMap(call => call[1] as { userId: string }[]);
+    expect(recorded.map(o => o.userId)).toContain('internal-1');
+    expect(recorded.map(o => o.userId)).not.toContain('internal-555');
   });
 
   it('records the triggering message author too — the one always-available source', async () => {
@@ -1705,24 +1755,6 @@ describe('ContextAssembler guild-info write-through', () => {
     expect(record).toHaveBeenCalledWith(SERVER, [
       { userId: 'internal-1', info: { roles: ['Mod'], joinedAt: '2024-01-01T00:00:00.000Z' } },
     ]);
-  });
-
-  it('skips a participant whose discord id never resolved to a user row', async () => {
-    const { deps, record } = depsWithRecorder();
-    (
-      deps.userService as unknown as { getOrCreateUsersInBatch: ReturnType<typeof vi.fn> }
-    ).getOrCreateUsersInBatch = vi.fn().mockResolvedValue(new Map());
-
-    await new ContextAssembler(deps).assembleCore(
-      makeJobContext(extendedContextEnvelope()),
-      PERSONALITY,
-      undefined
-    );
-
-    // Bots and malformed snowflakes are filtered out before provisioning, so
-    // an unmapped key has no user row to key on — guessing one would attach a
-    // stranger's roles to somebody else.
-    expect(record).toHaveBeenCalledWith(SERVER, []);
   });
 
   it('survives a rejecting recorder — the write is dispatched, not depended on', async () => {
@@ -1881,8 +1913,8 @@ describe('ContextAssembler — history isolation vs extended context (seam)', ()
       { shareHistoryAcrossPersonalities: 'never' } as ResolvedConfigOverrides
     );
 
-    // Dropping the messages drops the upserts that exist to attribute them.
-    expect(deps.userService.getOrCreateUsersInBatch).not.toHaveBeenCalled();
+    // Dropping the messages also drops the account lookup that would attribute them.
+    expect(deps.dataSource.findUserIdsByDiscordIds).not.toHaveBeenCalled();
   });
 
   it('the skip path preserves the ABSENT vs EMPTY participant-guild-map distinction', async () => {
@@ -1960,14 +1992,16 @@ describe('ContextAssembler — member join lines in extended context', () => {
     expect(prompt).toContain('[Jason joined the server]');
     expect(prompt).not.toContain('discord:');
     expect(core.history[0]?.personaId).toBe('');
-    expect(deps.userService.getOrCreateUsersInBatch).not.toHaveBeenCalled();
+    expect(deps.dataSource.findUserIdsByDiscordIds).not.toHaveBeenCalled();
   });
 
   it('resolves a human speaker and strips the join beside them', async () => {
     const deps = makeDeps({
+      dataSource: {
+        findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map([['777', 'internal-777']])),
+      },
       userService: {
         getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-        getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map([['777', 'internal-777']])),
       },
       personaResolver: {
         resolve: vi
@@ -2053,7 +2087,7 @@ describe('ContextAssembler — member join lines in extended context', () => {
     });
 
     expect(core.referencedMessages?.[0]?.content).toBe('[Jason joined the server]');
-    expect(deps.userService.getOrCreateUsersInBatch).not.toHaveBeenCalled();
+    expect(deps.dataSource.findUserIdsByDiscordIds).not.toHaveBeenCalled();
     expect(deps.userService.getOrCreateUser).not.toHaveBeenCalledWith(
       '555',
       expect.anything(),

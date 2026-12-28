@@ -414,13 +414,13 @@ describe('ContextStep', () => {
           getContextEpoch: vi.fn().mockResolvedValue(undefined),
           getMessageByDiscordId: vi.fn().mockResolvedValue(null),
           findUserByDiscordId: overrides.findUserByDiscordId ?? vi.fn().mockResolvedValue(null),
+          findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map()),
           getPersonalityNamesByIds: vi.fn().mockResolvedValue(new Map()),
           getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
           getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
         },
         userService: {
           getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-          getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map()),
         },
         personaResolver: {
           resolve: vi.fn(async (discordUserId: string) =>
@@ -485,7 +485,10 @@ describe('ContextStep', () => {
         personaName: 'Chosen Name',
         discordMessageId: ['d-1'],
       };
-      const { job, result } = await runChain([row]);
+      // The mentioned person has an account.
+      const { job, result } = await runChain([row], {
+        findUserByDiscordId: vi.fn().mockResolvedValue({ id: 'internal-m', username: 'mentioned' }),
+      });
 
       expect(job.data.message).toBe('hey @Chosen Name over here');
       const ids = (result.preparedContext?.participants ?? []).map(p => p.personaId);

@@ -15,7 +15,7 @@
  *  - real consumer   → THIS FILE (assembleCore over real PGLite)
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -788,6 +788,225 @@ describe('ContextAssembler.assembleCore — PGLite component', () => {
       const denied = await crossContent([DISCORD_USER_ID]);
       expect(denied).not.toContain('cross-channel turn from B');
       expect(denied).not.toContain('cross-channel turn from C');
+    });
+  });
+
+  describe('people who are only in the window', () => {
+    const BYSTANDER_ID = '314159265358979001';
+    const REACTOR_ID = '314159265358979002';
+    const MENTION_ID = '314159265358979003';
+    const HOLDER_ID = '314159265358979004';
+
+    function freshAssembler(): ContextAssembler {
+      return new ContextAssembler({
+        dataSource: new PrismaContextDataSource(prisma),
+        userService: new UserService(prisma),
+        personaResolver: new PersonaResolver(prisma),
+        guildInfoRecorder: {
+          record: (guildId, observations) => recordGuildMemberInfos(prisma, guildId, observations),
+        },
+      });
+    }
+
+    it('creates no account, persona or guild-info row for an author, reactor or mention with no account', async () => {
+      const ids = [BYSTANDER_ID, REACTOR_ID, MENTION_ID];
+      const core = await freshAssembler().assembleCore(
+        jobContext({
+          rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+            rawMessageContent: `look at <@${MENTION_ID}>`,
+            rawMentionedUsers: [
+              { discordId: MENTION_ID, username: 'mention-bystander', displayName: 'Mention Name' },
+            ],
+            rawExtendedContextMessages: [
+              {
+                id: 'd-bystander',
+                role: MessageRole.User,
+                content: 'bystander says hi',
+                createdAt: '2026-06-02T00:00:00.000Z',
+                personaId: `discord:${BYSTANDER_ID}`,
+                personaName: 'Bystander Name',
+                discordMessageId: ['d-bystander'],
+                messageMetadata: {
+                  reactions: [
+                    {
+                      emoji: '👍',
+                      reactors: [
+                        { personaId: `discord:${REACTOR_ID}`, displayName: 'Reactor Name' },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+            rawExtendedContextUsers: [
+              { discordId: BYSTANDER_ID, username: 'bystander', displayName: 'Bystander Name' },
+            ],
+            rawReactorUsers: [
+              { discordId: REACTOR_ID, username: 'reactor', displayName: 'Reactor Name' },
+            ],
+            rawParticipantGuildInfo: { [`discord:${BYSTANDER_ID}`]: { roles: ['Member'] } },
+          }),
+        }),
+        personality,
+        undefined
+      );
+
+      expect(await prisma.user.count({ where: { discordId: { in: ids } } })).toBe(0);
+      expect(await prisma.persona.count({ where: { owner: { discordId: { in: ids } } } })).toBe(0);
+      expect(
+        await prisma.userGuildInfo.count({
+          where: { guildId: GUILD_ID, user: { discordId: { in: ids } } },
+        })
+      ).toBe(0);
+
+      expect(JSON.stringify(core.history)).toContain('bystander says hi');
+      expect(JSON.stringify(core.history)).toContain('Bystander Name');
+      expect(core.messageContent).toContain('@Mention Name');
+      // The reactor with no account stays on the reaction, blanked, with its name.
+      const bystanderRow = core.history.find(m => m.id === 'd-bystander');
+      expect(bystanderRow?.messageMetadata?.reactions).toEqual([
+        { emoji: '👍', reactors: [{ personaId: '', displayName: 'Reactor Name' }] },
+      ]);
+      expect(JSON.stringify(core.history)).not.toContain('discord:');
+    });
+
+    it('still creates nothing when the bystander’s account was deleted beforehand', async () => {
+      const userId = generateUserUuid(BYSTANDER_ID);
+      await seedUserWithPersona(prisma, {
+        userId,
+        personaId: generatePersonaUuid('bystander', userId),
+        discordId: BYSTANDER_ID,
+        username: 'bystander',
+        personaName: 'bystander',
+      });
+      await prisma.user.delete({ where: { id: userId } });
+
+      const core = await freshAssembler().assembleCore(
+        jobContext({
+          rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+            rawMessageContent: 'live trigger',
+            rawExtendedContextMessages: [
+              {
+                id: 'd-gone',
+                role: MessageRole.User,
+                content: 'gone user says hi',
+                createdAt: '2026-06-02T00:00:00.000Z',
+                personaId: `discord:${BYSTANDER_ID}`,
+                discordMessageId: ['d-gone'],
+              },
+            ],
+            rawExtendedContextUsers: [
+              { discordId: BYSTANDER_ID, username: 'bystander', displayName: 'Bystander Name' },
+            ],
+          }),
+        }),
+        personality,
+        undefined
+      );
+
+      expect(await prisma.user.count({ where: { discordId: BYSTANDER_ID } })).toBe(0);
+      expect(await prisma.persona.count({ where: { owner: { discordId: BYSTANDER_ID } } })).toBe(0);
+      expect(
+        await prisma.userGuildInfo.count({
+          where: { guildId: GUILD_ID, user: { discordId: BYSTANDER_ID } },
+        })
+      ).toBe(0);
+      expect(JSON.stringify(core.history)).toContain('gone user says hi');
+    });
+
+    it('leaves an existing account’s activity and retention columns untouched when it is only in the window', async () => {
+      const userId = generateUserUuid(HOLDER_ID);
+      const holderPersonaId = generatePersonaUuid('holder', userId);
+      await seedUserWithPersona(prisma, {
+        userId,
+        personaId: holderPersonaId,
+        discordId: HOLDER_ID,
+        username: 'holder',
+        personaName: 'holder',
+      });
+      const lastActiveAt = new Date('2026-01-01T00:00:00Z');
+      const dmUndeliverableSince = new Date('2026-02-01T00:00:00Z');
+      const discordAccountGoneAt = new Date('2026-02-02T00:00:00Z');
+      const retentionNotifiedAt = new Date('2026-02-03T00:00:00Z');
+      const retentionRemindedAt = new Date('2026-02-04T00:00:00Z');
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          lastActiveAt,
+          dmUndeliverableSince,
+          discordAccountGoneAt,
+          retentionNotifiedAt,
+          retentionRemindedAt,
+        },
+      });
+
+      const core = await freshAssembler().assembleCore(
+        jobContext({
+          rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+            rawMessageContent: 'live trigger',
+            rawExtendedContextMessages: [
+              {
+                id: 'd-holder',
+                role: MessageRole.User,
+                content: 'holder in the window',
+                createdAt: '2026-06-02T00:00:00.000Z',
+                personaId: `discord:${HOLDER_ID}`,
+                discordMessageId: ['d-holder'],
+              },
+            ],
+            rawExtendedContextUsers: [
+              { discordId: HOLDER_ID, username: 'holder', displayName: 'Holder' },
+            ],
+          }),
+        }),
+        personality,
+        undefined
+      );
+
+      const row = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      expect(row.lastActiveAt).toEqual(lastActiveAt);
+      expect(row.dmUndeliverableSince).toEqual(dmUndeliverableSince);
+      expect(row.discordAccountGoneAt).toEqual(discordAccountGoneAt);
+      expect(row.retentionNotifiedAt).toEqual(retentionNotifiedAt);
+      expect(row.retentionRemindedAt).toEqual(retentionRemindedAt);
+      expect(await prisma.userGuildInfo.count({ where: { userId, guildId: GUILD_ID } })).toBe(0);
+      // The persona still resolves for an account holder in the window.
+      expect(core.history.find(m => m.id === 'd-holder')?.personaId).toBe(holderPersonaId);
+    });
+
+    it('stamps the active speaker and records their guild membership on their turn', async () => {
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      await prisma.user.update({
+        where: { id: userId },
+        data: { lastActiveAt: new Date('2026-01-01T00:00:00Z') },
+      });
+      // A fresh UserService: the active-speaker stamp runs on a cache miss.
+      await freshAssembler().assembleCore(
+        jobContext({
+          rawAssemblyInputs: rawAssemblyInputsSchema.parse({
+            rawMessageContent: 'live trigger',
+            rawActiveGuildMemberInfo: { roles: ['Mod'] },
+          }),
+        }),
+        personality,
+        undefined
+      );
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      expect(after.lastActiveAt?.getTime()).toBeGreaterThan(
+        new Date('2026-01-01T00:00:00Z').getTime()
+      );
+      await vi.waitFor(async () => {
+        const info = await prisma.userGuildInfo.findUnique({
+          where: { userId_guildId: { userId, guildId: GUILD_ID } },
+        });
+        expect(info?.roles).toEqual(['Mod']);
+      });
+      // Restore the seeded activity stamp so the other cases keep their baseline.
+      await prisma.user.update({
+        where: { id: userId },
+        data: { lastActiveAt: before.lastActiveAt },
+      });
     });
   });
 });
