@@ -345,7 +345,14 @@ async def test_delete_waits_for_register_in_flight(
     try:
         assert await asyncio.wait_for(asyncio.to_thread(entered.wait, 10), timeout=10)
         delete = asyncio.create_task(client.delete("/v1/voices/racer"))
-        await asyncio.sleep(0.2)
+        # Wait until the delete is queued on the register's voice lock, not for a fixed time.
+        for _ in range(100_000):
+            lock = server_mod._voice_locks.get("racer")
+            if lock is not None and lock._waiters:
+                break
+            await asyncio.sleep(0)
+        else:
+            pytest.fail("delete never queued on the racer voice lock")
     finally:
         release.set()
 
@@ -356,3 +363,21 @@ async def test_delete_waits_for_register_in_flight(
     assert delete_response.status_code == 200
     assert "racer" not in voice_cache
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_delete_skips_symlink_pointing_outside_voices_folder(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stem match whose real path leaves the voices folder survives and is not counted."""
+    voices_dir = tmp_path / "voices"
+    voices_dir.mkdir()
+    outside = tmp_path / "outside.wav"
+    outside.write_bytes(b"RIFF" + b"\x00" * 16)
+    (voices_dir / "escape.wav").symlink_to(outside)
+    monkeypatch.setenv("VOICES_DIR", str(voices_dir))
+
+    response = await client.delete("/v1/voices/escape")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "deleted": 0}
+    assert outside.exists()
