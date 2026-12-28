@@ -4,10 +4,11 @@ title: Drop users_username_lower_idx once nothing looks users up by name
 status: To Do
 assignee: []
 created_date: '2026-12-28T09:22:32Z'
+updated_date: '2026-12-28T10:10:39Z'
 labels:
   - area:db
   - size:S
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1967000
