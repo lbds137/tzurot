@@ -45,11 +45,28 @@ export function channelReferenceScopeFor(turn: {
 }
 
 /**
+ * Whether one stored reference survives the channel scope.
+ *
+ * The single definition of the rule: DM scopes keep every reference; guild
+ * scopes keep only a reference whose `sourceChannelId` equals the scope's
+ * channel, dropping cross-channel references and legacy rows lacking
+ * `sourceChannelId`.
+ */
+export function isReferenceInScope(
+  ref: StoredReferencedMessage,
+  scope: ChannelReferenceScope
+): boolean {
+  if (scope.isDm) {
+    return true;
+  }
+  return ref.sourceChannelId !== undefined && ref.sourceChannelId === scope.channelId;
+}
+
+/**
  * Scope stored references to same-channel messages in guild channels.
  *
- * DM channels return `references` unchanged. Guild channels retain only
- * references whose `sourceChannelId` matches `scope.channelId`, excluding
- * cross-channel references and legacy rows lacking `sourceChannelId`.
+ * DM channels return `references` unchanged. Guild channels retain only the
+ * references `isReferenceInScope` keeps.
  */
 export function filterChannelScopedReferences(
   references: StoredReferencedMessage[],
@@ -58,9 +75,7 @@ export function filterChannelScopedReferences(
   if (scope.isDm) {
     return references;
   }
-  return references.filter(
-    ref => ref.sourceChannelId !== undefined && ref.sourceChannelId === scope.channelId
-  );
+  return references.filter(ref => isReferenceInScope(ref, scope));
 }
 
 /**
