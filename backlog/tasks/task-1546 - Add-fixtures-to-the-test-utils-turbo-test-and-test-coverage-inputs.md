@@ -1,9 +1,10 @@
 ---
 id: TASK-1546
 title: Add fixtures/** to the test-utils turbo test and test:coverage inputs
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-25T16:13:00Z'
+updated_date: '2026-12-28T13:08:11Z'
 labels:
   - area:tooling
   - size:S
@@ -22,3 +23,9 @@ What: package-scoped turbo overrides "@tzurot/test-utils#test" and "@tzurot/test
 
 Acceptance: editing only a fixture JSON makes turbo re-run test-utils tests instead of reporting a cache hit.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Fixed in PR #3166 (aef4c6b7c): added schema/** to @tzurot/test-utils#test and added @tzurot/test-utils#test:coverage with fixtures/** and schema/**.
+<!-- SECTION:NOTES:END -->

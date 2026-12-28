@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-28T12:10:52Z'
+updated_date: '2026-12-28T13:08:17Z'
 labels:
   - area:ci
   - size:M
@@ -92,4 +92,6 @@ PR #3160 round 2 lows: (1) packages/tooling/src/commands/test.ts:39-41 mutation:
 PR #3160 R2 low 1 (mutation:gate --base rawOptionValue) fixed in PR #3162 (c46629b1e). New actionable lows from PR #3162 R1 (PASS 07cc5fe634, 0M/5L): (1) commands.test.ts: add raw-argv all-digit --base test for mutation:gate; (2) mutation-gate.ts: trigger prefixes omit audits/baseline-io.ts and audits/baseline-meta.ts (or document gap); (3) tzurot-orchestration/SKILL.md: fix garbled 'when given a handful of tool calls' sentence and restore '(prompting guide § controlling subagent spawning)' cite; (4) tzurot-orchestration/SKILL.md: re-wrap long line in 'Calibrate written-deliverable length' bullet. (Low 5 informational: audit-version.test.ts is near-tautological.)
 
 PR #3164 R1 lows (PASS df543b03b1, 0M/3L, syncTables.test.ts): (1) move/merge orphaned 'deliberate sync decision' JSDoc (lines 20-36) onto schemaTableNames or completeness describe; (2) add unit test for single-line 'model X { ... }' declaration; (3) optional: note in doc comment that an indented '}' followed by an enum/view/type block is not flagged (or widen declaration scan).
+
+PR #3162 R1 lows (1)-(4) fixed in PR #3166 (aef4c6b7c). New lows from PR #3166 R1 (PASS f44e4e86fc, 0M/4L): (1) docs/reference/guides/TESTING.md:781 still says pnpm test --watch — update to pnpm test:watch; (2) mutation:gate --base keeps hardcoded default 'origin/develop' (packages/tooling/src/commands/test.ts:36) — reuse DEFAULT_BASE or add default-path test; (3) packages/tooling/src/utils/cli-args.ts is not in GLOBAL_TRIGGER_EXACT — add or document exclusion; (4) informational: LC_ALL= script prefix is POSIX-only and other services remain locale-dependent.
 <!-- SECTION:NOTES:END -->
