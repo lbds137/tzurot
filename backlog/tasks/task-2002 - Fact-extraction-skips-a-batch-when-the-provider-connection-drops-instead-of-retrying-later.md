@@ -3,9 +3,11 @@ id: TASK-2002
 title: >-
   Fact extraction skips a batch when the provider connection drops, instead of
   retrying later
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-28T00:45:37Z'
+updated_date: '2026-12-28T01:59:24Z'
 labels:
   - area:ai-worker
   - size:S
