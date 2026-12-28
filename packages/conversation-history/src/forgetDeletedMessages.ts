@@ -16,7 +16,6 @@ import {
   type QuoteCutResult,
   type QuotingRowScope,
 } from './cutQuotedTextFromMemories.js';
-import { extractQuotedReferences } from './quoteTextMatch.js';
 import { planDeletedReplyMemories, type DeletedReplyMemoryPlan } from './deletedReplyMemories.js';
 import { markDigestsPending } from './digestPending.js';
 import {
@@ -31,6 +30,7 @@ import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 import { findRowsQuoting, removeStoredQuotes } from './messageMetadataMerge.js';
 import { keepPinnedGroups, pinnedChunkGroups } from './pinnedChunkGroups.js';
 import { filterLockedDeferredRows } from './proxyRepostDeferralStore.js';
+import { loadQuotingRows } from './quotingRows.js';
 import {
   deletePendingsOfMessages,
   retireMemories,
@@ -211,7 +211,7 @@ async function commitDeletion(
   prisma: PrismaClient,
   plan: DeletionPlan,
   discordIds: string[],
-  loadQuotingRows: boolean,
+  withMemoryCut: boolean,
   expectedDeferralFirstId?: ReadonlyMap<string, string | undefined>
 ): Promise<CommittedDeletion> {
   return prisma.$transaction(async tx => {
@@ -243,31 +243,13 @@ async function commitDeletion(
       .flatMap(row => row.discordMessageId)
       .filter(id => id.length > 0);
     const liveReplies = plan.replies.filter(reply => liveRowSet.has(reply.row.id));
-    let quotingRows: QuotingRowScope[] = [];
-    if (loadQuotingRows) {
-      const survivingIds = quotingIds.filter(id => !liveRowSet.has(id));
-      if (survivingIds.length > 0) {
-        const deletedIdSet = new Set(liveDiscordIds);
-        const fetched = await tx.conversationHistory.findMany({
-          where: { id: { in: survivingIds } },
-          select: {
-            channelId: true,
-            personalityId: true,
-            personaId: true,
-            discordMessageId: true,
-            messageMetadata: true,
-          },
-          take: survivingIds.length,
-        });
-        quotingRows = fetched.map(row => ({
-          channelId: row.channelId,
-          personalityId: row.personalityId,
-          personaId: row.personaId,
-          discordMessageIds: row.discordMessageId,
-          quotedReferences: extractQuotedReferences(row.messageMetadata, deletedIdSet),
-        }));
-      }
-    }
+    const quotingRows = withMemoryCut
+      ? await loadQuotingRows(
+          tx,
+          quotingIds.filter(id => !liveRowSet.has(id)),
+          new Set(liveDiscordIds)
+        )
+      : [];
     const { plans: replies, settled: repliesSettled } = await deletePendingsAndReplan(
       tx,
       liveReplies
@@ -362,6 +344,7 @@ export async function forgetDeletedMessages(
 
   const plan = await planDeletion(prisma, found, straddlingIds);
   const discordIds = plan.rows.flatMap(row => row.discordMessageId).filter(id => id.length > 0);
+  // A row dropped by the locked recheck still gets one harmless digest re-mark.
   await markAll(prisma, plan.rows);
   const { deleted, memoriesForgotten, quotesRemoved, quotingRows, replies, committedRows } =
     await commitDeletion(

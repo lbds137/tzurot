@@ -183,6 +183,9 @@ describe('cutQuotedTextFromExchange', () => {
 
   describe('forwarded user turns', () => {
     it('leaves a forward containing an inner referenced marker unchanged when there is no outer block', () => {
+      // `splitMemoryContent` fails closed on this shape on purpose, while the
+      // cut leaves it alone because there is no outer reply block to cut; the
+      // two are not meant to match.
       const text =
         '{user}: [Forwarded content: look\n\n[Referenced content: deleted secret]]\n{assistant}: ok';
       expect(cutQuotedTextFromExchange(text, buildNeedles(['deleted secret']))).toBe(text);
