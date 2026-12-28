@@ -546,7 +546,10 @@ every user at the default notify level. Internal breaks (schema renames,
 destructive migrations, deploy ordering) go under **Database Migrations** or
 the deploy notes. `release:publish` refuses notes carrying the section unless
 you pass `--broadcast-all`, so every user-wide broadcast is a deliberate
-choice.
+choice. Delete the inline HTML warning comment that `release:draft-notes`
+inserts under the heading (and the heading itself if empty) before publishing —
+`release:verify-notes` and `release:publish` refuse it even with
+`--broadcast-all`.
 
 What it does (release-flow steps 7–8):
 

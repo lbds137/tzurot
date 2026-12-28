@@ -54,6 +54,13 @@ describe('assertNotesFinalized', () => {
       '**Full Changelog**: https://x/compare/v3.0.0-beta.170...v3.0.0-beta.171';
     expect(() => assertNotesFinalized(notes, 'v3.0.0-beta.171')).not.toThrow();
   });
+
+  it('rejects notes containing BREAKING_CHANGES_DRAFT_COMMENT even without a /compare/ trailer', () => {
+    const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n- **api:** remove old route (#1)\n`;
+    expect(() => assertNotesFinalized(notes, 'v3.0.0-beta.171')).toThrow(
+      /draft "Breaking Changes" HTML warning comment/
+    );
+  });
 });
 
 describe('assertNoUnapprovedBroadcast', () => {
@@ -120,7 +127,7 @@ describe('assertNoUnapprovedBroadcast', () => {
     expect(() => assertNoUnapprovedBroadcast(notes, false)).not.toThrow();
   });
 
-  it('throws when Breaking Changes contains only the unremoved draft HTML comment (fail-safe mirror)', () => {
+  it('throws when Breaking Changes contains only the unremoved draft HTML comment (mirrors releaseNotes.ts non-blank check)', () => {
     const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n### Features\n- y\n`;
     expect(() => assertNoUnapprovedBroadcast(notes, false)).toThrow(/--broadcast-all/);
   });
@@ -343,6 +350,17 @@ describe('publishRelease', () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it('refuses notes containing BREAKING_CHANGES_DRAFT_COMMENT alongside a real breaking entry even with broadcastAll: true, before any execFileSync call', () => {
+    mockedRead.mockReturnValue(
+      `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n- **api:** remove old route (#1)\n` as never
+    );
+
+    expect(() =>
+      publishRelease('3.0.0-beta.249', { notesFile: '/tmp/notes.md', broadcastAll: true })
+    ).toThrow(/draft "Breaking Changes" HTML warning comment/);
+    expect(mockedExec).not.toHaveBeenCalled();
   });
 
   it('dry-run performs no tag/release/flip side effects', () => {

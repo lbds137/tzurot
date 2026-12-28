@@ -39,7 +39,7 @@ export function discoverPrevTag(): string {
  * and non-ASCII characters in filenames.
  */
 function parseNulPathList(out: string): string[] {
-  return out === '' ? [] : out.split('\0').filter(p => p.length > 0);
+  return out.split('\0').filter(p => p.length > 0);
 }
 
 /**

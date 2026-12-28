@@ -8,6 +8,7 @@ vi.mock('./github-prs.js', () => ({
 
 import { findDuplicates, extractPrRefs, classifyRefs, verifyNotes } from './verify-notes.js';
 import { discoverPrevTag, tagTimestamp, listMergedPrsSince } from './github-prs.js';
+import { BREAKING_CHANGES_DRAFT_COMMENT } from './notes-format.js';
 
 const mockedDiscoverPrevTag = vi.mocked(discoverPrevTag);
 const mockedTagTimestamp = vi.mocked(tagTimestamp);
@@ -130,10 +131,15 @@ describe('verifyNotes (orchestrator)', () => {
     expect(stderr).toContain('✅');
   });
 
-  it('emits no Breaking Changes warning when the section is absent, empty, or trailer-only', async () => {
-    mockStdin([
+  it.each([
+    ['absent', '### Features\n- **ai:** X (#869)\n'],
+    ['blank-only', '### Breaking Changes\n\n   \n### Features\n- **ai:** X (#869)\n'],
+    [
+      'trailer-only',
       '### Breaking Changes\n\n**Full Changelog**: https://x/compare/v1...v2\n\n### Features\n- **ai:** X (#869)\n',
-    ]);
+    ],
+  ])('emits no Breaking Changes warning when the section is %s', async (_label, notes) => {
+    mockStdin([notes]);
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
     mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
     mockedListMergedPrsSince.mockReturnValueOnce([
@@ -146,6 +152,21 @@ describe('verifyNotes (orchestrator)', () => {
     expect(stderr).not.toContain('Breaking Changes');
     expect(stderr).not.toContain('--broadcast-all');
     expect(stderr).toContain('✅');
+  });
+
+  it('exits 1 and reports an error on stderr when BREAKING_CHANGES_DRAFT_COMMENT is present alongside matching PR refs', async () => {
+    mockStdin([
+      `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n- **api:** drop old route (#869)\n`,
+    ]);
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(api)!: drop old route', mergedAt: '2026-04-22T11:00:00Z' },
+    ]);
+
+    await expect(verifyNotes({})).rejects.toThrow('PROCESS_EXIT:1');
+    expect(stderr).toContain('draft "Breaking Changes" HTML warning comment');
+    expect(stderr).not.toContain('✅');
   });
 
   it('still emits the Breaking Changes advisory warning when a missing PR causes exit 1', async () => {
