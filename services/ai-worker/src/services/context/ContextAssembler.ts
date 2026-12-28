@@ -426,7 +426,7 @@ export class ContextAssembler {
    * person is written.
    *
    * `isolatedDm` drops the extended-context messages wholesale (see the note
-   * at the `rawMessages` binding below); the write-throughs are unaffected.
+   * at the `rawMessages` binding below); the guild-info write-through is unaffected.
    */
   private async mergeExtendedContext(
     raw: RawAssemblyInputs,

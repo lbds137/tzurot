@@ -9,7 +9,6 @@
  * - Race condition handling (P2002 unique constraint)
  * - Backfilling default personas for legacy users
  * - Bot owner promotion to superuser
- * - Batch user creation
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';

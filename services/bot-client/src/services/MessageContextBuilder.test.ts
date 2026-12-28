@@ -1811,9 +1811,9 @@ describe('MessageContextBuilder', () => {
     });
 
     it('ships extended-context participants RAW (discord: keys) for the worker to re-resolve', async () => {
-      // The participant-batch upsert + persona-id remap moved worker-side: the
-      // bot ships the raw `discord:`-keyed snapshot and the worker re-runs the
-      // batch + re-keys participantGuildInfo from the raw snapshot; bot-client
+      // The participant lookup + persona-id remap live worker-side: the
+      // bot ships the raw `discord:`-keyed snapshot and the worker runs the
+      // lookup + re-keys participantGuildInfo from the raw snapshot; bot-client
       // neither provisions the participants nor remaps ids here (and ships no
       // resolved participantGuildInfo).
 
