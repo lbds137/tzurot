@@ -78,12 +78,16 @@ yours to inspect:
 - `/memory delete` and `/memory purge` remove memories outright. If more than
   one of your personas has memories, purge asks which one to clear, or all of
   them.
+- **What you share**: text you quote with `>` and messages you forward are kept
+  as something you shared, marked as not being your own words. A lyric you
+  quote shouldn't be taken as how you feel.
 - **Privacy modes** (`/memory mode`) choose how a character uses and saves
   memories for one character or all characters: **Normal** remembers you and
   this chat; **Fresh** starts from a blank slate while still remembering the
   chat; **Off the record** still uses what it remembers without keeping the
   chat; and **Incognito** starts from a blank slate and keeps nothing (with
   `/memory incognito forget` for retroactively deleting recent memories).
+  When a timed mode runs out, the character's next reply says so.
 - `/history clear` resets the recent conversation with a character everywhere
   — every channel and DM, not just the one you're in (with undo).
 
