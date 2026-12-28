@@ -18,6 +18,8 @@ import * as viewEditModule from './viewEdit.js';
 import * as truncationWarning from './truncationWarning.js';
 import * as dashboardUtils from '../../utils/dashboard/index.js';
 import * as customIds from '../../utils/customIds.js';
+import { PersonalityUpdateSchema } from '@tzurot/common-types/schemas/api/personality';
+import { createMockRedis } from '../../test/mockRedis.js';
 import type { EnvConfig } from '@tzurot/common-types/config/config';
 import type {
   StringSelectMenuInteraction,
@@ -167,6 +169,17 @@ vi.mock('@tzurot/common-types/config/config', async () => {
   };
 });
 
+const mockIsBotOwner = vi.fn().mockReturnValue(false);
+vi.mock('@tzurot/common-types/utils/ownerMiddleware', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/ownerMiddleware')>(
+    '@tzurot/common-types/utils/ownerMiddleware'
+  );
+  return {
+    ...actual,
+    isBotOwner: (...args: unknown[]) => mockIsBotOwner(...args),
+  };
+});
+
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
@@ -187,6 +200,7 @@ describe('Character Dashboard', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsBotOwner.mockReturnValue(false);
   });
 
   afterEach(() => {
@@ -442,6 +456,685 @@ describe('Character Dashboard', () => {
           browseContext, // browseContext should be preserved
         })
       );
+    });
+
+    const makeCharacter = (
+      overrides: Partial<api.FetchedCharacter> = {}
+    ): api.FetchedCharacter => ({
+      canEdit: true,
+      id: 'uuid',
+      name: 'Luna',
+      slug: 'test-char',
+      displayName: null,
+      isPublic: false,
+      definitionPublic: false,
+      definitionRedacted: false,
+      tags: [],
+      ownerId: 'user-123',
+      characterInfo: 'Old bio',
+      personalityTraits: 'Curious',
+      personalityTone: 'Old tone',
+      personalityAge: null,
+      personalityAppearance: null,
+      personalityLikes: null,
+      personalityDislikes: null,
+      conversationalGoals: null,
+      conversationalExamples: null,
+      errorMessage: null,
+      birthMonth: null,
+      birthDay: null,
+      birthYear: null,
+      voiceEnabled: false,
+      hasVoiceReference: false,
+      imageEnabled: false,
+      avatarData: null,
+      createdAt: '',
+      updatedAt: '',
+      ...overrides,
+    });
+
+    const createModalInteractionWithFields = (customId: string, values: Record<string, string>) =>
+      ({
+        customId,
+        user: { id: 'user-123' },
+        fields: {
+          getTextInputValue: (id: string) => {
+            if (!(id in values)) {
+              throw new Error(`Field "${id}" not found in modal`);
+            }
+            return values[id];
+          },
+        },
+        reply: vi.fn(),
+        deferUpdate: vi.fn(),
+        editReply: vi.fn(),
+        followUp: vi.fn(),
+      }) as unknown as ModalSubmitInteraction;
+
+    it('does not revert an out-of-band voice change when saving another section', async () => {
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'identity',
+      });
+
+      const sessionSnapshot = makeCharacter({
+        voiceEnabled: false,
+        hasVoiceReference: false,
+        definitionPublic: false,
+        tags: ['old-tag'],
+        characterInfo: 'Old bio',
+        personalityTone: 'Old tone',
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce({
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionSnapshot,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      } as never);
+
+      // Simulate an out-of-band /character voice set after the session was taken.
+      const storedCharacter = makeCharacter({
+        ...sessionSnapshot,
+        voiceEnabled: true,
+        hasVoiceReference: true,
+      });
+
+      vi.mocked(api.updateCharacter).mockImplementationOnce(async (_slug, patch) => {
+        const parsed = PersonalityUpdateSchema.parse(patch);
+        for (const [key, value] of Object.entries(parsed)) {
+          if (value !== undefined) {
+            (storedCharacter as Record<string, unknown>)[key] = value;
+          }
+        }
+        return { character: { ...storedCharacter }, shadowedAliases: [] };
+      });
+
+      const submittedValues = {
+        name: 'Luna',
+        displayName: 'Moon',
+        personalityTraits: 'Curious',
+        personalityTone: 'Warm',
+        personalityAge: '20',
+      };
+      const mockInteraction = createModalInteractionWithFields(
+        'character::modal::test-char::identity',
+        submittedValues
+      );
+
+      await handleModalSubmit(mockInteraction, mockConfig);
+
+      expect(api.updateCharacter).toHaveBeenCalledWith(
+        'test-char',
+        {
+          displayName: 'Moon',
+          personalityTone: 'Warm',
+          personalityAge: '20',
+        },
+        expect.any(Object),
+        mockConfig
+      );
+      expect(storedCharacter.voiceEnabled).toBe(true);
+      expect(storedCharacter.hasVoiceReference).toBe(true);
+      expect(storedCharacter.personalityTone).toBe('Warm');
+      expect(storedCharacter.displayName).toBe('Moon');
+      expect(dashboardUtils.getSessionManager().update).toHaveBeenCalledWith(
+        'user-123',
+        'character',
+        'test-char',
+        expect.objectContaining({
+          voiceEnabled: true,
+          hasVoiceReference: true,
+          personalityTone: 'Warm',
+        })
+      );
+      expect(dashboardUtils.buildDashboardComponents).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-char',
+        expect.objectContaining({ voiceEnabled: true, hasVoiceReference: true }),
+        expect.anything()
+      );
+    });
+
+    it('saves deliberately emptied identity fields without replaying unchanged or unrelated fields', async () => {
+      const sessionData = makeCharacter({
+        displayName: 'Old Display',
+        personalityTone: 'Sarcastic',
+        personalityAge: '40',
+        personalityLikes: 'Tea',
+        tags: ['fantasy'],
+        voiceEnabled: true,
+      });
+      const mockSession = {
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionData,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      };
+
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'identity',
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce(mockSession as never);
+      vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+        character: makeCharacter({
+          name: 'Luna',
+          displayName: null,
+          personalityTraits: 'Kind',
+          personalityTone: null,
+          personalityAge: null,
+          voiceEnabled: true,
+        }),
+        shadowedAliases: [],
+      });
+
+      const identityValues = {
+        name: 'Luna',
+        displayName: '',
+        personalityTraits: 'Kind',
+        personalityTone: '',
+        personalityAge: '',
+      };
+      await handleModalSubmit(
+        createModalInteractionWithFields('character::modal::test-char::identity', identityValues),
+        mockConfig
+      );
+
+      expect(api.updateCharacter).toHaveBeenLastCalledWith(
+        'test-char',
+        {
+          displayName: '',
+          personalityTraits: 'Kind',
+          personalityTone: '',
+          personalityAge: '',
+        },
+        expect.any(Object),
+        mockConfig
+      );
+      const parsedIdentity = PersonalityUpdateSchema.parse(
+        vi.mocked(api.updateCharacter).mock.lastCall?.[1]
+      );
+      expect(parsedIdentity.name).toBeUndefined();
+      expect(parsedIdentity.displayName).toBeNull();
+      expect(parsedIdentity.personalityTone).toBeNull();
+      expect(parsedIdentity.personalityAge).toBeNull();
+      expect(parsedIdentity.voiceEnabled).toBeUndefined();
+    });
+
+    it('saves deliberately emptied preferences fields and tags without replaying unrelated fields', async () => {
+      const sessionData = makeCharacter({
+        displayName: 'Old Display',
+        personalityTone: 'Sarcastic',
+        personalityAge: '40',
+        personalityLikes: 'Tea',
+        tags: ['fantasy'],
+        voiceEnabled: true,
+      });
+      const mockSession = {
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionData,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      };
+
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'preferences',
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce(mockSession as never);
+      vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+        character: makeCharacter({
+          personalityLikes: null,
+          personalityDislikes: 'Noise',
+          tags: [],
+          voiceEnabled: true,
+        }),
+        shadowedAliases: [],
+      });
+
+      const preferencesValues = {
+        personalityLikes: '',
+        personalityDislikes: 'Noise',
+        tags: '',
+      };
+      await handleModalSubmit(
+        createModalInteractionWithFields(
+          'character::modal::test-char::preferences',
+          preferencesValues
+        ),
+        mockConfig
+      );
+
+      expect(api.updateCharacter).toHaveBeenLastCalledWith(
+        'test-char',
+        preferencesValues,
+        expect.any(Object),
+        mockConfig
+      );
+      const parsedPreferences = PersonalityUpdateSchema.parse(
+        vi.mocked(api.updateCharacter).mock.lastCall?.[1]
+      );
+      expect(parsedPreferences.personalityLikes).toBeNull();
+      expect(parsedPreferences.personalityDislikes).toBe('Noise');
+      expect(parsedPreferences.tags).toEqual([]);
+      expect(parsedPreferences.voiceEnabled).toBeUndefined();
+    });
+
+    it('migrates the session with browseContext to the new slug and removes the old slug first on rename', async () => {
+      mockIsBotOwner.mockReturnValue(true);
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'old-slug',
+        sectionId: 'admin',
+      });
+
+      const { DashboardSessionManager: RealSessionManager } = await vi.importActual<
+        typeof import('../../utils/dashboard/SessionManager.js')
+      >('../../utils/dashboard/SessionManager.js');
+      const { redis } = createMockRedis();
+      const realSessionManager = new RealSessionManager(redis, 15 * 60);
+
+      const browseContext = {
+        source: 'browse' as const,
+        page: 2,
+        filter: 'mine',
+        sort: 'name',
+      };
+      await realSessionManager.set({
+        userId: 'user-123',
+        entityType: 'character',
+        entityId: 'old-slug',
+        data: {
+          ...makeCharacter({ slug: 'old-slug', voiceEnabled: false }),
+          browseContext,
+        },
+        messageId: 'msg-42',
+        channelId: 'ch-99',
+      });
+
+      const originalSessionManager = dashboardUtils.getSessionManager();
+      vi.mocked(dashboardUtils.getSessionManager).mockReturnValue(realSessionManager);
+
+      try {
+        vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+          character: makeCharacter({ slug: 'new-slug', voiceEnabled: true, canEdit: true }),
+          shadowedAliases: [],
+        });
+
+        await handleModalSubmit(
+          createModalInteractionWithFields('character::modal::old-slug::admin', {
+            slug: 'new-slug',
+          }),
+          mockConfig
+        );
+
+        expect(api.updateCharacter).toHaveBeenCalledWith(
+          'old-slug',
+          { slug: 'new-slug' },
+          expect.any(Object),
+          mockConfig
+        );
+        expect(await realSessionManager.get('user-123', 'character', 'old-slug')).toBeNull();
+
+        const migrated = await realSessionManager.get<Record<string, unknown>>(
+          'user-123',
+          'character',
+          'new-slug'
+        );
+        expect(migrated).not.toBeNull();
+        expect(migrated?.data.slug).toBe('new-slug');
+        expect(migrated?.data.voiceEnabled).toBe(true);
+        expect(migrated?.data.browseContext).toEqual(browseContext);
+        expect(migrated?.messageId).toBe('msg-42');
+        expect(migrated?.channelId).toBe('ch-99');
+
+        // Proves delete(oldSlug) ran before set(newSlug) so the shared messageId index stayed intact.
+        const byMessage = await realSessionManager.findByMessageId('msg-42');
+        expect(byMessage).not.toBeNull();
+        expect(byMessage?.entityId).toBe('new-slug');
+
+        expect(dashboardUtils.buildDashboardComponents).toHaveBeenCalledWith(
+          expect.anything(),
+          'new-slug',
+          expect.anything(),
+          expect.objectContaining({ showBack: true, showDelete: true })
+        );
+      } finally {
+        vi.mocked(dashboardUtils.getSessionManager).mockReturnValue(originalSessionManager);
+      }
+    });
+
+    it('saves all submitted section fields when the session is expired or missing', async () => {
+      const sessionManager = dashboardUtils.getSessionManager();
+
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'identity',
+      });
+      vi.mocked(sessionManager.get).mockResolvedValueOnce(null);
+      vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+        character: makeCharacter({ slug: 'test-char' }),
+        shadowedAliases: [],
+      });
+
+      const identityValues = {
+        name: 'Luna',
+        displayName: 'Moon',
+        personalityTraits: 'Curious',
+        personalityTone: 'Warm',
+        personalityAge: '20',
+      };
+      const regularInteraction = createModalInteractionWithFields(
+        'character::modal::test-char::identity',
+        identityValues
+      );
+
+      await handleModalSubmit(regularInteraction, mockConfig);
+
+      expect(api.updateCharacter).toHaveBeenCalledWith(
+        'test-char',
+        identityValues,
+        expect.any(Object),
+        mockConfig
+      );
+      expect(sessionManager.update).not.toHaveBeenCalled();
+      expect(sessionManager.set).not.toHaveBeenCalled();
+      expect(regularInteraction.editReply).toHaveBeenCalled();
+    });
+
+    it('deletes any stale old-slug session key on slug rename even when the session is expired or missing', async () => {
+      const sessionManager = dashboardUtils.getSessionManager();
+      mockIsBotOwner.mockReturnValue(true);
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'old-slug',
+        sectionId: 'admin',
+      });
+      vi.mocked(sessionManager.get).mockResolvedValueOnce(null);
+      vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+        character: makeCharacter({ slug: 'new-slug', canEdit: true }),
+        shadowedAliases: [],
+      });
+
+      const renameInteraction = createModalInteractionWithFields(
+        'character::modal::old-slug::admin',
+        { slug: 'new-slug' }
+      );
+
+      await handleModalSubmit(renameInteraction, mockConfig);
+
+      expect(api.updateCharacter).toHaveBeenLastCalledWith(
+        'old-slug',
+        { slug: 'new-slug' },
+        expect.any(Object),
+        mockConfig
+      );
+      expect(sessionManager.delete).toHaveBeenCalledWith('user-123', 'character', 'old-slug');
+      expect(sessionManager.set).not.toHaveBeenCalled();
+      expect(sessionManager.update).not.toHaveBeenCalled();
+      expect(dashboardUtils.buildDashboardComponents).toHaveBeenLastCalledWith(
+        expect.anything(),
+        'new-slug',
+        expect.anything(),
+        expect.anything()
+      );
+      expect(renameInteraction.editReply).toHaveBeenCalled();
+    });
+
+    it('omits unedited fields in the same section so out-of-band edits to sibling fields survive', async () => {
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'identity',
+      });
+
+      const sessionSnapshot = makeCharacter({
+        name: 'Luna',
+        displayName: null,
+        personalityTraits: 'Curious',
+        personalityTone: 'Warm',
+        personalityAge: null,
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce({
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionSnapshot,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      } as never);
+
+      // Out-of-band /character import changed tone without touching the dashboard session.
+      const storedCharacter = makeCharacter({
+        ...sessionSnapshot,
+        personalityTone: 'Wry',
+      });
+      vi.mocked(api.updateCharacter).mockImplementationOnce(async (_slug, patch) => {
+        const parsed = PersonalityUpdateSchema.parse(patch);
+        for (const [key, value] of Object.entries(parsed)) {
+          if (value !== undefined) {
+            (storedCharacter as Record<string, unknown>)[key] = value;
+          }
+        }
+        return { character: { ...storedCharacter }, shadowedAliases: [] };
+      });
+
+      await handleModalSubmit(
+        createModalInteractionWithFields('character::modal::test-char::identity', {
+          name: 'Luna',
+          displayName: '',
+          personalityTraits: 'Curious',
+          personalityTone: 'Warm',
+          personalityAge: '25',
+        }),
+        mockConfig
+      );
+
+      expect(api.updateCharacter).toHaveBeenCalledWith(
+        'test-char',
+        { personalityAge: '25' },
+        expect.any(Object),
+        mockConfig
+      );
+      expect(storedCharacter.personalityTone).toBe('Wry');
+      expect(storedCharacter.personalityAge).toBe('25');
+      expect(dashboardUtils.getSessionManager().update).toHaveBeenCalledWith(
+        'user-123',
+        'character',
+        'test-char',
+        expect.objectContaining({ personalityTone: 'Wry', personalityAge: '25' })
+      );
+      expect(dashboardUtils.buildDashboardComponents).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-char',
+        expect.objectContaining({ personalityTone: 'Wry', personalityAge: '25' }),
+        expect.anything()
+      );
+    });
+
+    it('omits unedited comma-joined tags in preferences when only another preferences field changes', async () => {
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'preferences',
+      });
+
+      const sessionSnapshot = makeCharacter({
+        personalityLikes: 'Tea',
+        personalityDislikes: null,
+        tags: ['fantasy', 'sci-fi'],
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce({
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionSnapshot,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      } as never);
+
+      const storedCharacter = makeCharacter({
+        ...sessionSnapshot,
+        tags: ['mystery'],
+      });
+      vi.mocked(api.updateCharacter).mockImplementationOnce(async (_slug, patch) => {
+        const parsed = PersonalityUpdateSchema.parse(patch);
+        for (const [key, value] of Object.entries(parsed)) {
+          if (value !== undefined) {
+            (storedCharacter as Record<string, unknown>)[key] = value;
+          }
+        }
+        return { character: { ...storedCharacter }, shadowedAliases: [] };
+      });
+
+      await handleModalSubmit(
+        createModalInteractionWithFields('character::modal::test-char::preferences', {
+          personalityLikes: 'Tea',
+          personalityDislikes: 'Noise',
+          tags: 'fantasy, sci-fi',
+        }),
+        mockConfig
+      );
+
+      expect(api.updateCharacter).toHaveBeenCalledWith(
+        'test-char',
+        { personalityDislikes: 'Noise' },
+        expect.any(Object),
+        mockConfig
+      );
+      expect(storedCharacter.tags).toEqual(['mystery']);
+      expect(storedCharacter.personalityDislikes).toBe('Noise');
+    });
+
+    it('preserves an unchanged custom displayName when only name changes in the identity modal', async () => {
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'identity',
+      });
+
+      const sessionSnapshot = makeCharacter({
+        name: 'Luna',
+        displayName: 'Moon',
+        personalityTraits: 'Curious',
+        personalityTone: 'Warm',
+        personalityAge: '20',
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce({
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionSnapshot,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      } as never);
+
+      vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+        character: makeCharacter({ ...sessionSnapshot, name: 'Luna II' }),
+        shadowedAliases: [],
+      });
+
+      await handleModalSubmit(
+        createModalInteractionWithFields('character::modal::test-char::identity', {
+          name: 'Luna II',
+          displayName: 'Moon',
+          personalityTraits: 'Curious',
+          personalityTone: 'Warm',
+          personalityAge: '20',
+        }),
+        mockConfig
+      );
+
+      expect(api.updateCharacter).toHaveBeenCalledWith(
+        'test-char',
+        { name: 'Luna II', displayName: 'Moon' },
+        expect.any(Object),
+        mockConfig
+      );
+    });
+
+    it('sends an empty patch and refreshes the dashboard when a modal is submitted with no edits', async () => {
+      vi.mocked(dashboardUtils.parseDashboardCustomId).mockReturnValue({
+        entityType: 'character',
+        action: 'modal',
+        entityId: 'test-char',
+        sectionId: 'identity',
+      });
+
+      const sessionSnapshot = makeCharacter({
+        name: 'Luna',
+        displayName: 'Moon',
+        personalityTraits: 'Curious',
+        personalityTone: 'Warm',
+        personalityAge: '20',
+      });
+      vi.mocked(dashboardUtils.getSessionManager().get).mockResolvedValueOnce({
+        entityType: 'character',
+        entityId: 'test-char',
+        userId: 'user-123',
+        data: sessionSnapshot,
+        messageId: 'msg-1',
+        channelId: 'ch-1',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+      } as never);
+
+      vi.mocked(api.updateCharacter).mockResolvedValueOnce({
+        character: makeCharacter({ ...sessionSnapshot }),
+        shadowedAliases: [],
+      });
+
+      const interaction = createModalInteractionWithFields(
+        'character::modal::test-char::identity',
+        {
+          name: 'Luna',
+          displayName: 'Moon',
+          personalityTraits: 'Curious',
+          personalityTone: 'Warm',
+          personalityAge: '20',
+        }
+      );
+
+      await handleModalSubmit(interaction, mockConfig);
+
+      expect(api.updateCharacter).toHaveBeenCalledWith(
+        'test-char',
+        {},
+        expect.any(Object),
+        mockConfig
+      );
+      expect(interaction.editReply).toHaveBeenCalled();
     });
   });
 

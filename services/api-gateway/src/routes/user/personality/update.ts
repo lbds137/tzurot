@@ -124,8 +124,9 @@ async function processMediaUploads(
   const mediaFields: Prisma.PersonalityUpdateInput = {};
 
   // Avatar: explicit clear takes precedence (`avatarData: null` means "no
-  // change" per the dashboard round-trip, so clearing needs the distinct
-  // `clearAvatar` flag). Only the AVATAR branch is skipped on clear — the voice
+  // change" for callers sending a `toCharacterData`-shaped payload, so clearing
+  // needs the distinct `clearAvatar` flag). Only the AVATAR branch is skipped
+  // on clear — the voice
   // block below still runs, so a request that clears the avatar AND changes
   // voice in one body is honored for both.
   let avatarUpdated = false;
@@ -284,7 +285,7 @@ function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInv
       return;
     }
 
-    // Track if slug is actually changing (for cache invalidation)
+    // Track if slug is actually changing (for disk avatar cleanup and rename-shadow detection)
     const slugWasUpdated = body.slug !== undefined && body.slug !== slug;
 
     const updateData = buildUpdateData(body, personality.name);

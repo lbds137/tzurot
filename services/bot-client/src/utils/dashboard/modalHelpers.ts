@@ -8,7 +8,7 @@
 import type { ModalSubmitInteraction } from 'discord.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { DashboardConfig, SectionDefinition } from './types.js';
-import { extractModalValues } from './ModalFactory.js';
+import { collectInitialValues, extractModalValues } from './ModalFactory.js';
 
 const logger = createLogger('modal-helpers');
 
@@ -65,4 +65,24 @@ export function extractAndMergeSectionValues<T>(
   const merged = { ...currentData, ...values } as Partial<T>;
 
   return { section, merged };
+}
+
+/**
+ * Keep only the submitted section fields whose modal text differs from what
+ * `buildSectionModal` prefilled from `baseline`. Fields left untouched are
+ * omitted so out-of-band edits to sibling fields in the same section survive.
+ */
+export function filterChangedSectionValues<T extends Record<string, unknown>>(
+  section: SectionDefinition<T>,
+  submitted: Partial<T>,
+  baseline: Partial<T>
+): Partial<T> {
+  const initialValues = collectInitialValues(section.fields, baseline as Record<string, unknown>);
+  const changed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(submitted)) {
+    if (value !== (initialValues[key] ?? '')) {
+      changed[key] = value;
+    }
+  }
+  return changed as Partial<T>;
 }

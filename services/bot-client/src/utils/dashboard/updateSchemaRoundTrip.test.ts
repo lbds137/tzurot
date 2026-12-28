@@ -10,12 +10,14 @@
  * every no-avatar character's section save was rejected with "expected string,
  * received null" — masked behind a generic "Failed to update character."
  *
- * **Every fetch-edit-PUT dashboard MUST register in `DASHBOARDS` below.** Each
- * entry runs a realistic null-bearing fetched object through the dashboard's REAL
- * payload builder and asserts the result validates against the gateway's update
- * schema. A dashboard whose schema rejects a round-tripped null fails here —
- * which is the point: it catches the avatarData class for current and future
- * dashboards before it ships.
+ * **Every fetch-edit-PUT dashboard MUST register in `DASHBOARDS` below.** Persona
+ * and preset dashboards still send full merged objects; the character dashboard
+ * now sends changed section fields only, and keeping the `character` entries
+ * here continues to guard full-object `toCharacterData` → `omitEmptyRequiredText`
+ * callers. Each entry runs a realistic null-bearing fetched object through the
+ * REAL payload builder and asserts the result validates against the gateway's
+ * update schema. A schema that rejects a round-tripped null fails here —
+ * catching the avatarData class before it ships.
  *
  * Why a builder round-trip and not a schema-pairing check: the offending null is
  * injected by the bot-client payload builder (`toCharacterData` force-nulls
@@ -68,7 +70,8 @@ const characterDetailWithNulls = {
   isPublic: false,
   voiceEnabled: false,
   // An untagged character: the response schema defaults `tags` to [], and the
-  // update schema's array input must accept the replayed empty array.
+  // update schema's array input must accept an empty array in a full-object
+  // round-trip.
   tags: [] as string[],
   // The gateway response carries `hasAvatar`, not the base64 — `toCharacterData`
   // force-nulls `avatarData` regardless, so `false` here mirrors a real no-avatar
@@ -76,9 +79,9 @@ const characterDetailWithNulls = {
   hasAvatar: false,
 };
 
-// A tagged character: the fetched `tags` ARRAY is replayed verbatim on every
-// section save, so the update schema's array input has to accept it — the
-// string input alone would 400 every save on a tagged character.
+// A tagged character: the update schema's array input must accept a fetched
+// `tags` ARRAY in a full-object `toCharacterData` round-trip — accepting only
+// the modal's comma-separated string input would reject it.
 const characterDetailWithTags = {
   ...characterDetailWithNulls,
   tags: ['fantasy', 'slice-of-life'],
@@ -86,8 +89,8 @@ const characterDetailWithTags = {
 
 // A legacy character predating the `min(1)` create constraint: its required text
 // fields come back null. `toCharacterData` coerces them to `''`, which the update
-// schema's `z.string().min(1)` rejects on a full-session round-trip — so
-// `omitEmptyRequiredText` must drop them for the section save to go through.
+// schema's `z.string().min(1)` rejects — so `omitEmptyRequiredText` must drop
+// them for a full-object update payload to validate.
 const characterDetailEmptyText = {
   ...characterDetailWithNulls,
   characterInfo: null,

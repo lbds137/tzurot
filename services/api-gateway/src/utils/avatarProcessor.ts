@@ -34,8 +34,9 @@ export async function processAvatarData(
   avatarData: string | null | undefined,
   slug: string
 ): Promise<AvatarSuccess | AvatarError | null> {
-  // null = no avatar (the dashboard round-trips null for a no-avatar character);
-  // treat it like undefined/empty — no processing, no change to the stored avatar.
+  // null = no avatar (callers sending a `toCharacterData`-shaped payload carry
+  // avatarData: null because the gateway only exposes `hasAvatar`); treat it
+  // like undefined/empty — no processing, no change to the stored avatar.
   if (avatarData === undefined || avatarData === null || avatarData.length === 0) {
     return null;
   }

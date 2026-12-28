@@ -72,7 +72,7 @@ export { registerBrowseRebuilder } from './browseRebuilderRegistry.js';
 export { requireDeferredSession, getSessionDataOrFollowUp } from './sessionHelpers.js';
 
 // Modal Helpers
-export { extractAndMergeSectionValues } from './modalHelpers.js';
+export { extractAndMergeSectionValues, filterChangedSectionValues } from './modalHelpers.js';
 
 // Permission Checks
 export { checkOwnership } from './permissionChecks.js';

@@ -72,11 +72,11 @@ export function toCharacterData<
  * Drop `characterInfo`/`personalityTraits` from an update payload when they're
  * empty strings. `toCharacterData` coerces these nullable fields to `''` for the
  * `CharacterData` display shape, but the gateway update schema declares them
- * `z.string().min(1)` — and every section save replays the WHOLE session, so a
- * character whose text is empty (a legacy row predating the `min(1)` create
- * constraint) would 400 on an unrelated edit. Omitting an unchanged required
- * field leaves it untouched server-side (the update is a partial PUT), so the
- * edit goes through. Exported so the round-trip contract test exercises the real
+ * `z.string().min(1)` — so a caller submitting a full `CharacterData`-shaped
+ * update for a character whose text is empty (a legacy row predating the
+ * `min(1)` create constraint) would 400. Omitting an empty required field
+ * leaves it untouched server-side (the update is a partial PUT), so the edit
+ * goes through. Exported so the round-trip contract test exercises the real
  * sanitizer rather than a reimplementation.
  *
  * Constraint is `string`, not `string | null`: by the time a payload reaches

@@ -538,10 +538,11 @@ describe('Personality API Contract Tests', () => {
     });
 
     it('should accept avatarData as null (no-avatar round-trip)', () => {
-      // Regression: a character with no avatar has avatarData=null, and the
-      // dashboard round-trips it on every section save (it only fetches
-      // `hasAvatar`, never the base64). Rejecting null here 400'd every edit of
-      // a no-avatar character with "expected string, received null".
+      // Regression: `toCharacterData` defaults `avatarData` to null (the
+      // gateway only exposes `hasAvatar`, never the base64), so full-object
+      // payloads carry `avatarData: null` and `processMediaUploads` treats it
+      // as no change. Rejecting null here 400'd every edit of a no-avatar
+      // character with "expected string, received null".
       const result = PersonalityUpdateSchema.safeParse({ name: 'New Name', avatarData: null });
       expect(result.success).toBe(true);
       if (result.success) {
@@ -1747,7 +1748,7 @@ describe('tags on the input schemas', () => {
     expect(result.data?.tags).toBeUndefined();
   });
 
-  it('PersonalityUpdateSchema accepts a replayed tag ARRAY (the dashboard round-trip)', () => {
+  it('PersonalityUpdateSchema accepts a tag ARRAY (full-object / JSON import payloads)', () => {
     const result = PersonalityUpdateSchema.safeParse({ tags: ['fantasy', 'sci-fi'] });
     expect(result.success).toBe(true);
     expect(result.data?.tags).toEqual(['fantasy', 'sci-fi']);
