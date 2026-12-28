@@ -655,7 +655,7 @@ describe('PUT /api/user/personality/:slug (update)', () => {
     });
 
     it('avatarData:null alone is a no-op — does NOT clear the stored avatar', async () => {
-      // Pins the dashboard round-trip contract the clearAvatar flag exists for.
+      // Pins the null-as-no-op contract (for toCharacterData-shaped payloads) that clearAvatar exists for.
       mockGlob.mockReturnValue(createAsyncGenerator([]));
       const handler = getUpdateHandler();
       const { req, res } = createMockReqRes(

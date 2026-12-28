@@ -4,14 +4,18 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ModalSubmitInteraction } from 'discord.js';
-import { extractAndMergeSectionValues } from './modalHelpers.js';
+import { extractAndMergeSectionValues, filterChangedSectionValues } from './modalHelpers.js';
 import type { DashboardConfig, SectionDefinition } from './types.js';
 import { SectionStatus } from './types.js';
 
-// Mock extractModalValues from ModalFactory
-vi.mock('./ModalFactory.js', () => ({
-  extractModalValues: vi.fn(),
-}));
+// Mock extractModalValues from ModalFactory while keeping the real collectInitialValues.
+vi.mock('./ModalFactory.js', async () => {
+  const actual = await vi.importActual<typeof import('./ModalFactory.js')>('./ModalFactory.js');
+  return {
+    ...actual,
+    extractModalValues: vi.fn(),
+  };
+});
 
 // Import after mocking
 import { extractModalValues } from './ModalFactory.js';
@@ -95,5 +99,77 @@ describe('extractAndMergeSectionValues', () => {
 
     expect(result).not.toBeNull();
     expect(result!.merged).toEqual({ name: 'New Name' });
+  });
+});
+
+describe('filterChangedSectionValues', () => {
+  interface FilterData {
+    [key: string]: unknown;
+    name: string;
+    bio: string | null;
+    tags: string[];
+    shortNote: string | null;
+  }
+
+  const section: SectionDefinition<FilterData> = {
+    id: 'details',
+    label: 'Details',
+    fieldIds: ['name', 'bio', 'tags', 'shortNote'],
+    fields: [
+      { id: 'name', label: 'Name', style: 'short' as const, required: true, maxLength: 100 },
+      { id: 'bio', label: 'Bio', style: 'paragraph' as const, maxLength: 4000 },
+      { id: 'tags', label: 'Tags', style: 'short' as const, maxLength: 100 },
+      { id: 'shortNote', label: 'Note', style: 'short' as const, maxLength: 5 },
+    ],
+    getStatus: () => SectionStatus.COMPLETE,
+    getPreview: (data: FilterData) => data.name,
+  };
+
+  it('omits unchanged strings and keeps changed or cleared strings', () => {
+    const result = filterChangedSectionValues(
+      section,
+      { name: 'Luna', bio: '', shortNote: 'Hello' },
+      { name: 'Luna', bio: 'Old bio', shortNote: 'Old' }
+    );
+
+    expect(result).toEqual({ bio: '', shortNote: 'Hello' });
+  });
+
+  it('omits unchanged null and undefined fields submitted as empty strings', () => {
+    const result = filterChangedSectionValues(
+      section,
+      { name: 'Luna', bio: '', shortNote: '' },
+      { name: 'Luna', bio: null, shortNote: undefined }
+    );
+
+    expect(result).toEqual({});
+  });
+
+  it('omits unchanged comma-joined string arrays and keeps cleared arrays', () => {
+    expect(
+      filterChangedSectionValues(
+        section,
+        { tags: 'fantasy, sci-fi' as unknown as string[] },
+        { tags: ['fantasy', 'sci-fi'] }
+      )
+    ).toEqual({});
+
+    expect(
+      filterChangedSectionValues(
+        section,
+        { tags: '' as unknown as string[] },
+        { tags: ['fantasy', 'sci-fi'] }
+      )
+    ).toEqual({ tags: '' });
+  });
+
+  it('omits an unchanged over-length field matching the truncated modal prefill', () => {
+    const result = filterChangedSectionValues(
+      section,
+      { shortNote: '😀😀abc' },
+      { shortNote: '😀😀abcdefg' }
+    );
+
+    expect(result).toEqual({});
   });
 });

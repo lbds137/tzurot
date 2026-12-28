@@ -477,9 +477,9 @@ describe('Character API Client', () => {
 
     it('strips empty characterInfo/personalityTraits before the PUT', async () => {
       // A legacy character whose required text comes back null is coerced to ''
-      // by toCharacterData and replayed on every section save; the update schema
-      // rejects '' (min(1)), so updateCharacter must drop them — while preserving
-      // the section the user actually changed.
+      // by toCharacterData; the update schema rejects '' (min(1)), so
+      // updateCharacter must drop them while preserving the fields actually
+      // changed.
       stub.updatePersonality.mockResolvedValue({
         ok: true,
         data: { success: true, personality: makePersonality({ slug: 'test-char' }) },

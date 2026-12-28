@@ -524,15 +524,15 @@ export const PersonalityCreateSchema = z.object({
   tags: PersonalityTagsInputSchema.optional(),
 
   // Avatar data (base64 encoded, processed separately).
-  // null = no avatar — the bot-client dashboard only fetches `hasAvatar`, never
-  // the base64, so it round-trips `avatarData: null` on every save. Accepting
-  // null (treated as "no change" by processAvatarData) is required or that
-  // round-trip 400s. See voiceReferenceData below for the same shape.
+  // null = no avatar — callers sending a `toCharacterData`-shaped payload carry
+  // `avatarData: null` because the gateway response exposes `hasAvatar` instead
+  // of base64. Accepting null (treated as "no change" by processAvatarData)
+  // keeps that shape valid. See voiceReferenceData below for the same shape.
   avatarData: z.string().nullable().optional(),
 
   // Voice reference audio (base64 data URI, processed by voiceReferenceProcessor).
   // Schema only validates type — format/MIME/size validation is in the processor.
-  // null = no voice reference (same round-trip rationale as avatarData above).
+  // null = no voice reference (for callers sending a `toCharacterData`-shaped payload).
   voiceReferenceData: z.string().nullable().optional(),
 });
 
@@ -566,21 +566,21 @@ export const PersonalityUpdateSchema = z.object({
   // Custom fields (JSONB) - arbitrary nested JSON, size-bounded (see boundedCustomFieldsSchema)
   customFields: boundedCustomFieldsSchema,
 
-  // Discovery tags — comma-separated string (dashboard modal) or array (the
-  // fetched character's own `tags`, replayed on every section save). Absent =
-  // leave the stored tags untouched; an empty string or [] clears them.
+  // Discovery tags — comma-separated string (dashboard modal) or array (API
+  // clients / JSON import / fetched `tags`). Absent = leave the stored tags
+  // untouched; an empty string or [] clears them.
   tags: PersonalityTagsInputSchema.optional(),
 
   // Avatar data (base64 encoded, processed separately).
-  // null = the dashboard round-trips a no-avatar character (it only fetches
-  // `hasAvatar`, never the base64). processMediaUploads treats null as "no
-  // change" — it never clears an existing avatar — so editing an unrelated
-  // section is safe. Rejecting null here is the avatarData-class 400 bug.
+  // null = treated as "no change" by processMediaUploads (it never clears an
+  // existing avatar), so callers sending a `toCharacterData`-shaped payload
+  // (which sets `avatarData: null`) cannot accidentally wipe an avatar or 400.
   avatarData: z.string().nullable().optional(),
 
-  // Explicit avatar clear. Because `avatarData: null` is the dashboard's
-  // "no change" sentinel (above), clearing an avatar needs a distinct signal:
-  // `clearAvatar: true` nulls the stored avatar. Ignored unless true.
+  // Explicit avatar clear. Because `avatarData: null` is treated as "no change"
+  // by processMediaUploads (for callers sending a `toCharacterData`-shaped
+  // payload), clearing an avatar needs a distinct signal: `clearAvatar: true`
+  // nulls the stored avatar. Ignored unless true.
   clearAvatar: z.boolean().optional(),
 
   // Voice reference audio (base64 data URI, processed separately)

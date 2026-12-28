@@ -22,10 +22,12 @@ import {
   buildDashboardCustomId,
   buildSectionModal,
   extractAndMergeSectionValues,
+  filterChangedSectionValues,
   getSessionManager,
   parseDashboardCustomId,
   isDashboardInteraction,
   handleSharedBackButton,
+  type SectionDefinition,
 } from '../../utils/dashboard/index.js';
 import { showModalWithTimeoutCatch } from '../../utils/dashboard/showModalWithTimeoutCatch.js';
 import { buildDashboardSaveErrorContent } from '../../utils/dashboard/saveError.js';
@@ -35,6 +37,7 @@ import {
   buildCharacterDashboardOptions,
   type CharacterSessionData,
 } from './config.js';
+import type { CharacterData } from './characterTypes.js';
 import { clientsFor } from '../../utils/gatewayClients.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { renderSpec } from '../../ux/render/render.js';
@@ -61,6 +64,69 @@ import { resolveCharacterSectionContext } from './sectionContext.js';
 import { ackUpdate } from '../../ux/render/reply.js';
 
 const logger = createLogger('character-dashboard');
+
+/**
+ * Diff submitted modal values against the session baseline so only edited
+ * fields are sent to the gateway. When no baseline session exists, returns the
+ * submitted section values as-is so edits and clears still go through.
+ */
+function buildCharacterSectionPatch(
+  section: SectionDefinition<CharacterData>,
+  submitted: Partial<CharacterData>,
+  sessionData: CharacterSessionData | undefined
+): Partial<CharacterData> {
+  if (sessionData === undefined) {
+    return submitted;
+  }
+
+  const patch = filterChangedSectionValues(section, submitted, sessionData);
+
+  // The gateway syncs displayName from name whenever name is sent without
+  // displayName (buildUpdateData in routes/user/personality/update.ts).
+  // Re-include an unchanged non-empty displayName when name changes so editing
+  // only name does not overwrite a custom displayName.
+  if (
+    patch.name !== undefined &&
+    patch.displayName === undefined &&
+    typeof submitted.displayName === 'string' &&
+    submitted.displayName.length > 0
+  ) {
+    patch.displayName = submitted.displayName;
+  }
+
+  return patch;
+}
+
+/**
+ * Persist the refreshed character data in the dashboard session. On a slug
+ * rename, delete the old key BEFORE setting the new one because both share
+ * `session.messageId` and `SessionManager.delete` removes the secondary index.
+ */
+async function syncCharacterSectionSession(options: {
+  sessionManager: ReturnType<typeof getSessionManager>;
+  session: Awaited<ReturnType<ReturnType<typeof getSessionManager>['get']>>;
+  userId: string;
+  entityId: string;
+  updatedSlug: string;
+  sessionData: CharacterSessionData;
+}): Promise<void> {
+  const { sessionManager, session, userId, entityId, updatedSlug, sessionData } = options;
+  if (updatedSlug !== entityId) {
+    await sessionManager.delete(userId, 'character', entityId);
+    if (session) {
+      await sessionManager.set<CharacterSessionData>({
+        userId,
+        entityType: 'character',
+        entityId: updatedSlug,
+        data: sessionData,
+        messageId: session.messageId,
+        channelId: session.channelId,
+      });
+    }
+  } else if (session) {
+    await sessionManager.update<CharacterSessionData>(userId, 'character', entityId, sessionData);
+  }
+}
 
 /**
  * Handle modal submissions for character creation and editing
@@ -138,23 +204,22 @@ async function handleSectionModalSubmit(
   // extractAndMergeSectionValues (section field mapping), not action rendering.
   const dashboardConfig = getCharacterDashboardConfig(isAdmin, false);
 
-  // Extract and merge modal values with session data
-  const extracted = extractAndMergeSectionValues(
-    interaction,
-    dashboardConfig,
-    sectionId,
-    session?.data ?? {}
-  );
+  // Extract only this section's modal values (empty merge base, never the cached
+  // session snapshot), then omit fields unchanged from the session baseline so
+  // out-of-band edits to other sections or sibling fields survive the PUT.
+  const extracted = extractAndMergeSectionValues(interaction, dashboardConfig, sectionId, {});
   if (extracted === null) {
     return;
   }
+
+  const patch = buildCharacterSectionPatch(extracted.section, extracted.merged, session?.data);
 
   try {
     const { userClient } = clientsFor(interaction);
     // Update character via API (entityId is the slug)
     const { character: updated, shadowedAliases } = await updateCharacter(
       entityId,
-      extracted.merged,
+      patch,
       userClient,
       config
     );
@@ -166,15 +231,14 @@ async function handleSectionModalSubmit(
       browseContext: session?.data?.browseContext, // Preserve browse context for back button
     };
 
-    // Update session if it exists
-    if (session) {
-      await sessionManager.update<CharacterSessionData>(
-        interaction.user.id,
-        'character',
-        entityId,
-        sessionData
-      );
-    }
+    await syncCharacterSectionSession({
+      sessionManager,
+      session,
+      userId: interaction.user.id,
+      entityId,
+      updatedSlug: updated.slug,
+      sessionData,
+    });
 
     // Rebuild config with updated hasVoiceReference for conditional actions
     const refreshConfig = getCharacterDashboardConfig(isAdmin, updated.hasVoiceReference);
@@ -192,7 +256,15 @@ async function handleSectionModalSubmit(
     // identity section can shadow existing global aliases.
     await sendShadowedAliasFollowUp(interaction, shadowedAliases);
 
-    logger.info({ slug: entityId, sectionId, isAdmin }, 'Character section updated');
+    logger.info(
+      {
+        slug: updated.slug,
+        ...(updated.slug !== entityId ? { previousSlug: entityId } : {}),
+        sectionId,
+        isAdmin,
+      },
+      'Character section updated'
+    );
   } catch (error) {
     logger.error({ err: error, entityId, sectionId }, 'Failed to update character section');
     // Notify user of failure via followUp (since we deferred update). Surface the

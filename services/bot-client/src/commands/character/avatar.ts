@@ -192,7 +192,7 @@ async function handleAvatarClear(
 
   try {
     // `clearAvatar: true` is the explicit clear signal — `avatarData: null`
-    // means "no change" (dashboard round-trip), so it would silently no-op.
+    // means "no change" (processMediaUploads treats null as no change), so it would silently no-op.
     await updateCharacter(slug, { clearAvatar: true }, userClient, config);
 
     await context.editReply(
