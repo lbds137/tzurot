@@ -147,6 +147,26 @@ describe('parseGitDiff', () => {
       { start: 11, end: 12 },
     ]);
   });
+
+  it('does not end hunk state on deleted "--- a/" or added "+++ " content lines inside a hunk', () => {
+    const diff = [
+      'diff --git a/packages/identity/src/fixture.ts b/packages/identity/src/fixture.ts',
+      '--- a/packages/identity/src/fixture.ts',
+      '+++ b/packages/identity/src/fixture.ts',
+      '@@ -1 +2 @@',
+      '--- a/foo',
+      '+++ bar',
+      '@@ -10 +11,2 @@',
+      '+const x = 1;',
+      '+const y = 2;',
+    ].join('\n');
+    const parsed = parseGitDiff(diff);
+    expect(parsed.get('packages/identity/src/fixture.ts')).toEqual([
+      { start: 2, end: 2 },
+      { start: 11, end: 12 },
+    ]);
+    expect(collectNonCommentFiles(diff).has('packages/identity/src/fixture.ts')).toBe(true);
+  });
 });
 
 describe('diffHasAddedLineHunks', () => {
@@ -155,7 +175,7 @@ describe('diffHasAddedLineHunks', () => {
       'diff --git a/packages/identity/src/fixture.test.ts b/packages/identity/src/fixture.test.ts',
       'index 1111111..2222222 100644',
       '--- a/packages/identity/src/fixture.test.ts',
-      '+++ a/packages/identity/src/fixture.test.ts',
+      '+++ b/packages/identity/src/fixture.test.ts',
       '@@ -1,3 +1,0 @@',
       "-'diff --git a/x b/x'",
       "-'+++ b/x'",
@@ -228,6 +248,28 @@ describe('collectNonCommentFiles', () => {
     const files = collectNonCommentFiles(diff);
     expect(files.has('packages/identity/src/typesOnly.ts')).toBe(false);
     expect(files.has('packages/identity/src/typesThenCode.ts')).toBe(true);
+  });
+
+  it('excludes single-line, multi-line, and wildcard re-exports while keeping code that follows them', () => {
+    const diff = [
+      'diff --git a/packages/identity/src/reexportsOnly.ts b/packages/identity/src/reexportsOnly.ts',
+      '+++ b/packages/identity/src/reexportsOnly.ts',
+      '@@ -1,0 +2,6 @@',
+      "+export { x } from './x.js';",
+      '+export {',
+      '+  a,',
+      '+  b,',
+      "+} from './ab.js';",
+      "+export * from './y.js';",
+      'diff --git a/packages/identity/src/reexportsThenCode.ts b/packages/identity/src/reexportsThenCode.ts',
+      '+++ b/packages/identity/src/reexportsThenCode.ts',
+      '@@ -1,0 +2,2 @@',
+      "+export * from './y.js';",
+      '+export const live = 1;',
+    ].join('\n');
+    const files = collectNonCommentFiles(diff);
+    expect(files.has('packages/identity/src/reexportsOnly.ts')).toBe(false);
+    expect(files.has('packages/identity/src/reexportsThenCode.ts')).toBe(true);
   });
 });
 
