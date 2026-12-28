@@ -3,10 +3,11 @@ id: TASK-856
 title: >-
   Verify whether .gitguardian.yaml ignored_paths apply to the GitHub App check
   at all
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-09-01T18:52:00Z'
-updated_date: '2026-12-09T01:10:47Z'
+updated_date: '2026-12-28T18:27:21Z'
 labels:
   - area:ci
   - size:S

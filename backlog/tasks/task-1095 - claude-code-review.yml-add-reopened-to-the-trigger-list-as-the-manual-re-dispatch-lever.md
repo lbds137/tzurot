@@ -3,13 +3,15 @@ id: TASK-1095
 title: >-
   claude-code-review.yml: add reopened to the trigger list as the manual
   re-dispatch lever
-status: To Do
-assignee: []
-created_date: '2026-09-25 01:35'
+status: In Progress
+assignee:
+  - Tzurot B
+created_date: '2026-09-25T01:35:00Z'
+updated_date: '2026-12-28T18:27:28Z'
 labels:
-  - 'area:ci'
-  - 'size:S'
-  - 'state:ready'
+  - area:ci
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1088000

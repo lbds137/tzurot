@@ -3,13 +3,15 @@ id: TASK-1221
 title: >-
   Declare regenerable gitignored paths in .claude/worktree-regenerable for
   safe-worktree-clean
-status: To Do
-assignee: []
-created_date: '2026-10-12 04:58'
+status: In Progress
+assignee:
+  - Tzurot B
+created_date: '2026-10-12T04:58:00Z'
+updated_date: '2026-12-28T18:27:23Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1210000
