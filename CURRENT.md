@@ -1,6 +1,6 @@
 # Current
 
-> **NEXT (2026-12-27)**: 3.6.0 is merged. The full `TASK-1901` run stays on hold until fact extraction is seen working on 3.6.0 in production and the owner says yes again. Next: `TASK-1976`, then the units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.6.0 is merged. The full `TASK-1901` run stays on hold until the owner has seen a link reply arrive cleanly on 3.6.0 and says yes again (fact extraction was seen completing in production, 2026-12-28 03:58 UTC). Next: `TASK-1975`, then the units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. cc-route sign-in expires 01-01..01-04 — renew before then.
 
 > **Version**: v3.6.0 — quoted and forwarded text is remembered as shared, a line when a timed privacy mode ends, no preview on links a character adds, namesakes keep their facts at account deletion — merged to `main` 2026-12-28 01:48 UTC (PR 3150; no migration). Before it: v3.5.2, merged 2026-12-27 19:42 UTC (PR 3143). Earlier versions: the git tags. Unreleased on develop: nothing.
 

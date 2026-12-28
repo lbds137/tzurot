@@ -1,11 +1,10 @@
 ---
 id: TASK-1976
 title: 'Message deletion: also clear quotes of messages the bot never stored itself'
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T16:37:57Z'
-updated_date: '2026-12-28T03:03:02Z'
+updated_date: '2026-12-28T04:44:53Z'
 labels:
   - area:api-gateway
   - size:M

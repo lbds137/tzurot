@@ -73,9 +73,12 @@ so assistant `>` lines stay raw to avoid unnecessary XML churn in the
 extraction prompt; in split-mode recall (`MEM-ARCH-038`), the assistant excerpt
 is shown verbatim to the character as conversational context, so wrapping
 assistant `>` lines in `<shared_text kind="quote">` prevents the character from
-misreading quoted text in its own past turn as words it authored. A user-typed
-`>` quote is deliberately not cut when the quoted message is deleted, although
-it reaches recall and fact extraction.
+misreading quoted text in its own past turn as words it authored.
+
+Separately, on deletion: a `>` quote the user typed by hand is deliberately not
+cut when the quoted message is deleted, although it reaches recall and fact
+extraction.
+
 `formatMemoriesContext` selects `MEMORY_ARCHIVE_SPLIT_INSTRUCTION` only
 when EVERY rendered note is split, otherwise `MEMORY_ARCHIVE_INSTRUCTION`, via
 `buildMemoryArchiveXml`. A doc retrieved under `shareLtmAcrossPersonalities`
