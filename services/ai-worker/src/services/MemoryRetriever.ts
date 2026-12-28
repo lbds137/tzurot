@@ -13,10 +13,7 @@ import { resolveMemoryRetrievalParams } from './episodeSupersession.js';
 import { channelBudgetForLimit } from './PgvectorChannelScoping.js';
 import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
 import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
-import {
-  getGuildMemberInfos,
-  isEmptyGuildInfo,
-} from '@tzurot/common-types/services/guildMemberInfoStore';
+import { applyStoredGuildInfo } from './participantGuildInfo.js';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { formatMemoryTimestamp } from '@tzurot/common-types/utils/dateFormatting';
@@ -111,6 +108,42 @@ function shouldSkipDuplicateParticipant(
     `Replacing duplicate participant with better name`
   );
   return false;
+}
+
+/**
+ * A sighting of a person already in the roster adds nothing when it is nearby
+ * (a nearby sighting never displaces an entry) or when it is a full sighting
+ * that `shouldSkipDuplicateParticipant` keeps the existing full entry over. A
+ * full sighting always displaces a nearby entry.
+ */
+function isRedundantSighting(
+  existingEntry: ParticipantInfo,
+  participant: ParticipantPersona,
+  resolvedPersonaId: string
+): boolean {
+  if (participant.nearbyOnly === true) {
+    return true;
+  }
+  return (
+    existingEntry.nearbyOnly !== true &&
+    shouldSkipDuplicateParticipant(existingEntry, participant, resolvedPersonaId)
+  );
+}
+
+/**
+ * Guild info for a full participant: the active speaker's comes from the
+ * triggering message; everyone else's from the extended-context map, keyed by
+ * persona UUID.
+ */
+function lookupGuildInfo(
+  context: ConversationContext,
+  isActive: boolean,
+  resolvedPersonaId: string
+): ParticipantInfo['guildInfo'] {
+  if (isActive) {
+    return context.activePersonaGuildInfo;
+  }
+  return context.participantGuildInfo?.[resolvedPersonaId];
 }
 
 function applyRetrievalOptions(
@@ -427,6 +460,10 @@ export class MemoryRetriever {
    * - guildInfo: Optional guild-specific info (roles, color, join date)
    *   - Active speaker: from activePersonaGuildInfo
    *   - Other participants: from participantGuildInfo (when extended context is enabled)
+   * - A nearby participant (`nearbyOnly`, no stored turn in the window) is
+   *   identity only: personaName, preferredName, pronouns, id and
+   *   `nearbyOnly: true`. Its content is empty, it has no guildInfo, and no
+   *   owner is recorded for it, so no timezone or guild-info lookup is keyed on it.
    *
    * Contract: `participant.personaId` is always either a valid
    * UUID (DB history or resolved extended context) or the empty-string
@@ -499,10 +536,11 @@ export class MemoryRetriever {
       // Check if this SAME resolved personaId already has an entry (a real
       // dedup — the same user seen under two different display names).
       // Prefer: active speaker's name > persona name (from DB) > Discord display name
+      // A nearby sighting never displaces anything; a full sighting displaces a nearby entry.
       const existingEntry = personaMap.get(resolvedPersonaId);
       if (
         existingEntry !== undefined &&
-        shouldSkipDuplicateParticipant(existingEntry, participant, resolvedPersonaId)
+        isRedundantSighting(existingEntry, participant, resolvedPersonaId)
       ) {
         continue;
       }
@@ -523,7 +561,8 @@ export class MemoryRetriever {
       // participant for empty content was the root of an incident where new
       // users whose persona had no bio text were entirely missing from the
       // <participants> section of the human message's volatile prefix.
-      if (personaData.content.length === 0) {
+      // A nearby person carries no bio by design, so the warning is for full entries only.
+      if (participant.nearbyOnly !== true && personaData.content.length === 0) {
         logger.warn(
           {
             resolvedPersonaId,
@@ -533,7 +572,7 @@ export class MemoryRetriever {
         );
       }
 
-      // Include guild info:
+      // Guild info, for full entries (`lookupGuildInfo`, below):
       // - For active speaker: use activePersonaGuildInfo (from triggering message)
       // - For other participants: look up in participantGuildInfo (from extended context)
       // Keys in participantGuildInfo are persona UUIDs. The bot-client fetcher
@@ -541,12 +580,23 @@ export class MemoryRetriever {
       // `resolveExtendedContextPersonaIds` remaps them to UUIDs in the worker,
       // called from ContextAssembler.mergeExtendedContext. The resolved id is
       // therefore the lookup key.
-      let guildInfo;
-      if (participant.isActive) {
-        guildInfo = context.activePersonaGuildInfo;
-      } else if (context.participantGuildInfo) {
-        guildInfo = context.participantGuildInfo[resolvedPersonaId];
+
+      // A nearby person gets identity fields only: no bio, no guild info, and no
+      // owner, so no timezone or stored-guild query is keyed on them.
+      if (participant.nearbyOnly === true) {
+        personaMap.set(resolvedPersonaId, {
+          personaName: participant.personaName,
+          preferredName: personaData.preferredName ?? undefined,
+          pronouns: personaData.pronouns ?? undefined,
+          content: '',
+          isActive: false,
+          personaId: resolvedPersonaId,
+          nearbyOnly: true,
+        });
+        continue;
       }
+
+      const guildInfo = lookupGuildInfo(context, participant.isActive, resolvedPersonaId);
 
       personaMap.set(resolvedPersonaId, {
         personaName: participant.personaName,
@@ -571,60 +621,9 @@ export class MemoryRetriever {
     }
 
     await attachOwnerTimezones(personaMap, ownerByPersonaId, this.prisma);
-    await this.applyStoredGuildInfo(personaMap, ownerByPersonaId, context.serverId);
+    await applyStoredGuildInfo(this.prisma, personaMap, ownerByPersonaId, context.serverId);
 
     return personaMap;
-  }
-
-  /**
-   * Fill in `guildInfo` for participants this turn's Discord fetch did not
-   * observe, from the last-known value persisted by an earlier turn.
-   *
-   * This is the whole point of the store: `<participants>` is the most
-   * cache-sensitive block in the prompt, and a participant whose roster seat
-   * comes from DB history while their guild metadata comes from a shorter
-   * per-turn fetch would otherwise gain and lose three lines of role metadata
-   * as the fetch window slid past them — evicting every cached byte below.
-   *
-   * Runs as a single batched pass after the map is built rather than inside
-   * the loop, so the fallback costs one query per turn regardless of roster
-   * size.
-   */
-  private async applyStoredGuildInfo(
-    personaMap: Map<string, ParticipantInfo>,
-    ownerByPersonaId: Map<string, string>,
-    guildId: string | undefined
-  ): Promise<void> {
-    if (guildId === undefined || guildId === '') {
-      return;
-    }
-
-    // An observation with no facts in it renders as nothing, exactly like an
-    // absent one — so both are "unobserved" here. Treating only `undefined` as
-    // missing would leave the `{ roles: [] }` that a null `msg.member`
-    // produces looking like a real observation, and the flicker would survive.
-    const needsFallback = [...personaMap.entries()].filter(
-      ([, info]) => info.guildInfo === undefined || isEmptyGuildInfo(info.guildInfo)
-    );
-    if (needsFallback.length === 0) {
-      return;
-    }
-
-    const ownerIds = needsFallback
-      .map(([personaId]) => ownerByPersonaId.get(personaId))
-      .filter((id): id is string => id !== undefined);
-    const stored = await getGuildMemberInfos(this.prisma, guildId, ownerIds);
-    if (stored.size === 0) {
-      return;
-    }
-
-    for (const [personaId, info] of needsFallback) {
-      const ownerId = ownerByPersonaId.get(personaId);
-      const fallback = ownerId !== undefined ? stored.get(ownerId) : undefined;
-      if (fallback !== undefined) {
-        personaMap.set(personaId, { ...info, guildInfo: fallback });
-      }
-    }
   }
 
   /**

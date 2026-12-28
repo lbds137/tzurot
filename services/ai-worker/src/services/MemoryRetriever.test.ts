@@ -186,6 +186,121 @@ describe('MemoryRetriever', () => {
       });
     });
 
+    describe('nearby participants', () => {
+      const turnMode = { usesPast: true, leavesTrace: true, knowsYou: true };
+
+      it('gives a nearby person identity fields only, with no guild info from this turn', async () => {
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+          personaFixture('Bio text here', 'owner-near', 'Preferred', 'they/them')
+        );
+        const context: ConversationContext = {
+          turnMode,
+          userId: 'user-123',
+          serverId: 'guild-1',
+          participants: [
+            { personaId: 'persona-1', personaName: 'Near', isActive: false, nearbyOnly: true },
+          ],
+          participantGuildInfo: {
+            'persona-1': { roles: ['Mod'], joinedAt: '2024-01-01T00:00:00Z' },
+          },
+        };
+
+        const result = await retriever.getAllParticipantPersonas(context, testPersonalityId);
+
+        expect(result.get('persona-1')).toEqual({
+          personaName: 'Near',
+          preferredName: 'Preferred',
+          pronouns: 'they/them',
+          content: '',
+          isActive: false,
+          personaId: 'persona-1',
+          nearbyOnly: true,
+        });
+        expect(result.get('persona-1')?.guildInfo).toBeUndefined();
+      });
+
+      it('queries owner timezones for full participants only', async () => {
+        vi.mocked(mockPrismaClient.user.findMany).mockClear();
+        mockPersonaResolver.getPersonaForPrompt
+          .mockResolvedValueOnce(personaFixture('Full bio', 'owner-full'))
+          .mockResolvedValueOnce(personaFixture('Near bio', 'owner-near'));
+        const context: ConversationContext = {
+          turnMode,
+          userId: 'user-123',
+          participants: [
+            { personaId: 'persona-1', personaName: 'Full', isActive: false },
+            { personaId: 'persona-2', personaName: 'Near', isActive: false, nearbyOnly: true },
+          ],
+        };
+
+        await retriever.getAllParticipantPersonas(context, testPersonalityId);
+
+        expect(mockPrismaClient.user.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: { in: ['owner-full'] } } })
+        );
+        expect(JSON.stringify(vi.mocked(mockPrismaClient.user.findMany).mock.calls)).not.toContain(
+          'owner-near'
+        );
+      });
+
+      it('runs no owner query when only nearby people are left', async () => {
+        vi.mocked(mockPrismaClient.user.findMany).mockClear();
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+          personaFixture('Near bio', 'owner-near')
+        );
+        const context: ConversationContext = {
+          turnMode,
+          userId: 'user-123',
+          participants: [
+            { personaId: 'persona-1', personaName: 'Near', isActive: false, nearbyOnly: true },
+          ],
+        };
+
+        await retriever.getAllParticipantPersonas(context, testPersonalityId);
+
+        expect(mockPrismaClient.user.findMany).not.toHaveBeenCalled();
+      });
+
+      it('lets the full entry win when the nearby sighting comes first', async () => {
+        mockPersonaResolver.getPersonaForPrompt
+          .mockResolvedValueOnce(personaFixture('Nearby', 'owner-1'))
+          .mockResolvedValueOnce(personaFixture('Full bio', 'owner-1'));
+        const context: ConversationContext = {
+          turnMode,
+          userId: 'user-123',
+          participants: [
+            { personaId: 'persona-1', personaName: 'Near', isActive: false, nearbyOnly: true },
+            { personaId: 'persona-1', personaName: 'Full', isActive: false },
+          ],
+        };
+
+        const result = await retriever.getAllParticipantPersonas(context, testPersonalityId);
+
+        expect(result.get('persona-1')?.nearbyOnly).toBeUndefined();
+        expect(result.get('persona-1')?.content).toBe('Full bio');
+      });
+
+      it('keeps the full entry when the full sighting comes first', async () => {
+        mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(
+          personaFixture('Full bio', 'owner-1')
+        );
+        const context: ConversationContext = {
+          turnMode,
+          userId: 'user-123',
+          participants: [
+            { personaId: 'persona-1', personaName: 'Full', isActive: false },
+            { personaId: 'persona-1', personaName: 'Near', isActive: false, nearbyOnly: true },
+          ],
+        };
+
+        const result = await retriever.getAllParticipantPersonas(context, testPersonalityId);
+
+        expect(result.get('persona-1')?.nearbyOnly).toBeUndefined();
+        expect(result.get('persona-1')?.content).toBe('Full bio');
+        expect(mockPersonaResolver.getPersonaForPrompt).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('logs the loaded persona by id and content length, never its bio text', async () => {
       mockPersonaResolver.resolveToUuid.mockResolvedValueOnce('persona-1');
       mockPersonaResolver.getPersonaForPrompt.mockResolvedValueOnce(

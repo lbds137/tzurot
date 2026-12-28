@@ -418,6 +418,7 @@ describe('ContextStep', () => {
           getPersonalityNamesByIds: vi.fn().mockResolvedValue(new Map()),
           getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
           getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
+          getStoredTurnMessageIds: vi.fn().mockResolvedValue([]),
         },
         userService: {
           getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),

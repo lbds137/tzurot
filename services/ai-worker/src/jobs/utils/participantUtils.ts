@@ -199,7 +199,7 @@ export function isRoleMatch(actual: string | MessageRole, expected: MessageRole)
  * (null) gets the card, as it always has: it is an ordinary row from before modes
  * were recorded, or an ordinary live copy.
  */
-function rowAllowsPersonaCard(messageMetadata: unknown): boolean {
+export function rowAllowsPersonaCard(messageMetadata: unknown): boolean {
   const mode = resolveStoredTurnMode(messageMetadata);
   if (mode === null) {
     return true;
@@ -214,16 +214,22 @@ interface Participant {
   personaId: string;
   personaName: string;
   isActive: boolean;
+  /** Set when every card-giving row for this person is a live-only copy. */
+  nearbyOnly?: true;
 }
 
 /**
  * Extract unique participants from conversation history
- * Returns list of all personas involved in the conversation
+ * Returns list of all personas involved in the conversation.
+ *
+ * A person whose card-giving rows are all live-only copies, and who is not the
+ * active speaker, is nearby: they get `nearbyOnly`, and the retriever gives
+ * them identity fields alone.
  */
 export function extractParticipants(
   history: Pick<
     StructuredHistoryEntry,
-    'role' | 'content' | 'personaId' | 'personaName' | 'messageMetadata'
+    'role' | 'content' | 'personaId' | 'personaName' | 'messageMetadata' | 'liveOnly'
   >[],
   activePersonaId?: string,
   activePersonaName?: string
@@ -249,6 +255,11 @@ export function extractParticipants(
     'Extracting participants'
   );
 
+  // Ids with at least one card-giving row, and the subset of those with a row
+  // that is not a live-only copy (a stored turn, so the person takes part).
+  const cardRowPersonaIds = new Set<string>();
+  const takingPartIds = new Set<string>();
+
   // Extract from history
   for (const msg of history) {
     if (
@@ -260,6 +271,10 @@ export function extractParticipants(
       rowAllowsPersonaCard(msg.messageMetadata)
     ) {
       uniquePersonas.set(msg.personaId, msg.personaName);
+      cardRowPersonaIds.add(msg.personaId);
+      if (msg.liveOnly !== true) {
+        takingPartIds.add(msg.personaId);
+      }
     }
   }
 
@@ -280,11 +295,18 @@ export function extractParticipants(
   }
 
   // Convert to array with isActive flag
-  return Array.from(uniquePersonas.entries()).map(([personaId, personaName]) => ({
-    personaId,
-    personaName,
-    isActive: personaId === activePersonaId,
-  }));
+  return Array.from(uniquePersonas.entries()).map(([personaId, personaName]) => {
+    const isActive = personaId === activePersonaId;
+    const nearbyOnly =
+      !isActive && cardRowPersonaIds.has(personaId) && !takingPartIds.has(personaId);
+    return {
+      personaId,
+      personaName,
+      isActive,
+      // Absent (not false) for everyone else, so existing equality assertions hold.
+      ...(nearbyOnly ? { nearbyOnly: true as const } : {}),
+    };
+  });
 }
 
 /**

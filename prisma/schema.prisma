@@ -46,9 +46,9 @@ model User {
   notifyLevel           NotifyLevel                @default(major) @map("notify_level")
   /// State machine: set once when the user first DELIBERATELY uses the bot
   /// (a real generation, or BYOK setup) and hasn't opted out; null for users
-  /// the bot has only SEEN (extended-context participants get a provisioned
-  /// row + default persona but never this). Release-DM eligibility requires
-  /// it non-null, so passive bystanders are never in the blast radius.
+  /// the bot has only SEEN. People who are only nearby get no row at all, and
+  /// null also covers rows from before that change. Release-DM eligibility
+  /// requires it non-null, so passive bystanders are never in the blast radius.
   notifyOptedInAt       DateTime?                  @map("notify_opted_in_at")
   /// State machine: null unless notifications were AUTO-disabled after
   /// consecutive permanent release-DM failures (unreachable user); set

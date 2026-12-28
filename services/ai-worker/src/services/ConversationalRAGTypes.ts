@@ -152,6 +152,8 @@ export interface ParticipantPersona {
   personaId: string;
   personaName: string;
   isActive: boolean;
+  /** Set when this person is nearby only (no stored turn in the window). */
+  nearbyOnly?: true;
 }
 
 export interface DiscordEnvironment {
@@ -421,6 +423,11 @@ export interface ParticipantInfo {
     displayColor?: string;
     joinedAt?: string;
   };
+  /**
+   * Set for a person who is nearby only: no stored turn in the window, so the
+   * roster carries id, name and pronouns and nothing else.
+   */
+  nearbyOnly?: true;
 }
 
 /**

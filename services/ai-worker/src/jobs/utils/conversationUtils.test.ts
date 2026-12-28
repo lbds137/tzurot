@@ -275,6 +275,59 @@ describe('Conversation Utilities', () => {
     });
   });
 
+  describe('extractParticipants nearby marking', () => {
+    const liveRow = (personaId: string, personaName: string) => ({
+      role: MessageRole.User,
+      content: 'live',
+      personaId,
+      personaName,
+      liveOnly: true as const,
+    });
+    const storedRow = (personaId: string, personaName: string) => ({
+      role: MessageRole.User,
+      content: 'stored',
+      personaId,
+      personaName,
+    });
+
+    it('marks a person seen only through live copies as nearbyOnly', () => {
+      const result = extractParticipants([liveRow('p-near', 'Nearby')], 'p-active', 'Speaker');
+
+      expect(result).toContainEqual({
+        personaId: 'p-near',
+        personaName: 'Nearby',
+        isActive: false,
+        nearbyOnly: true,
+      });
+    });
+
+    it('does not mark a person with a stored row next to a live copy, in either order', () => {
+      const forward = extractParticipants(
+        [storedRow('p1', 'Lila'), liveRow('p1', 'Lila')],
+        'p-active'
+      );
+      const reversed = extractParticipants(
+        [liveRow('p1', 'Lila'), storedRow('p1', 'Lila')],
+        'p-active'
+      );
+
+      expect(forward).toEqual([{ personaId: 'p1', personaName: 'Lila', isActive: false }]);
+      expect(reversed).toEqual([{ personaId: 'p1', personaName: 'Lila', isActive: false }]);
+    });
+
+    it('does not mark the active speaker even when their rows are all live copies', () => {
+      const result = extractParticipants([liveRow('p-speaker', 'Speaker')], 'p-speaker', 'Speaker');
+
+      expect(result).toEqual([{ personaId: 'p-speaker', personaName: 'Speaker', isActive: true }]);
+    });
+
+    it('omits the nearbyOnly key entirely for everybody else', () => {
+      const result = extractParticipants([storedRow('p1', 'Lila')], 'p-active');
+
+      expect(Object.keys(result[0] ?? {})).not.toContain('nearbyOnly');
+    });
+  });
+
   describe('convertConversationHistory', () => {
     it('should convert empty history to empty array', () => {
       const result = convertConversationHistory([], 'TestBot');

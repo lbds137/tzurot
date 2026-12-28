@@ -27,6 +27,7 @@ import {
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { resolveStoredTurnMode } from '@tzurot/common-types/utils/storedTurnMode';
 import { getOrCreateUserService, type UserService } from '@tzurot/identity';
+import { rowAllowsPersonaCard } from '../../jobs/utils/participantUtils.js';
 import {
   readRenderableDigest,
   type RenderableDigestRow,
@@ -53,6 +54,9 @@ const OWNED_PERSONA_LOOKUP_CAP = 5000;
  * (rule: every findMany takes a `take`).
  */
 const DENIED_LIVE_COPY_LOOKUP_CAP = 5000;
+
+/** Row cap for the stored-turn lookup that decides who took part in the window. */
+const STORED_TURN_LOOKUP_CAP = 5000;
 
 export class PrismaContextDataSource implements ContextDataSource {
   private readonly history: ConversationHistoryService;
@@ -161,6 +165,53 @@ export class PrismaContextDataSource implements ContextDataSource {
     const queried = new Set(messageIds);
     const matched = new Set<string>();
     for (const row of rows) {
+      for (const id of row.discordMessageId) {
+        if (queried.has(id)) {
+          matched.add(id);
+        }
+      }
+    }
+    return [...matched];
+  }
+
+  async getStoredTurnMessageIds({
+    channelId,
+    messageIds,
+    notBefore,
+  }: {
+    channelId: string;
+    messageIds: string[];
+    notBefore?: Date;
+  }): Promise<string[]> {
+    if (messageIds.length === 0) {
+      return [];
+    }
+    const rows = await this.prisma.conversationHistory.findMany({
+      where: {
+        channelId,
+        role: MessageRole.User,
+        deletedAt: null,
+        ...(notBefore !== undefined ? { createdAt: { gte: notBefore } } : {}),
+        discordMessageId: { hasSome: messageIds },
+      },
+      select: { discordMessageId: true, messageMetadata: true },
+      // Deterministic order, so a result truncated at the cap is the same set every call.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: STORED_TURN_LOOKUP_CAP,
+    });
+    if (rows.length >= STORED_TURN_LOOKUP_CAP) {
+      logger.warn(
+        { cap: STORED_TURN_LOOKUP_CAP, messageIdCount: messageIds.length },
+        'Stored-turn lookup hit its cap; some people may be shown as nearby only'
+      );
+    }
+    // A row can carry several chunk ids; only the queried ones are returned.
+    const queried = new Set(messageIds);
+    const matched = new Set<string>();
+    for (const row of rows) {
+      if (!rowAllowsPersonaCard(row.messageMetadata)) {
+        continue;
+      }
       for (const id of row.discordMessageId) {
         if (queried.has(id)) {
           matched.add(id);
