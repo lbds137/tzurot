@@ -1,10 +1,10 @@
 ---
 id: TASK-1369
 title: Erasure-disclosure copy follow-ups from PR 2725 review round 3
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-08T21:11:00Z'
-updated_date: '2026-11-20T06:39:00Z'
+updated_date: '2026-12-28T00:15:54Z'
 labels:
   - area:bot-client
   - area:docs
