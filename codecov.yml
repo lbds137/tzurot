@@ -40,6 +40,24 @@ flags:
   common-types:
     paths:
       - packages/common-types/
+  cache-invalidation:
+    paths:
+      - packages/cache-invalidation/
+  clients:
+    paths:
+      - packages/clients/
+  config-resolver:
+    paths:
+      - packages/config-resolver/
+  conversation-history:
+    paths:
+      - packages/conversation-history/
+  embeddings:
+    paths:
+      - packages/embeddings/
+  identity:
+    paths:
+      - packages/identity/
   test-utils:
     paths:
       - packages/test-utils/

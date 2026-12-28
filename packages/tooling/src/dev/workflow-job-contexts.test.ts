@@ -235,3 +235,96 @@ describe('expandJobContexts', () => {
     expect(expandJobContexts('j', job)).toEqual(['j']);
   });
 });
+
+describe('CI triggers, fork-PR guard, Codecov uploads, and path filters (TASK-1613/1770/1888/1889)', () => {
+  interface WorkflowStep {
+    id?: string;
+    name?: string;
+    if?: string;
+    uses?: string;
+    run?: string;
+    with?: Record<string, unknown>;
+  }
+  interface WorkflowDoc {
+    on: { push?: { branches?: string[] } };
+    jobs: Record<string, { if?: string; steps?: WorkflowStep[] }>;
+  }
+  interface CodecovDoc {
+    flags?: Record<string, { paths?: string[] }>;
+  }
+
+  const ciPath = fileURLToPath(new URL('../../../../.github/workflows/ci.yml', import.meta.url));
+  const codecovPath = fileURLToPath(new URL('../../../../codecov.yml', import.meta.url));
+  const loadCi = (): WorkflowDoc => parseYaml(readFileSync(ciPath, 'utf-8')) as WorkflowDoc;
+  const loadCodecov = (): CodecovDoc => parseYaml(readFileSync(codecovPath, 'utf-8')) as CodecovDoc;
+
+  const SIX_PACKAGES = [
+    'cache-invalidation',
+    'clients',
+    'config-resolver',
+    'conversation-history',
+    'embeddings',
+    'identity',
+  ] as const;
+
+  const FORK_GUARD =
+    "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
+
+  it('excludes both cloud-results/** and cloud-test/** from push triggers', () => {
+    const branches = loadCi().on.push?.branches ?? [];
+    expect(branches).toContain('**');
+    expect(branches).toContain('!cloud-results/**');
+    expect(branches).toContain('!cloud-test/**');
+  });
+
+  it('guards every job eligible to run on pull_request into main against fork PRs', () => {
+    const jobs = loadCi().jobs;
+    for (const [id, job] of Object.entries(jobs)) {
+      if (id === 'fixup-check') {
+        expect(String(job.if)).toContain("github.base_ref != 'main'");
+        continue;
+      }
+      expect(String(job.if), `job ${id} missing fork-PR guard`).toContain(FORK_GUARD);
+    }
+  });
+
+  it('sets disable_search: true on every Codecov coverage upload and uploads all six packages', () => {
+    const jobs = loadCi().jobs;
+    const coverageUploads = Object.values(jobs).flatMap(job =>
+      (job.steps ?? []).filter(
+        step =>
+          String(step.uses).startsWith('codecov/codecov-action@') &&
+          step.with?.report_type !== 'test_results'
+      )
+    );
+    expect(coverageUploads.length).toBeGreaterThanOrEqual(9);
+    for (const step of coverageUploads) {
+      expect(step.with?.disable_search, `step "${step.name}"`).toBe(true);
+    }
+
+    const flagsInCi = new Set(coverageUploads.map(step => String(step.with?.flags)));
+    const codecovFlags = loadCodecov().flags ?? {};
+    for (const pkg of SIX_PACKAGES) {
+      expect(flagsInCi.has(pkg), `ci.yml missing flag ${pkg}`).toBe(true);
+      expect(codecovFlags[pkg]?.paths, `codecov.yml missing paths for ${pkg}`).toEqual([
+        `packages/${pkg}/`,
+      ]);
+    }
+  });
+
+  it('uses develop/main/inputs.before base on both paths-filter steps and gates mutation-tests on develop', () => {
+    const jobs = loadCi().jobs;
+    for (const id of ['voice-engine-tests', 'docker-build-smoke']) {
+      const filter = (jobs[id]?.steps ?? []).find(step => step.id === 'filter');
+      expect(filter?.with?.base).toBe(
+        "${{ inputs.before || (github.ref == 'refs/heads/main' && 'main' || 'develop') }}"
+      );
+    }
+
+    const gate = (jobs['mutation-tests']?.steps ?? []).find(step => step.id === 'gate');
+    expect(gate?.if).toBe(
+      "github.ref != 'refs/heads/main' && needs.changes.outputs.run_all != 'true'"
+    );
+    expect(String(gate?.run)).toContain('pnpm ops mutation:gate --base "$BEFORE"');
+  });
+});
