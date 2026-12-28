@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-27T17:29:11Z'
+updated_date: '2026-12-28T10:25:37Z'
 labels:
   - area:ci
   - size:M
@@ -86,4 +86,6 @@ From PR #3126 (TASK-1638, R2): (1) Document/remove gap where CI guard skips dire
 From PR #3127 (TASK-975, R3): (1) Update stale why for deployment/watch-patterns.test.ts in packages/tooling/src/turbo-inputs-coverage.test.ts:176-179 (real Dockerfile read moved to dockerfile-sources.test.ts). (2) Optional: add direct stripTrailingSlash edge-case tests ('/', 'a//') in dockerfile-sources.test.ts.
 
 From PR #3135 (cloud-guard re-vendor e97571b00, 925725f6a, PASS): (1) rec_id post-check race narrowed not closed (opt re-check inside record() before mv); (2) rec_id also trips on unlocked allow-path touch "$rec" (add comment); (3) : >"$rec" follows symlinks and truncate failure loses z3 guarantee (note in die2 or write atomically); (4) o4 no-git PATH assumes /usr/bin (also link dirname "$(command -v python3)"); (5) o1/o2 overwrite $T/mvbin/mv (give order stub its own dir, e.g. $T/mvorder); (6) z4/z5 comment mentions 5s lock wait though mvbin fails before flock (fix comment); (7) broader Bearer rule over-strips prose/trailing punctuation (accept or add note).
+
+PR #3160 round 2 lows: (1) packages/tooling/src/commands/test.ts:39-41 mutation:gate --base should read rawOptionValue like test:mutation-scoped (lines 72-76) to guard against numeric-looking SHA refs; (3) ci.yml Build common-types for the gate still runs on develop pushes/dispatches with missing/zero before.
 <!-- SECTION:NOTES:END -->

@@ -1,11 +1,10 @@
 ---
 id: TASK-1888
 title: 'Codecov uploads: send the six missing packages and stop sending stray JSON'
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-23T06:37:21Z'
-updated_date: '2026-12-28T08:44:14Z'
+updated_date: '2026-12-28T10:25:32Z'
 labels:
   - area:ci
   - size:M
@@ -29,3 +28,9 @@ What:
 
 Acceptance: every item above is done or declined with a reason.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3160 (disable_search: true + 6 new package uploads/flags; watch codecov/project on first post-merge develop run).
+<!-- SECTION:NOTES:END -->
