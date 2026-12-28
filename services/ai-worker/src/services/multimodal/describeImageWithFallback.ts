@@ -41,12 +41,16 @@ import {
 } from './visionDescribeGates.js';
 import {
   resolveVisionAuth,
-  createVisionQuotaTracker,
   visionAuthFailFastDescription,
   type ResolveVisionConfigOptions,
   type VisionConfig,
-  type VisionQuotaTracker,
 } from './visionAuthResolver.js';
+import { type VisionQuotaTracker } from './visionQuotaTracker.js';
+import {
+  createWalkQuotaTracker,
+  isOwnPlanFallbackTier,
+  readCachedWalkResult,
+} from './visionWalkPolicy.js';
 
 const logger = createLogger('VisionFallbackLoop');
 
@@ -504,16 +508,16 @@ async function attemptTier(options: AttemptTierOptions): Promise<TierAttempt> {
     personality,
     describeOptions,
   } = options;
+  const isPrimaryTier = tierIndex === primaryTierIndex;
+  // Before auth resolution, so a skipped tier costs no wallet read or quota.
+  if (isOwnPlanFallbackTier(authOptions, tierModel, isPrimaryTier)) {
+    return { kind: 'skip' };
+  }
   // Only the FIRST (real primary) tier may take the same-provider fast path
   // (reuse the upstream main key) — a fallback tier re-handing back the
   // identical key would retry the exact credential that just failed and
   // defeat the loop's resilience purpose.
-  const auth = await resolveVisionAuth(
-    tierModel,
-    authOptions,
-    quota,
-    tierIndex === primaryTierIndex
-  );
+  const auth = await resolveVisionAuth(tierModel, authOptions, quota, isPrimaryTier);
   if (auth.kind === 'failFast' || attempted.has(auth.config.model)) {
     return { kind: 'skip' };
   }
@@ -576,12 +580,28 @@ function buildExhaustedResult(
   };
 }
 
+/** A caller-forced model wins over selection. */
+async function resolvePrimaryModel(
+  personality: LoadedPersonality,
+  isGuestMode: boolean,
+  forcedModel: string | undefined
+): Promise<string> {
+  return forcedModel !== undefined && forcedModel.length > 0
+    ? forcedModel
+    : selectVisionModel(personality, isGuestMode);
+}
+
 async function walkFallbackChain(
   attachment: AttachmentMetadata,
   personality: LoadedPersonality,
   authOptions: ResolveVisionConfigOptions,
   describeOptions: DescribeImageOptions
 ): Promise<DescribeImageWithFallbackResult> {
+  const cachedResult = await readCachedWalkResult(attachment, describeOptions.skipCache === true);
+  if (cachedResult !== null) {
+    return cachedResult;
+  }
+
   // Captured by the tier that actually produces (or cache-serves) the description;
   // stays null for a terminate-category or chain-exhausted placeholder, since
   // those returns never reach a tier that calls onAttribution.
@@ -595,16 +615,16 @@ async function walkFallbackChain(
     },
   };
 
-  const isGuestMode = authOptions.isGuestMode;
-  const primaryModel =
-    describeOptions.model !== undefined && describeOptions.model.length > 0
-      ? describeOptions.model
-      : await selectVisionModel(personality, isGuestMode);
+  const primaryModel = await resolvePrimaryModel(
+    personality,
+    authOptions.isGuestMode,
+    describeOptions.model
+  );
 
   const walkTiers = composeWalkTiers(primaryModel, personality, authOptions);
   let tiers = walkTiers.tiers;
   const primaryTierIndex = walkTiers.primaryTierIndex;
-  const quota = createVisionQuotaTracker(authOptions.userId);
+  const quota = createWalkQuotaTracker(authOptions, attachment);
   // Dedup by the RESOLVED model: the broad-free-fallback can collapse several distinct
   // tiers onto the same free model, and re-invoking the same (model, attachment) is what
   // the negative cache already guards — skip it here to save the redundant call.

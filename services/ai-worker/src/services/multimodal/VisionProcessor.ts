@@ -117,7 +117,7 @@ export interface DescribeImageOptions {
   /**
    * Pre-resolved vision model name. When provided, `describeImage` uses it
    * directly and SKIPS the internal `selectVisionModel` call. This lets the
-   * unified `resolveVisionConfig` decision flow through — critically, when an
+   * per-tier `resolveVisionAuth` decision flow through — critically, when an
    * authenticated user is downgraded to the free vision model, that forced
    * model must reach `createChatModel` rather than being re-selected (which
    * would pick the PAID fallback for `isGuestMode === false` and bill the
@@ -617,7 +617,7 @@ export async function describeImage(
   // but the NEGATIVE cache is per-model ("has this model failed on this image?") and
   // the canonical store needs the model's tier, so it's needed before any cache write.
   // Honor a caller-supplied model (from the gateway's VisionConfigResolver stamping /
-  // resolveVisionConfig) over internal selection — the resolver may have forced a
+  // the fallback walk) over internal selection — the resolver may have forced a
   // free-tier downgrade selectVisionModel wouldn't reproduce.
   const usedModel =
     options.model !== undefined && options.model.length > 0

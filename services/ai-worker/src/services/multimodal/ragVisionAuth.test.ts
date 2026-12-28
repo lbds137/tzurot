@@ -1,49 +1,39 @@
 /**
- * Tests for resolveRagVisionAuth — the RAG-path cross-provider vision-auth helper.
+ * Tests for the RAG-path vision helpers: the auth inputs and history enrichment.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import { resolveRagVisionAuth, enrichRagHistory } from './ragVisionAuth.js';
+import { buildRagVisionAuth, keepOffOwnPlan, enrichRagHistory } from './ragVisionAuth.js';
 import type { ApiKeyResolver } from '../ApiKeyResolver.js';
 import type { ConversationContext } from '../ConversationalRAGTypes.js';
 
-const { mockResolveVisionConfig, mockEnrichConversationHistory } = vi.hoisted(() => ({
-  mockResolveVisionConfig: vi.fn(),
+const { mockEnrichConversationHistory, mockProcessAttachments } = vi.hoisted(() => ({
   mockEnrichConversationHistory: vi.fn(),
+  mockProcessAttachments: vi.fn(),
 }));
 
-vi.mock('./visionAuthResolver.js', () => ({
-  resolveVisionConfig: mockResolveVisionConfig,
+vi.mock('../MultimodalProcessor.js', () => ({
+  processAttachments: mockProcessAttachments,
+  deriveApiKeySource: (isGuestMode: boolean, userApiKey: string | undefined): 'user' | 'system' =>
+    !isGuestMode && userApiKey !== undefined ? 'user' : 'system',
 }));
 
 vi.mock('../RAGUtils.js', () => ({
   enrichConversationHistory: (...args: unknown[]) => mockEnrichConversationHistory(...args),
 }));
 
-vi.mock('@tzurot/common-types/utils/logger', async () => {
-  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
-    '@tzurot/common-types/utils/logger'
-  );
-  return {
-    ...actual,
-    createLogger: () => ({
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      debug: vi.fn(),
-    }),
-  };
-});
+vi.mock('../../redis.js', () => ({ visionDescriptionCache: {} }));
 
 const PERSONALITY = {
   id: 'p1',
   name: 'Bot',
   model: 'z-ai/glm-5.2',
 } as unknown as LoadedPersonality;
-// A non-null sentinel — resolveVisionConfig is mocked, so the resolver is never actually invoked.
+// A sentinel: nothing here calls the resolver.
 const RESOLVER = {} as unknown as ApiKeyResolver;
 /**
  * Non-undefined so the forwarding of `requestId` is observable: it is the
@@ -52,163 +42,76 @@ const RESOLVER = {} as unknown as ApiKeyResolver;
  */
 const REQUEST_ID = 'req-sentinel-rag';
 
-describe('resolveRagVisionAuth', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+const INPUTS = {
+  personality: PERSONALITY,
+  userId: 'user-1',
+  isGuestMode: false,
+  mainApiKey: 'main-z.ai-key',
+  mainProvider: AIProvider.ZaiCoding,
+  requestId: REQUEST_ID,
+};
+
+describe('buildRagVisionAuth', () => {
+  it('carries every auth input into the bundle, with the own plan allowed', () => {
+    const result = buildRagVisionAuth({ ...INPUTS, apiKeyResolver: RESOLVER });
+
+    expect(result).toStrictEqual({ ...INPUTS, apiKeyResolver: RESOLVER });
   });
 
-  it('returns the resolved vision key/provider/model on a resolved config', async () => {
-    mockResolveVisionConfig.mockResolvedValue({
-      kind: 'resolved',
-      config: {
-        apiKey: 'vision-key',
-        provider: AIProvider.OpenRouter,
-        model: 'google/gemma-4-31b-it',
-        source: 'user',
-        isGuestMode: false,
-      },
-    });
-
-    const result = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'main-z.ai-key',
-      mainProvider: AIProvider.ZaiCoding,
-      requestId: REQUEST_ID,
-      apiKeyResolver: RESOLVER,
-    });
-
-    expect(result).toEqual({
-      userApiKey: 'vision-key',
-      visionProvider: AIProvider.OpenRouter,
-      model: 'google/gemma-4-31b-it',
-    });
-    expect(mockResolveVisionConfig).toHaveBeenCalledWith(
-      expect.objectContaining({
-        personality: PERSONALITY,
-        mainProvider: AIProvider.ZaiCoding,
-        mainApiKey: 'main-z.ai-key',
-        userId: 'user-1',
-        isGuestMode: false,
-        requestId: REQUEST_ID,
-      })
-    );
-  });
-
-  it('returns unavailable (with no key) when the resolver fail-fasts', async () => {
-    mockResolveVisionConfig.mockResolvedValue({
-      kind: 'failFast',
-      provider: AIProvider.OpenRouter,
-    });
-
-    const result = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'main-key',
-      mainProvider: AIProvider.ZaiCoding,
-      apiKeyResolver: RESOLVER,
-    });
-
-    expect(result).toEqual({ unavailable: true });
-  });
-
-  it('returns unavailable (with no key) when the resolver throws', async () => {
-    mockResolveVisionConfig.mockRejectedValue(new Error('redis blip'));
-
-    const result = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'main-key',
-      mainProvider: AIProvider.ZaiCoding,
-      apiKeyResolver: RESOLVER,
-    });
-
-    expect(result).toEqual({ unavailable: true });
-  });
-
-  it('skips resolution and returns the main key when no apiKeyResolver is wired', async () => {
-    const result = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'main-key',
-      mainProvider: AIProvider.ZaiCoding,
-      // apiKeyResolver omitted
-    });
-
-    expect(result).toEqual({ userApiKey: 'main-key' });
-    expect(mockResolveVisionConfig).not.toHaveBeenCalled();
-  });
-
-  it('skips resolution when there is no upstream main provider', async () => {
-    const result = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'main-key',
+  it('still builds a bundle when there is no upstream main provider', () => {
+    const result = buildRagVisionAuth({
+      ...INPUTS,
       mainProvider: undefined,
       apiKeyResolver: RESOLVER,
     });
 
-    expect(result).toEqual({ userApiKey: 'main-key' });
-    expect(mockResolveVisionConfig).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ mainProvider: undefined, mainApiKey: 'main-z.ai-key' });
+  });
+
+  it('returns undefined when no apiKeyResolver is wired', () => {
+    expect(buildRagVisionAuth(INPUTS)).toBeUndefined();
+  });
+});
+
+describe('keepOffOwnPlan', () => {
+  it('blocks the own plan without touching the source bundle', () => {
+    const auth = buildRagVisionAuth({ ...INPUTS, apiKeyResolver: RESOLVER });
+
+    expect(keepOffOwnPlan(auth)).toStrictEqual({ ...auth, ownPlanVision: 'blocked' });
+    expect(auth).not.toHaveProperty('ownPlanVision');
+  });
+
+  it('passes an absent bundle through', () => {
+    expect(keepOffOwnPlan(undefined)).toBeUndefined();
   });
 });
 
 describe('enrichRagHistory', () => {
+  const prisma = {} as unknown as PrismaClient;
+  const context = {
+    userId: 'user-1',
+    rawConversationHistory: [],
+  } as unknown as ConversationContext;
+  const attachments = [{ url: 'https://example.com/a.png' }] as unknown as AttachmentMetadata[];
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockEnrichConversationHistory.mockResolvedValue(undefined);
+    mockProcessAttachments.mockResolvedValue([]);
   });
 
-  it('omits processImagesFn when visionAuth is unavailable so live vision cache-warming is skipped', async () => {
-    const prisma = {} as unknown as PrismaClient;
-    const context = {
-      userId: 'user-1',
-      rawConversationHistory: [],
-    } as unknown as ConversationContext;
-
+  /** Run enrichment, then run the image callback it handed to the history walk. */
+  async function runImageCallback(
+    options: Partial<Parameters<typeof enrichRagHistory>[0]>
+  ): Promise<void> {
     await enrichRagHistory({
       prisma,
       context,
       personality: PERSONALITY,
-      visionAuth: { unavailable: true },
+      visionAuth: undefined,
       isGuestMode: false,
+      ...options,
     });
-
-    expect(mockEnrichConversationHistory).toHaveBeenCalledTimes(1);
-    expect(mockEnrichConversationHistory).toHaveBeenCalledWith(
-      context.rawConversationHistory,
-      context.preprocessedExtendedContextAttachments,
-      prisma,
-      expect.anything(),
-      undefined
-    );
-  });
-
-  it('passes a processImagesFn callback when visionAuth is available', async () => {
-    const prisma = {} as unknown as PrismaClient;
-    const context = {
-      userId: 'user-1',
-      rawConversationHistory: [],
-    } as unknown as ConversationContext;
-
-    await enrichRagHistory({
-      prisma,
-      context,
-      personality: PERSONALITY,
-      visionAuth: {
-        userApiKey: 'vision-key',
-        visionProvider: AIProvider.OpenRouter,
-        model: 'google/gemma-4-31b-it',
-      },
-      isGuestMode: false,
-    });
-
-    expect(mockEnrichConversationHistory).toHaveBeenCalledTimes(1);
     expect(mockEnrichConversationHistory).toHaveBeenCalledWith(
       context.rawConversationHistory,
       context.preprocessedExtendedContextAttachments,
@@ -216,5 +119,34 @@ describe('enrichRagHistory', () => {
       expect.anything(),
       expect.any(Function)
     );
+    const callback = mockEnrichConversationHistory.mock.calls[0][4] as (
+      atts: AttachmentMetadata[]
+    ) => Promise<unknown>;
+    await callback(attachments);
+  }
+
+  it('describes history images with the bundle, off the own plan and with no userApiKey', async () => {
+    const visionAuth = buildRagVisionAuth({ ...INPUTS, apiKeyResolver: RESOLVER });
+
+    await runImageCallback({ visionAuth, userApiKey: 'main-z.ai-key' });
+
+    expect(mockProcessAttachments).toHaveBeenCalledWith(attachments, PERSONALITY, {
+      isGuestMode: false,
+      sttDispatch: undefined,
+      visionAuth: { ...visionAuth, ownPlanVision: 'blocked' },
+      loggingContext: { userId: 'user-1' },
+    });
+    expect(mockProcessAttachments.mock.calls[0][2]).not.toHaveProperty('userApiKey');
+  });
+
+  it('describes history images with the main key when there is no bundle', async () => {
+    await runImageCallback({ userApiKey: 'main-key' });
+
+    expect(mockProcessAttachments).toHaveBeenCalledWith(attachments, PERSONALITY, {
+      isGuestMode: false,
+      sttDispatch: undefined,
+      userApiKey: 'main-key',
+      loggingContext: { userId: 'user-1', apiKeySource: 'user' },
+    });
   });
 });

@@ -194,7 +194,16 @@ describe('ConversationInputProcessor', () => {
       );
     });
 
-    it('threads resolved visionAuth (key/provider/model) into the inline-fallback vision call', async () => {
+    const visionAuth = {
+      personality: mockPersonality,
+      mainProvider: AIProvider.ZaiCoding,
+      mainApiKey: 'main-model-key',
+      isGuestMode: false,
+      userId: 'user-123',
+      apiKeyResolver: {} as never,
+    };
+
+    it('passes the bundle, not the main key, into the inline-fallback vision call', async () => {
       const attachments = [{ url: 'http://example.com/cat.jpg', contentType: 'image/jpeg' }];
       mockProcessAttachments.mockResolvedValue([]);
       const context = createMockContext({ attachments });
@@ -202,49 +211,20 @@ describe('ConversationInputProcessor', () => {
       await processor.processInputs(mockPersonality, mockMessage, context, {
         realMessagesEnabled: false,
         isGuestMode: false,
-        userApiKey: 'main-model-key', // main key — must NOT be used for vision
-        visionAuth: {
-          userApiKey: 'vision-provider-key',
-          visionProvider: AIProvider.OpenRouter,
-          model: 'google/gemma-4-31b-it',
-        },
+        userApiKey: 'main-model-key', // main key, must NOT be used for vision
+        visionAuth,
       });
 
-      // Inline fallback must use the resolved vision key/provider/model, not the main key.
-      expect(mockProcessAttachments).toHaveBeenCalledWith(
-        attachments,
-        mockPersonality,
-        expect.objectContaining({
-          userApiKey: 'vision-provider-key',
-          visionProvider: AIProvider.OpenRouter,
-          model: 'google/gemma-4-31b-it',
-        })
-      );
-    });
-
-    it('threads the vision key provenance + routing opt-out into the inline-fallback vision call', async () => {
-      const attachments = [{ url: 'http://example.com/cat.jpg', contentType: 'image/jpeg' }];
-      mockProcessAttachments.mockResolvedValue([]);
-      const context = createMockContext({ attachments });
-
-      await processor.processInputs(mockPersonality, mockMessage, context, {
-        realMessagesEnabled: false,
+      // Exact options: the current message's images may use the own plan (no
+      // `ownPlanVision`), and no key or provenance rides beside the bundle.
+      expect(mockProcessAttachments).toHaveBeenCalledWith(attachments, mockPersonality, {
         isGuestMode: false,
-        userApiKey: 'main-model-key',
-        visionAuth: {
-          userApiKey: 'vision-provider-key',
-          visionProvider: AIProvider.OpenRouter,
-          model: 'google/gemma-4-31b-it',
-          source: 'user',
-          providerRoutingOptOut: true,
-        },
+        sttDispatch: undefined,
+        visionAuth,
+        loggingContext: { userId: 'user-123' },
       });
-
-      expect(mockProcessAttachments).toHaveBeenCalledWith(
-        attachments,
-        mockPersonality,
-        expect.objectContaining({ keyProvenance: 'user', providerRoutingOptOut: true })
-      );
+      const options = mockProcessAttachments.mock.calls[0]?.[2] as Record<string, unknown>;
+      expect(options).not.toHaveProperty('userApiKey');
     });
 
     it('passes no provenance or opt-out to the inline-fallback call when visionAuth carries none', async () => {
@@ -283,11 +263,7 @@ describe('ConversationInputProcessor', () => {
         realMessagesEnabled: false,
         isGuestMode: false,
         userApiKey: 'main-model-key',
-        visionAuth: {
-          userApiKey: 'vision-provider-key',
-          visionProvider: AIProvider.OpenRouter,
-          model: 'google/gemma-4-31b-it',
-        },
+        visionAuth,
       });
 
       expect(mockReferencedMessageFormatter.formatReferencedMessages).toHaveBeenCalledWith(
@@ -295,12 +271,11 @@ describe('ConversationInputProcessor', () => {
         mockPersonality,
         false,
         undefined,
-        expect.objectContaining({
-          userApiKey: 'vision-provider-key',
-          visionProvider: AIProvider.OpenRouter,
-          visionModel: 'google/gemma-4-31b-it',
-        })
+        expect.objectContaining({ visionAuth })
       );
+      const referenceContext = vi.mocked(mockReferencedMessageFormatter.formatReferencedMessages)
+        .mock.calls[0]?.[4];
+      expect(referenceContext).not.toHaveProperty('userApiKey');
     });
 
     it('should format user message via PromptBuilder', async () => {
@@ -386,8 +361,6 @@ describe('ConversationInputProcessor', () => {
         {
           userApiKey: undefined,
           sttDispatch: undefined,
-          visionProvider: undefined,
-          visionModel: undefined,
           allPersonalityNames: new Set(['Test Bot']),
           // Nothing to subtract: the reference is not deduplicated, so the
           // chat log has no copy of it to defer to.
@@ -745,8 +718,6 @@ describe('ConversationInputProcessor', () => {
         {
           userApiKey: 'api-key',
           sttDispatch: undefined,
-          visionProvider: undefined,
-          visionModel: undefined,
           allPersonalityNames: new Set(['Test Bot']),
           carriedByChatLog: new Map(),
           realMessagesEnabled: false,
@@ -874,61 +845,6 @@ describe('ConversationInputProcessor', () => {
       expect(result).toHaveProperty('searchQuery');
       expect(result.userMessage).toBe('formatted user message');
       expect(result.searchQuery).toBe('search query');
-    });
-
-    it('withholds main userApiKey and passes visionUnavailable: true when visionAuth is unavailable', async () => {
-      const attachments = [
-        {
-          url: 'https://cdn.discordapp.com/attachments/1/2/photo.png',
-          name: 'photo.png',
-          contentType: 'image/png',
-          size: 1024,
-        },
-      ];
-      const referencedMessages: ReferencedMessage[] = [
-        {
-          referenceNumber: 1,
-          discordMessageId: 'msg1',
-          discordUserId: 'user1',
-          authorUsername: 'user1',
-          authorDisplayName: 'User One',
-          content: 'Referenced content',
-          embeds: '',
-          timestamp: '2025-01-01T00:00:00Z',
-          locationContext: '<location/>',
-        },
-      ];
-      const context = createMockContext({ attachments, referencedMessages });
-
-      await processor.processInputs(mockPersonality, mockMessage, context, {
-        isGuestMode: false,
-        userApiKey: 'main-z.ai-key',
-        visionAuth: { unavailable: true },
-        realMessagesEnabled: false,
-      });
-
-      expect(mockProcessAttachments).toHaveBeenCalledWith(
-        attachments,
-        mockPersonality,
-        expect.objectContaining({
-          userApiKey: undefined,
-          visionProvider: undefined,
-          model: undefined,
-          visionUnavailable: true,
-        })
-      );
-      expect(mockReferencedMessageFormatter.formatReferencedMessages).toHaveBeenCalledWith(
-        referencedMessages,
-        mockPersonality,
-        false,
-        undefined,
-        expect.objectContaining({
-          userApiKey: undefined,
-          visionProvider: undefined,
-          visionModel: undefined,
-          visionUnavailable: true,
-        })
-      );
     });
   });
 

@@ -167,11 +167,9 @@ describe('processCrossProviderVisionImages', () => {
   });
 
   it('still calls processAttachments with the visionAuth bundle (fail-fast is the wrapper’s job)', async () => {
-    // The old premise — resolveVisionConfig returning failFast so processAttachments
-    // is skipped — no longer holds: resolveVisionConfig is not called in this unit.
-    // The auth-exhaustion "configure your key" placeholder is now rendered inside
-    // describeImageWithFallback (covered there). Here we only verify the bundle is
-    // forwarded unconditionally.
+    // Auth is not resolved in this unit: the auth-exhaustion "configure your key"
+    // placeholder is rendered inside describeImageWithFallback (covered there).
+    // Here we only verify the bundle is forwarded unconditionally.
     const resolver = {
       tryResolveUserKey: vi.fn(),
       resolveApiKey: vi.fn(),

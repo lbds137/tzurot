@@ -30,44 +30,6 @@ import type { ProcessedAttachment } from './MultimodalProcessor.js';
 import type { SectionDescription } from './prompt/sections.js';
 
 /**
- * Cross-provider vision auth, resolved ONCE per request and threaded to every
- * vision call site in the RAG path (history enrichment, current-message inline
- * fallback, referenced-message attachments). Replaces forwarding the raw
- * main-model key, which 401s when the vision model lives on a different provider
- * than the main model. `userApiKey` is the key for the VISION provider (the
- * system key on a free-tier downgrade); `visionProvider`/`model` come from
- * `resolveVisionConfig`. All three sites share one personality + user per
- * request, so a single resolution is correct for all of them.
- */
-export interface ResolvedVisionAuth {
-  userApiKey?: string;
-  visionProvider?: AIProvider;
-  model?: string;
-  /**
-   * Origin of `userApiKey` (`resolveVisionConfig`'s `config.source`). Carried
-   * only alongside an opt-out; absent means "not a user key", so the pinned
-   * provider block stays. Never default a missing value to `'user'`.
-   */
-  source?: 'user' | 'system';
-  /**
-   * The user's OpenRouter provider-routing opt-out. Honored by `describeImage`
-   * only when `source === 'user'` (`shouldSkipProviderRouting`); absent means pinned.
-   */
-  providerRoutingOptOut?: boolean;
-  /**
-   * Set when `resolveVisionConfig` returned `failFast` (e.g., `VisionFallbackQuota`
-   * daily cap exhausted, no system fallback key configured, or piggyback denial) or
-   * threw. Callers MUST NOT invoke `describeImage` for user-attributed images when
-   * this is set — neither with `mainApiKey` (which would send a main-provider key
-   * cross-provider) nor with `undefined` (which `ModelFactory` substitutes with
-   * `config.OPENROUTER_API_KEY` for a FREE model, bypassing `VisionFallbackQuota`;
-   * a paid model with no key throws instead) — and must skip
-   * vision or render a fail-fast placeholder instead.
-   */
-  unavailable?: true;
-}
-
-/**
  * Memory document structure from vector search
  */
 export interface MemoryDocument {

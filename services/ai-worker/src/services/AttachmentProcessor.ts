@@ -11,9 +11,13 @@ import { RETRY_CONFIG } from '@tzurot/common-types/constants/timing';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { attachmentUrlShape, filenameShape } from '@tzurot/common-types/utils/logContentPreview';
 import { imageSource, attachmentSpoiler } from '@tzurot/common-types/utils/attachmentProvenance';
-import { describeImage, transcribeAudio, type ProcessedAttachment } from './MultimodalProcessor.js';
+import {
+  processAttachments,
+  transcribeAudio,
+  type ProcessedAttachment,
+} from './MultimodalProcessor.js';
 import { VISION_ATTACHMENT_CONCURRENCY } from './multimodal/constants.js';
-import { readValidCachedDescription } from './multimodal/visionDescriptionValidity.js';
+import { keepOffOwnPlan } from './multimodal/ragVisionAuth.js';
 import {
   classifyAttachment,
   type BuiltAttachment,
@@ -59,9 +63,7 @@ export async function processAttachmentsParallel(
     sttDispatch,
     authorRole,
     loggingContext,
-    visionProvider,
-    model,
-    visionUnavailable,
+    visionAuth,
     requestId,
   } = options;
   // Bound once and threaded down, so every log this path emits — including the
@@ -113,9 +115,7 @@ export async function processAttachmentsParallel(
             sttDispatch,
             authorRole,
             loggingContext,
-            visionProvider,
-            model,
-            visionUnavailable,
+            visionAuth,
             log,
           }),
         };
@@ -275,7 +275,11 @@ async function processVoiceAttachment(options: ProcessVoiceOptions): Promise<Bui
   }
 }
 
-/** Process image attachment */
+/**
+ * Process image attachment. A quoted image goes through `processAttachments`,
+ * so it walks the vision fallback chain like a direct attachment (kept off the
+ * user's own z.ai coding plan).
+ */
 async function processImageAttachment(options: ProcessImageOptions): Promise<BuiltAttachment> {
   const {
     attachment,
@@ -285,9 +289,7 @@ async function processImageAttachment(options: ProcessImageOptions): Promise<Bui
     preprocessed,
     userApiKey,
     loggingContext = {},
-    visionProvider,
-    model,
-    visionUnavailable,
+    visionAuth,
     log,
   } = options;
   // Identity only — see the note in processVoiceAttachment. `source` rides on
@@ -310,50 +312,27 @@ async function processImageAttachment(options: ProcessImageOptions): Promise<Bui
     };
   }
 
-  if (visionUnavailable === true) {
-    const cached = await readValidCachedDescription(
-      { attachmentId: attachment.id, url: attachment.url },
-      attachment
-    );
-    if (cached !== null) {
-      log.debug({ referenceNumber, urlShape }, 'Using cached vision description');
-      return {
-        url: attachment.url,
-        attachment: { ...identity, description: cached.description },
-      };
-    }
-    log.info(
-      { referenceNumber, urlShape, file: filenameShape(attachment.name) },
-      'Skipping reference image description — vision auth unavailable'
-    );
-    return { url: attachment.url, attachment: { ...identity, status: 'undescribed' } };
-  }
-
   try {
     log.info(
       {
         referenceNumber,
         urlShape,
         file: filenameShape(attachment.name),
-        hasUserApiKey: userApiKey !== undefined,
       },
       'Processing image (inline fallback)'
     );
-    const result = await withRetry(
-      () =>
-        describeImage(attachment, personality, isGuestMode, userApiKey, {
-          skipNegativeCache: true,
-          loggingContext,
-          provider: visionProvider,
-          model,
-        }),
-      {
-        maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,
-        logger: log,
-        operationName: `Image description (reference ${referenceNumber})`,
-      }
-    );
-    return { url: attachment.url, attachment: { ...identity, description: result.value } };
+    // With a bundle, each tier resolves its own key; a main key beside it
+    // would be the wrong provider's.
+    const [processed] = await processAttachments([attachment], personality, {
+      isGuestMode,
+      loggingContext,
+      ...(visionAuth === undefined ? { userApiKey } : { visionAuth: keepOffOwnPlan(visionAuth) }),
+    });
+    if (processed.processingFailed === true) {
+      log.warn({ referenceNumber, urlShape }, 'Image processing failed');
+      return { url: attachment.url, attachment: { ...identity, status: 'undescribed' } };
+    }
+    return { url: attachment.url, attachment: { ...identity, description: processed.description } };
   } catch (error) {
     log.error({ err: error, referenceNumber, urlShape }, 'Image processing failed');
     return { url: attachment.url, attachment: { ...identity, status: 'undescribed' } };
@@ -450,9 +429,7 @@ async function processSingleAttachment(
     sttDispatch,
     authorRole,
     loggingContext,
-    visionProvider,
-    model,
-    visionUnavailable,
+    visionAuth,
     log,
   } = options;
   const preprocessed = findPreprocessedByUrl(attachment.url, preprocessedAttachments);
@@ -476,9 +453,7 @@ async function processSingleAttachment(
         preprocessed,
         userApiKey,
         loggingContext,
-        visionProvider,
-        model,
-        visionUnavailable,
+        visionAuth,
         log,
       });
     case 'file':

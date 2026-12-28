@@ -200,7 +200,7 @@ interface ProcessSingleImageOptions {
   userApiKey: string | undefined;
   visionProvider: AIProvider | undefined;
   /**
-   * Pre-resolved vision model from `resolveVisionConfig`. Forwarded to
+   * Pre-resolved vision model. Forwarded to
    * `describeImage` so a forced free-tier downgrade is honored rather than
    * re-selected. `undefined` falls back to `describeImage`'s self-selection.
    */

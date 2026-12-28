@@ -1,7 +1,9 @@
 /**
  * Tests for visionAuthResolver
  *
- * Covers the unified `resolveVisionConfig` decision tree:
+ * Covers the `resolveVisionAuth` decision tree. The tree tests resolve the
+ * personality's natural model as a primary tier with the own-plan claim already
+ * spent (`resolvePrimaryTier` below):
  * - Same-provider fast path → reuse main key, no resolver call
  * - Genuine guest → system key + free model
  * - Authenticated user with a vision-provider key → user key + natural model
@@ -30,12 +32,12 @@ import {
 } from '@tzurot/common-types/constants/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import {
-  resolveVisionConfig,
   resolveVisionAuth,
-  createVisionQuotaTracker,
   visionAuthFailFastDescription,
+  type ResolveVisionConfigOptions,
   type VisionConfigResult,
 } from './visionAuthResolver.js';
+import { createVisionQuotaTracker } from './visionQuotaTracker.js';
 import { selectVisionModel } from './VisionProcessor.js';
 import { buildFailureFallback } from './visionDescribeGates.js';
 import {
@@ -67,8 +69,8 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   };
 });
 
-// selectVisionModel is now called internally by resolveVisionConfig. Mock it so
-// each test controls the "natural" model the resolver derives the provider from,
+// `resolvePrimaryTier` asks selectVisionModel for the model. Mock it so each
+// test controls the "natural" model the resolver derives the provider from,
 // without reaching into Redis (hasVisionSupport).
 vi.mock('./VisionProcessor.js', () => ({
   selectVisionModel: vi.fn(),
@@ -142,13 +144,23 @@ beforeEach(() => {
   mockZaiSystemKey.mockReturnValue(undefined);
 });
 
-describe('resolveVisionConfig', () => {
+/** The personality's natural model, resolved as a primary tier with no own-plan claim left. */
+async function resolvePrimaryTier(
+  options: ResolveVisionConfigOptions
+): Promise<VisionConfigResult> {
+  const model = await selectVisionModel(options.personality, options.isGuestMode);
+  const tracker = createVisionQuotaTracker(options.userId);
+  tracker.tryClaimOwnZaiVision();
+  return resolveVisionAuth(model, options, tracker, true);
+}
+
+describe('resolveVisionAuth decision tree', () => {
   describe('same-provider fast path', () => {
     it('reuses main key + natural model when vision and main share provider', async () => {
       // Natural model is on OpenRouter; mainProvider is OpenRouter → fast path.
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.OpenRouter,
         mainApiKey: 'main-or-key',
@@ -175,7 +187,7 @@ describe('resolveVisionConfig', () => {
     it('marks source as "system" on the fast path when main was guest-mode', async () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.OpenRouter,
         mainApiKey: 'system-or-key',
@@ -196,7 +208,7 @@ describe('resolveVisionConfig', () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3-72b');
       mockTryResolveUserKey.mockResolvedValue('user-or-key');
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.OpenRouter,
         mainApiKey: '',
@@ -216,7 +228,7 @@ describe('resolveVisionConfig', () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
       mockTryResolveUserKey.mockResolvedValue('user-or-key');
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: undefined,
         mainApiKey: undefined,
@@ -243,7 +255,7 @@ describe('resolveVisionConfig', () => {
         userId: undefined,
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'system-zai-key',
@@ -286,7 +298,7 @@ describe('resolveVisionConfig', () => {
           userId: undefined,
         });
 
-        const result = await resolveVisionConfig({
+        const result = await resolvePrimaryTier({
           personality,
           mainProvider: AIProvider.ZaiCoding,
           mainApiKey: 'user-zai-key',
@@ -311,7 +323,7 @@ describe('resolveVisionConfig', () => {
       mockTryResolveUserKey.mockResolvedValue('user-or-key');
       mockResolveRoutingOptOut.mockResolvedValue(true);
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -338,7 +350,7 @@ describe('resolveVisionConfig', () => {
         isGuestMode: true,
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: undefined,
         mainApiKey: undefined,
@@ -388,7 +400,7 @@ describe('resolveVisionConfig', () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b'); // OpenRouter
       mockTryResolveUserKey.mockResolvedValue('user-or-key');
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality, // main=glm-5.1 (z.ai), vision=qwen/... (OpenRouter)
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -452,6 +464,42 @@ describe('resolveVisionConfig', () => {
       });
     });
 
+    it('A, primary tier: a z.ai-only user with an OpenRouter-routed vision model is served on their own plan', async () => {
+      mockTryResolveUserKey.mockImplementation(async (_uid: string, provider: AIProvider) =>
+        provider === AIProvider.ZaiCoding ? 'user-zai-key' : null
+      );
+      const tracker = createVisionQuotaTracker('user-1');
+
+      const result = await resolveVisionAuth(
+        'qwen/qwen3.5-397b-a17b',
+        {
+          personality,
+          mainProvider: AIProvider.ZaiCoding,
+          mainApiKey: 'user-zai-key',
+          isGuestMode: false,
+          userId: 'user-1',
+          apiKeyResolver: mockResolver,
+        },
+        tracker,
+        true
+      );
+
+      expect(result).toEqual({
+        kind: 'resolved',
+        config: {
+          providerRoutingOptOut: false,
+          apiKey: 'user-zai-key',
+          provider: AIProvider.ZaiCoding,
+          model: ZAI_FREE_TIER_MODEL,
+          source: 'user',
+          isGuestMode: false,
+        },
+      });
+      expect(tracker.canClaimOwnZaiVision()).toBe(false);
+      expect(mockResolveApiKey).not.toHaveBeenCalled();
+      expect(mockTryConsume).not.toHaveBeenCalled();
+    });
+
     it('B, both keys: served on the OpenRouter key and never reaches the own-plan arm', async () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
       mockTryResolveUserKey.mockImplementation(async (_uid: string, provider: AIProvider) => {
@@ -460,7 +508,7 @@ describe('resolveVisionConfig', () => {
         return null;
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -496,7 +544,7 @@ describe('resolveVisionConfig', () => {
         userId: 'user-1',
       } satisfies ApiKeyResolutionResult);
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -664,7 +712,7 @@ describe('resolveVisionConfig', () => {
         userId: 'user-1',
       } satisfies ApiKeyResolutionResult);
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -763,42 +811,6 @@ describe('resolveVisionConfig', () => {
       expect(result.kind === 'resolved' && result.config.provider).not.toBe(AIProvider.ZaiCoding);
     });
 
-    it('history images keep the free pool: resolveVisionConfig for a z.ai-only user resolves to the broad free fallback on the system key without looking up ZaiCoding', async () => {
-      mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
-      mockTryResolveUserKey.mockImplementation(async (_uid: string, provider: AIProvider) =>
-        provider === AIProvider.ZaiCoding ? 'user-zai-key' : null
-      );
-      mockResolveApiKey.mockResolvedValue({
-        apiKey: 'system-or-key',
-        source: 'system',
-        provider: AIProvider.OpenRouter,
-        isGuestMode: true,
-        userId: 'user-1',
-      } satisfies ApiKeyResolutionResult);
-
-      const result = await resolveVisionConfig({
-        personality,
-        mainProvider: AIProvider.ZaiCoding,
-        mainApiKey: 'user-zai-key',
-        isGuestMode: false,
-        userId: 'user-1',
-        apiKeyResolver: mockResolver,
-      });
-
-      expect(result).toEqual({
-        kind: 'resolved',
-        config: {
-          providerRoutingOptOut: false,
-          apiKey: 'system-or-key',
-          provider: AIProvider.OpenRouter,
-          model: FREE_ROUTER_MODEL,
-          source: 'system',
-          isGuestMode: false,
-        },
-      } satisfies VisionConfigResult);
-      expect(mockTryResolveUserKey).not.toHaveBeenCalledWith('user-1', AIProvider.ZaiCoding);
-    });
-
     it('skips the ZaiCoding wallet lookup in resolveVisionAuth when the tracker claim was already spent', async () => {
       mockTryResolveUserKey.mockImplementation(async (_uid: string, provider: AIProvider) =>
         provider === AIProvider.ZaiCoding ? 'user-zai-key' : null
@@ -857,7 +869,7 @@ describe('resolveVisionConfig', () => {
         userId: 'user-1',
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -896,7 +908,7 @@ describe('resolveVisionConfig', () => {
         userId: 'user-1',
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -926,7 +938,7 @@ describe('resolveVisionConfig', () => {
       });
       mockTryConsume.mockResolvedValue(false); // over the cap
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -952,7 +964,7 @@ describe('resolveVisionConfig', () => {
         userId: 'user-1',
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -979,7 +991,7 @@ describe('resolveVisionConfig', () => {
         new Error('No API key available for provider openrouter')
       );
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -1002,7 +1014,7 @@ describe('resolveVisionConfig', () => {
         userId: 'user-1',
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -1036,7 +1048,7 @@ describe('resolveVisionConfig', () => {
       });
 
       // resolveVisionAuth with a fresh tracker: the own-plan claim is still
-      // available (resolveVisionConfig pre-spends it for history images).
+      // available (`resolvePrimaryTier` pre-spends it).
       const result = await resolveVisionAuth(
         'qwen/qwen3.5-397b-a17b',
         visionOptions,
@@ -1086,7 +1098,7 @@ describe('resolveVisionConfig', () => {
         } satisfies ApiKeyResolutionResult;
       });
 
-      const result = await resolveVisionConfig(visionOptions);
+      const result = await resolvePrimaryTier(visionOptions);
 
       expect(result).toEqual({
         kind: 'resolved',
@@ -1108,7 +1120,7 @@ describe('resolveVisionConfig', () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
       mockTryResolveUserKey.mockRejectedValue(misconfigured);
 
-      const result = await resolveVisionConfig(visionOptions);
+      const result = await resolvePrimaryTier(visionOptions);
 
       expect(result).toEqual({ kind: 'failFast', provider: AIProvider.OpenRouter });
       expect(mockLoggerWarn).toHaveBeenCalledWith(
@@ -1161,7 +1173,7 @@ describe('resolveVisionConfig', () => {
         return systemOpenRouterKey;
       });
 
-      const result = await resolveVisionConfig(visionOptions);
+      const result = await resolvePrimaryTier(visionOptions);
 
       expect(result).toEqual(freeOnSystemKey);
       expect(mockResolveApiKey).toHaveBeenCalledWith(undefined, AIProvider.OpenRouter);
@@ -1182,7 +1194,7 @@ describe('resolveVisionConfig', () => {
         return systemOpenRouterKey;
       });
 
-      const result = await resolveVisionConfig(visionOptions);
+      const result = await resolvePrimaryTier(visionOptions);
 
       expect(result).toEqual(freeOnSystemKey);
       expect(mockResolveApiKey).toHaveBeenNthCalledWith(1, 'user-1', AIProvider.OpenRouter);
@@ -1203,7 +1215,7 @@ describe('resolveVisionConfig', () => {
         return systemOpenRouterKey;
       });
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         ...visionOptions,
         mainApiKey: 'system-zai-key',
         isGuestMode: true,
@@ -1232,7 +1244,7 @@ describe('resolveVisionConfig', () => {
       mockSelectVisionModel.mockResolvedValue(FREE_ROUTER_MODEL);
       mockResolveApiKey.mockRejectedValue(new Error('Redis blip'));
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         ...visionOptions,
         mainApiKey: 'system-zai-key',
         isGuestMode: true,
@@ -1248,7 +1260,7 @@ describe('resolveVisionConfig', () => {
       mockSelectVisionModel.mockResolvedValue('qwen/qwen3.5-397b-a17b');
       mockTryResolveUserKey.mockRejectedValue(new Error('Redis blip'));
 
-      const result = await resolveVisionConfig({
+      const result = await resolvePrimaryTier({
         personality,
         mainProvider: AIProvider.ZaiCoding,
         mainApiKey: 'user-zai-key',
@@ -1263,8 +1275,7 @@ describe('resolveVisionConfig', () => {
 });
 
 describe('resolveVisionAuth (direct, model-parameterized)', () => {
-  // resolveVisionConfig delegates to resolveVisionAuth after computing the natural
-  // model; these lock the parameterization the Phase-4 fallback loop relies on —
+  // These lock the parameterization the Phase-4 fallback loop relies on —
   // the caller supplies the tier model, and resolveVisionAuth honors it verbatim
   // WITHOUT consulting selectVisionModel.
   it('honors the caller-supplied targetModel (does not call selectVisionModel)', async () => {
@@ -1638,55 +1649,7 @@ describe('z.ai piggyback vision tier', () => {
   });
 });
 
-describe('createVisionQuotaTracker', () => {
-  it('latches after ANY real check — an over-cap first answer stops later store hits', async () => {
-    // The seam: the underlying Redis-backed store must be hit at most ONCE per
-    // tracker, even when the first answer is over-cap (false) — the answer can't
-    // change within one tracker's lifetime, and re-hitting the store costs real
-    // INCR+EXPIRE round-trips for an already-denied user.
-    mockTryConsume.mockResolvedValueOnce(false);
-    const tracker = createVisionQuotaTracker('user-1');
-
-    expect(await tracker.tryConsume()).toBe(false);
-    expect(await tracker.tryConsume()).toBe(false);
-    expect(mockTryConsume).toHaveBeenCalledTimes(1);
-  });
-
-  it('tryClaimOwnZaiVision returns true then false, and is independent of tryConsume', async () => {
-    const tracker = createVisionQuotaTracker('user-1');
-
-    expect(await tracker.tryConsume()).toBe(true);
-    expect(await tracker.tryConsume()).toBe(false);
-
-    expect(tracker.tryClaimOwnZaiVision()).toBe(true);
-    expect(tracker.tryClaimOwnZaiVision()).toBe(false);
-
-    const secondTracker = createVisionQuotaTracker('user-1');
-    expect(secondTracker.tryClaimOwnZaiVision()).toBe(true);
-    expect(secondTracker.tryClaimOwnZaiVision()).toBe(false);
-    expect(await secondTracker.tryConsume()).toBe(true);
-  });
-
-  it('hasOwnZaiClaim returns true before and false after tryClaimOwnZaiVision', () => {
-    const tracker = createVisionQuotaTracker('user-1');
-
-    expect(tracker.hasOwnZaiClaim()).toBe(true);
-    expect(tracker.tryClaimOwnZaiVision()).toBe(true);
-    expect(tracker.hasOwnZaiClaim()).toBe(false);
-  });
-
-  it('ownZaiPlanKey invokes lookup once and returns the stored promise on later calls', async () => {
-    const tracker = createVisionQuotaTracker('user-1');
-    const lookup = vi.fn<() => Promise<string | null>>().mockResolvedValue('zai-plan-key');
-
-    const first = await tracker.ownZaiPlanKey(lookup);
-    const second = await tracker.ownZaiPlanKey(lookup);
-
-    expect(lookup).toHaveBeenCalledTimes(1);
-    expect(first).toBe('zai-plan-key');
-    expect(second).toBe('zai-plan-key');
-  });
-
+describe('visionAuthFailFastDescription', () => {
   it('visionAuthFailFastDescription renders the AUTH+user placeholder with the filename', () => {
     // Delegates to buildFailureFallback (mocked above as
     // `[Image unavailable: mock <category>/<source>]`) with the AUTH+user branch;

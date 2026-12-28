@@ -12,7 +12,6 @@
  * 3. Used with personality's system prompt (including jailbreaks)
  */
 
-import { type AIProvider } from '@tzurot/common-types/constants/ai';
 import { AttachmentType } from '@tzurot/common-types/constants/media';
 import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsService';
 import { RETRY_CONFIG } from '@tzurot/common-types/constants/timing';
@@ -27,11 +26,7 @@ import { withParallelRetry } from '../utils/parallelRetry.js';
 import { shouldRetryError, parseApiError } from '../utils/apiErrorParser.js';
 import { describeImage, type VisionLoggingContext } from './multimodal/VisionProcessor.js';
 import { describeImageWithFallback } from './multimodal/describeImageWithFallback.js';
-import {
-  visionAuthFailFastDescription,
-  type ResolveVisionConfigOptions,
-} from './multimodal/visionAuthResolver.js';
-import { readValidCachedDescription } from './multimodal/visionDescriptionValidity.js';
+import { type ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
 import type { KeyProvenance } from './effectiveTier.js';
 import { transcribeAudio } from './multimodal/AudioProcessor.js';
 import { VISION_ATTACHMENT_CONCURRENCY } from './multimodal/constants.js';
@@ -67,11 +62,9 @@ export interface ProcessAttachmentOptions {
   /** Whether user is in guest mode (uses free models) */
   isGuestMode: boolean;
   /**
-   * User's BYOK API key, resolved for the **vision provider** (not the main-model
-   * provider). Cross-provider personalities (e.g., main=z.ai-coding, vision=OpenRouter)
-   * require the caller to re-resolve the key for the vision provider before invoking
-   * `processAttachments` — passing the main-model key here will result in a 401 from
-   * the vision provider's API.
+   * API key for the single-model `describeImage` path, used only when there is no
+   * `visionAuth`. Nothing here checks that it belongs to the vision model's
+   * provider; with `visionAuth`, each tier resolves its own key.
    */
   userApiKey?: string;
   /**
@@ -84,57 +77,25 @@ export interface ProcessAttachmentOptions {
   /** Diagnostic context for vision-failure logging + source-aware fallback strings */
   loggingContext?: VisionLoggingContext;
   /**
-   * Explicit provider for vision calls, derived from the personality's vision model
-   * name by the caller (typically via `detectVisionProvider` in `ProviderRouter`).
-   * Threaded down to `createChatModel` so cross-provider personalities route correctly.
-   */
-  visionProvider?: AIProvider;
-  /**
-   * Pre-resolved vision model name from `resolveVisionConfig`. Forwarded to
-   * `describeImage` so the unified resolver's chosen model (which may be a
-   * forced free-tier downgrade for a downgraded authenticated user) flows
-   * through instead of being re-selected by `selectVisionModel`. Optional; when
-   * omitted, `describeImage` self-selects (legacy behavior).
-   */
-  model?: string;
-  /**
-   * Origin of `userApiKey` for the legacy single-model `describeImage` branch.
-   * Omitted → `describeImage` treats it as `'system'` (pinned routing).
-   */
-  keyProvenance?: KeyProvenance;
-  /** The user's OpenRouter routing opt-out; honored only when `keyProvenance` is `'user'`. */
-  providerRoutingOptOut?: boolean;
-  /**
    * Phase-4 vision fallback: the auth INPUTS (not a pre-resolved config). When present,
    * image attachments route through `describeImageWithFallback`, which resolves auth
    * per fallback tier and retries down the chain on a retryable failure. When absent
    * (legacy / no-`apiKeyResolver` paths), images use the single-model `describeImage`
-   * with the pre-resolved `model`/`visionProvider`/`userApiKey` fields above.
+   * with `userApiKey` above.
    */
   visionAuth?: ResolveVisionConfigOptions;
-  /**
-   * Upstream vision auth resolved to fail-fast or threw (no usable user key and
-   * no available free fallback). When true, user-attributed image attachments
-   * skip `describeImage` — serving a valid model-agnostic canonical cache hit
-   * when present, or immediately rendering `visionAuthFailFastDescription` on a
-   * miss — so neither a cross-provider main key nor `ModelFactory`'s system
-   * OpenRouter key is invoked (a free model would still take that key, so the
-   * skip is what keeps user images off it). Audio, file attachments, and instance-funded
-   * shared assets (stickers) are unaffected.
-   */
-  visionUnavailable?: boolean;
 }
 
 /**
  * The legacy single-model `describeImage` dispatch inputs. Both the caller-supplied
  * branch and the shared-asset branch are checked against this one shape.
  */
-type LegacyDescribeDispatch = Pick<
-  ProcessAttachmentOptions,
-  'isGuestMode' | 'userApiKey' | 'keyProvenance' | 'providerRoutingOptOut'
-> & {
-  provider: AIProvider | undefined;
+type LegacyDescribeDispatch = Pick<ProcessAttachmentOptions, 'isGuestMode' | 'userApiKey'> & {
+  /** Forced model; only the shared-asset arm sets one. */
   model: string | undefined;
+  /** Set only on the shared-asset arm, which is instance-funded. */
+  keyProvenance?: KeyProvenance;
+  providerRoutingOptOut?: boolean;
   /** Set only on the instance-funded shared-asset arm; the user arm never carries it. */
   botPays?: true;
 };
@@ -236,96 +197,32 @@ async function transcribeAudioAttachment(
 }
 
 /**
- * Handle a user-attributed image when upstream vision auth failed fast or threw:
- * serve a free, model-agnostic canonical cache hit when one exists, otherwise
- * return the fail-fast placeholder without invoking any vision model.
- */
-async function resolveUnavailableImage(
-  attachment: AttachmentMetadata
-): Promise<SingleAttachmentOutcome> {
-  const cached = await readValidCachedDescription(
-    { attachmentId: attachment.id, url: attachment.url },
-    attachment
-  );
-  if (cached !== null) {
-    logger.info(
-      { file: filenameShape(attachment.name) },
-      'Using cached image description — vision auth unavailable'
-    );
-    return {
-      processed: {
-        type: AttachmentType.Image,
-        description: cached.description,
-        originalUrl: attachment.url,
-        metadata: attachment,
-        attribution: { model: cached.model, fromCache: true },
-      },
-    };
-  }
-  logger.info(
-    { file: filenameShape(attachment.name) },
-    'Skipping image description — vision auth unavailable'
-  );
-  return {
-    processed: {
-      type: AttachmentType.Image,
-      description: visionAuthFailFastDescription(attachment.name),
-      originalUrl: attachment.url,
-      metadata: attachment,
-      attribution: null,
-      processingFailed: true,
-    },
-    failureKind: 'permanent',
-  };
-}
-
-/**
- * Process a single image attachment (including shared-asset instance funding
- * and upstream vision-auth fail-fast short-circuiting).
+ * Process a single image attachment (including shared-asset instance funding).
  */
 async function processImageAttachment(
   attachment: AttachmentMetadata,
   personality: LoadedPersonality,
   options: ProcessAttachmentOptions
 ): Promise<SingleAttachmentOutcome> {
-  const {
-    isGuestMode,
-    userApiKey,
-    loggingContext = {},
-    visionProvider,
-    model,
-    visionAuth,
-    keyProvenance,
-    providerRoutingOptOut,
-    visionUnavailable,
-  } = options;
+  const { isGuestMode, userApiKey, loggingContext = {}, visionAuth } = options;
   // A shared asset is instance-funded on EVERY path, not just the one the
   // primary caller uses. Deciding it here — rather than at each
   // `processAttachments` call site — is deliberate: several callers omit the
-  // `visionAuth` bundle entirely (DependencyStep's legacy branch,
-  // ConversationInputProcessor's defensive branch), and a rule enforced at N
+  // `visionAuth` bundle entirely (DependencyStep's legacy branch, the RAG
+  // sites without an apiKeyResolver), and a rule enforced at N
   // call sites is a rule that silently stops holding at the N+1th.
   const isSharedAsset = attachment.isSticker === true;
 
-  if (!isSharedAsset && visionUnavailable === true) {
-    return resolveUnavailableImage(attachment);
-  }
-
   // EVERY caller-supplied dispatch input is replaced for a shared asset, in
   // one literal rather than field-by-field at the call. The caller resolved
-  // its dispatch inputs for the TRIGGERING USER and the PERSONALITY's vision model; a
-  // shared asset uses none of that, and overriding only some of them produces
-  // mismatched pairs — a personality's provider against the operator's model
-  // misroutes to a 401, and a stale key or tier silently un-does the
-  // instance-funding rule. Keeping them adjacent is what makes a future
-  // addition visibly belong here too.
+  // its dispatch inputs for the TRIGGERING USER; a shared asset uses none of
+  // that, and overriding only some of them produces mismatched pairs — a
+  // stale key or tier silently un-does the instance-funding rule. Keeping them
+  // adjacent is what makes a future addition visibly belong here too.
   const dispatch: LegacyDescribeDispatch = isSharedAsset
     ? {
         isGuestMode: true,
         userApiKey: undefined,
-        // Let describeImage derive it from the model below via
-        // detectVisionProvider — the Phase-4 path resolves it the same way.
-        provider: undefined,
         // Not optional polish — see sharedAssetVisionModel: the auth re-shape
         // sets `isGuestMode`, which doubles as a tier selector, so without an
         // explicit model the description lands on the free floor forever.
@@ -337,18 +234,11 @@ async function processImageAttachment(
         // shared asset with no visionAuth), where no per-tier key is resolved.
         botPays: true,
       }
-    : {
-        isGuestMode,
-        userApiKey,
-        provider: visionProvider,
-        model,
-        keyProvenance,
-        providerRoutingOptOut,
-      };
+    : { isGuestMode, userApiKey, model: undefined };
 
   // Phase-4 path: when the caller supplied auth inputs, retry down the fallback chain
   // (the wrapper resolves per-tier auth + never throws). Otherwise fall back to the
-  // single-model describeImage with the pre-resolved config (legacy / no-resolver path).
+  // single-model describeImage (legacy / no-resolver path).
   const effectiveAuth =
     visionAuth !== undefined && isSharedAsset ? asInstanceFundedAuth(visionAuth) : visionAuth;
   let description: string;
@@ -371,7 +261,6 @@ async function processImageAttachment(
       {
         skipNegativeCache: true,
         loggingContext,
-        provider: dispatch.provider,
         model: dispatch.model,
         keyProvenance: dispatch.keyProvenance,
         providerRoutingOptOut: dispatch.providerRoutingOptOut,
@@ -453,18 +342,7 @@ export async function processAttachments(
   personality: LoadedPersonality,
   options: ProcessAttachmentOptions
 ): Promise<ProcessedAttachment[]> {
-  const {
-    isGuestMode,
-    userApiKey,
-    sttDispatch,
-    loggingContext = {},
-    visionProvider,
-    model,
-    visionAuth,
-    keyProvenance,
-    providerRoutingOptOut,
-    visionUnavailable,
-  } = options;
+  const { isGuestMode, userApiKey, sttDispatch, loggingContext = {}, visionAuth } = options;
   logger.info(
     {
       attachmentCount: attachments.length,
@@ -474,8 +352,6 @@ export async function processAttachments(
       hasUserApiKey: userApiKey !== undefined,
       userId: loggingContext.userId,
       apiKeySource: loggingContext.apiKeySource,
-      visionProvider,
-      visionModel: model,
     },
     'Processing attachments in parallel'
   );
@@ -506,12 +382,7 @@ export async function processAttachments(
         userApiKey,
         sttDispatch,
         loggingContext,
-        visionProvider,
-        model,
         visionAuth,
-        keyProvenance,
-        providerRoutingOptOut,
-        visionUnavailable,
       }),
     {
       maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,

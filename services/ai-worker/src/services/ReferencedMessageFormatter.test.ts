@@ -21,6 +21,7 @@ import {
 // Use vi.hoisted() to create mocks that persist across test resets
 const {
   mockDescribeImage,
+  mockProcessAttachments,
   mockTranscribeAudio,
   mockFormatPromptTimestamp,
   mockBatchResolveByDiscordIds,
@@ -33,8 +34,26 @@ const {
   // run at all — and the implementation is passed to vi.fn() rather than
   // configured afterwards so a mock reset restores it.
   const child = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  // The stand-in for one image's description walk. `processAttachments` is the
+  // seam the live path calls; its stand-in asks this one per image and, like the
+  // real function, reports a failure as `processingFailed` instead of throwing.
+  const describeOne = vi.fn();
   return {
-    mockDescribeImage: vi.fn(),
+    mockDescribeImage: describeOne,
+    mockProcessAttachments: vi.fn(
+      async (attachments: { url: string }[], personality: unknown, _options?: unknown) =>
+        Promise.all(
+          attachments.map(async attachment => {
+            const base = { type: 'image', originalUrl: attachment.url, metadata: attachment };
+            try {
+              const description = (await describeOne(attachment, personality)) as string;
+              return { ...base, description };
+            } catch {
+              return { ...base, description: '[Image unavailable]', processingFailed: true };
+            }
+          })
+        )
+    ),
     mockTranscribeAudio: vi.fn(),
     mockFormatPromptTimestamp: vi.fn(),
     mockBatchResolveByDiscordIds: vi.fn(),
@@ -52,9 +71,12 @@ const {
 
 // Mock the MultimodalProcessor module
 vi.mock('./MultimodalProcessor.js', () => ({
-  describeImage: mockDescribeImage,
+  processAttachments: mockProcessAttachments,
   transcribeAudio: mockTranscribeAudio,
 }));
+
+// Reached only through the image arm's import of the RAG vision helpers.
+vi.mock('../redis.js', () => ({ visionDescriptionCache: {} }));
 
 // The plain-WebM sniff's only network seam. Mocked so the live path can see
 // audio-only bytes without a real download; the default rejects, which the
@@ -3199,8 +3221,8 @@ describe('ReferencedMessageFormatter', () => {
     });
   });
 
-  describe('visionUnavailable forwarding', () => {
-    it('forwards visionUnavailable: true to AttachmentProcessor so un-preprocessed images skip describeImage', async () => {
+  describe('vision auth forwarding', () => {
+    it('forwards the bundle to the image walk, off the own plan and with no userApiKey', async () => {
       const refWithImage: ReferencedMessage = {
         referenceNumber: 1,
         discordMessageId: 'msg-unavail',
@@ -3221,15 +3243,62 @@ describe('ReferencedMessageFormatter', () => {
         ],
       };
 
+      mockDescribeImage.mockResolvedValue('a walked description');
+      const visionAuth = {
+        personality: mockPersonality,
+        mainProvider: undefined,
+        mainApiKey: 'main-key',
+        isGuestMode: false,
+        userId: 'user-1',
+        apiKeyResolver: {} as never,
+      };
+
       const { formatted } = await formatter.formatReferencedMessages(
         [refWithImage],
         mockPersonality,
         false,
         undefined,
-        { visionUnavailable: true }
+        { visionAuth }
       );
 
-      expect(mockDescribeImage).not.toHaveBeenCalled();
+      expect(mockProcessAttachments).toHaveBeenCalledTimes(1);
+      const options = mockProcessAttachments.mock.calls[0][2];
+      expect(options).toEqual({
+        isGuestMode: false,
+        loggingContext: {},
+        visionAuth: { ...visionAuth, ownPlanVision: 'blocked' },
+      });
+      expect(options).not.toHaveProperty('userApiKey');
+      expect(formatted).toContain('a walked description');
+    });
+
+    it('renders undescribed when the image walk call itself throws', async () => {
+      mockProcessAttachments.mockRejectedValueOnce(new Error('unexpected'));
+      const refWithImage: ReferencedMessage = {
+        referenceNumber: 1,
+        discordMessageId: 'msg-throw',
+        discordUserId: 'discord-u1',
+        authorUsername: 'testuser',
+        authorDisplayName: 'Test User',
+        content: 'see attached',
+        embeds: '',
+        timestamp: '2026-01-15T02:00:00.000Z',
+        locationContext: '',
+        attachments: [
+          {
+            url: 'https://cdn.discordapp.com/attachments/1/2/unseen.png',
+            contentType: 'image/png',
+            name: 'unseen.png',
+            size: 1024,
+          },
+        ],
+      };
+
+      const { formatted } = await formatter.formatReferencedMessages(
+        [refWithImage],
+        mockPersonality
+      );
+
       expect(formatted).toContain('status="undescribed"');
     });
   });

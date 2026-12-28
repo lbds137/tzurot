@@ -10,8 +10,9 @@
  * Collaborators mocked here:
  * - `describeImage` / `selectVisionModel` / `buildFailureFallback` from VisionProcessor
  *   (the REAL `VisionModelError` and `VISION_TERMINATE_CATEGORIES` are kept via importOriginal).
- * - `resolveVisionAuth` / `createVisionQuotaTracker` from visionAuthResolver
- *   (the REAL `visionAuthFailFastDescription` is kept).
+ * - `resolveVisionAuth` from visionAuthResolver (the REAL
+ *   `visionAuthFailFastDescription` is kept) and `createVisionQuotaTracker` from
+ *   visionQuotaTracker.
  * - the paid floor (fallbackVisionModel setting) to be deterministic
  *   (the REAL `ApiErrorCategory` is kept).
  */
@@ -43,12 +44,9 @@ import {
 } from './describeImageWithFallback.js';
 import { describeImage, selectVisionModel } from './VisionProcessor.js';
 import { buildFailureFallback, VisionModelError } from './visionDescribeGates.js';
-import { resolveVisionAuth, createVisionQuotaTracker } from './visionAuthResolver.js';
-import type {
-  ResolveVisionConfigOptions,
-  VisionConfigResult,
-  VisionQuotaTracker,
-} from './visionAuthResolver.js';
+import { resolveVisionAuth } from './visionAuthResolver.js';
+import type { ResolveVisionConfigOptions, VisionConfigResult } from './visionAuthResolver.js';
+import { createVisionQuotaTracker, type VisionQuotaTracker } from './visionQuotaTracker.js';
 
 const FALLBACK_PAID_MODEL = 'openrouter/paid-floor';
 
@@ -91,6 +89,7 @@ vi.mock('../../redis.js', () => ({
     isInflight: vi.fn().mockResolvedValue(false),
     releaseInflight: vi.fn().mockResolvedValue(undefined),
     get: vi.fn().mockResolvedValue(null),
+    getCanonical: vi.fn().mockResolvedValue(null),
     store: vi.fn().mockResolvedValue(undefined),
     getFailure: vi.fn().mockResolvedValue(null),
     storeFailure: vi.fn().mockResolvedValue(undefined),
@@ -131,17 +130,20 @@ vi.mock('./visionDescribeGates.js', async importOriginal => {
   };
 });
 
-// visionAuthResolver: mock resolveVisionAuth + createVisionQuotaTracker,
-// keep the REAL visionAuthFailFastDescription (it delegates to the mocked
-// buildFailureFallback above at call time).
+// visionAuthResolver: mock resolveVisionAuth, keep the REAL
+// visionAuthFailFastDescription (it delegates to the mocked buildFailureFallback
+// above at call time).
 vi.mock('./visionAuthResolver.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./visionAuthResolver.js')>();
   return {
     ...actual,
     resolveVisionAuth: vi.fn(),
-    createVisionQuotaTracker: vi.fn(),
   };
 });
+
+vi.mock('./visionQuotaTracker.js', () => ({
+  createVisionQuotaTracker: vi.fn(),
+}));
 
 const mockDescribeImage = vi.mocked(describeImage);
 const mockSelectVisionModel = vi.mocked(selectVisionModel);
@@ -215,7 +217,7 @@ beforeEach(() => {
   // Default quota tracker — always allows.
   mockCreateVisionQuotaTracker.mockReturnValue({
     tryConsume: vi.fn().mockResolvedValue(true),
-    hasOwnZaiClaim: vi.fn().mockReturnValue(true),
+    canClaimOwnZaiVision: vi.fn().mockReturnValue(true),
     tryClaimOwnZaiVision: mockTryClaimOwnZaiVision,
     ownZaiPlanKey: vi.fn().mockResolvedValue(null),
   } satisfies VisionQuotaTracker);

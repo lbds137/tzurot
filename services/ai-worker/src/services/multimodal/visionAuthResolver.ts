@@ -7,7 +7,7 @@
  * z.ai-coding, vision=`qwen/qwen3.5-...` on OpenRouter); using the main-model
  * key for the vision call results in a 401 from the vision provider's API.
  *
- * `resolveVisionConfig` returns a discriminated union:
+ * `resolveVisionAuth` returns a discriminated union:
  * - `{ kind: 'resolved', config }` — caller proceeds with the vision call,
  *   passing `config.model` through so the chosen model (which may be an
  *   own-plan z.ai substitution or a forced free-tier downgrade) is honored
@@ -45,9 +45,9 @@ import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/perso
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { getFreeVisionFloor } from '../freeFloors.js';
 import { detectVisionProvider } from '../ProviderRouter.js';
-import { selectVisionModel } from './VisionProcessor.js';
 import { buildFailureFallback } from './visionDescribeGates.js';
-import { visionFallbackQuota, zaiFreeTierAdmission } from '../../redis.js';
+import { type VisionQuotaTracker } from './visionQuotaTracker.js';
+import { zaiFreeTierAdmission } from '../../redis.js';
 import {
   ApiKeyLookupError,
   EncryptionMisconfiguredError,
@@ -121,7 +121,7 @@ async function routingOptOutFor(
 }
 
 /**
- * Result of `resolveVisionConfig`.
+ * Result of `resolveVisionAuth`.
  * - `resolved` — caller proceeds with the vision call using `config`
  * - `failFast` — even the free-model system fallback is unavailable (no system
  *   OpenRouter key configured); the fallback loop treats this tier as unusable and
@@ -133,8 +133,9 @@ export type VisionConfigResult =
   { kind: 'resolved'; config: VisionConfig } | { kind: 'failFast'; provider: AIProvider };
 
 /**
- * Inputs for `resolveVisionConfig` — bundled into an options object to keep the
- * call site readable when threaded through pipeline steps.
+ * Inputs for a vision fallback walk and each `resolveVisionAuth` call in it —
+ * bundled into an options object to keep the call site readable when threaded
+ * through pipeline steps.
  */
 export interface ResolveVisionConfigOptions {
   /** Personality whose vision model determines the target provider + model. */
@@ -169,81 +170,24 @@ export interface ResolveVisionConfigOptions {
   requestId?: string;
   /** Resolver instance for cross-provider lookups. */
   apiKeyResolver: ApiKeyResolver;
+  /**
+   * Whether this image walk may spend the user's own z.ai coding plan on a
+   * fallback. Absent means `'allowed'`. `'blocked'` (history and quoted images)
+   * keeps a non-guest's fallbacks off that plan: the own-plan claim is spent up
+   * front and non-primary z.ai tiers are skipped; a z.ai primary tier still
+   * runs, and guest tiers are untouched. Applied by the walk
+   * (`visionWalkPolicy`), not by `resolveVisionAuth`.
+   */
+  ownPlanVision?: 'allowed' | 'blocked';
 }
 
 /**
- * Per-walk one-shot tracker for a single image's vision tier walk. Carries the
- * per-walk one-shots: the daily-quota consume for the system-key free-vision
- * fallback, the memoized own-plan key lookup (`ownZaiPlanKey`), and the
- * own-plan vision claim (`tryClaimOwnZaiVision`) so the user's own z.ai coding
- * plan is claimed at most once per walk; the walk loop also spends the claim on
- * any flash attempt (`attemptTier`), so flash is tried at most once per walk
- * whichever path resolved it.
- *
- * The fallback LOOP (`describeImageWithFallback`) resolves auth across multiple
- * TIERS for ONE image, so the per-user daily cap (`VisionFallbackQuota`) is
- * checked at most once per tracker — a per-tier consume would multiply the
- * charge WITHIN a single image's tier walk and defeat the cap. Once consumed,
- * subsequent `tryConsume()` calls return false without touching the store.
- * Fail-open on the underlying quota error (a Redis blip shouldn't block
- * description).
- *
- * The loop creates a FRESH tracker per attachment, so the quota meters **per image** (each
- * image that downgrades onto the system key spends one unit) — see `VisionFallbackQuota`'s
- * docstring for why per-image accounting is deliberate. The primary path (`resolveVisionConfig`)
- * likewise creates a fresh single-use tracker.
+ * `ownPlanVision: 'blocked'` for a non-guest. Guests are exempt: their z.ai
+ * piggyback tier is the shared plan, not one of their own. Pinned by the walk
+ * mode contract tests in visionFallbackChain.test.ts.
  */
-export interface VisionQuotaTracker {
-  tryConsume(): Promise<boolean>;
-  hasOwnZaiClaim(): boolean;
-  tryClaimOwnZaiVision(): boolean;
-  /**
-   * Memoizes the per-walk own-plan z.ai key lookup: the first `lookup` passed
-   * wins for the whole walk, and `lookup` must not reject (the memo would hold
-   * the rejection for every subsequent call on this tracker).
-   */
-  ownZaiPlanKey(lookup: () => Promise<string | null>): Promise<string | null>;
-}
-
-export function createVisionQuotaTracker(userId: string | undefined): VisionQuotaTracker {
-  let consumedThisRequest = false;
-  let claimedOwnZaiVision = false;
-  let ownZaiPlanKeyPromise: Promise<string | null> | undefined;
-  return {
-    async tryConsume(): Promise<boolean> {
-      if (consumedThisRequest) {
-        return false;
-      }
-      if (userId === undefined) {
-        return true; // no user to meter — fail-open (the caller's own guards apply)
-      }
-      let ok: boolean;
-      try {
-        ok = await visionFallbackQuota.tryConsume(userId);
-      } catch {
-        ok = true; // fail-open — a quota-store blip must not block image description
-      }
-      // Latch on ANY real check, not just success: an over-cap answer can't change
-      // within one tracker's lifetime, so a later tier re-hitting Redis for an
-      // already-denied user is pure waste (extra INCR+EXPIRE round-trips).
-      consumedThisRequest = true;
-      return ok;
-    },
-    hasOwnZaiClaim(): boolean {
-      return !claimedOwnZaiVision;
-    },
-    tryClaimOwnZaiVision(): boolean {
-      if (claimedOwnZaiVision) {
-        return false;
-      }
-      claimedOwnZaiVision = true;
-      return true;
-    },
-    ownZaiPlanKey(lookup: () => Promise<string | null>): Promise<string | null> {
-      ownZaiPlanKeyPromise ??= lookup();
-      return ownZaiPlanKeyPromise;
-    },
-  };
+export function isOwnPlanBlocked(options: ResolveVisionConfigOptions): boolean {
+  return options.ownPlanVision === 'blocked' && !options.isGuestMode;
 }
 
 /**
@@ -298,7 +242,7 @@ async function resolveOwnZaiPlanVision(
   if (visionProvider === AIProvider.ZaiCoding) {
     return null;
   }
-  if (!quotaTracker.hasOwnZaiClaim()) {
+  if (!quotaTracker.canClaimOwnZaiVision()) {
     return null;
   }
   const zaiKey = await quotaTracker.ownZaiPlanKey(() =>
@@ -555,8 +499,7 @@ async function resolveGuestKey(
  * Resolve the API key + provider for a SPECIFIC vision model. Parameterized by the
  * target model so a caller can resolve auth for ANY tier (the runtime fallback
  * loop), not just the primary — a cross-provider fallback and a free-tier downgrade
- * each need their own key. `resolveVisionConfig` is the primary-model entry point that
- * computes the natural model then delegates here.
+ * each need their own key.
  *
  * Branch order:
  * 1. Same-provider fast path (PRIMARY tier only, and never for the piggyback model)
@@ -579,8 +522,8 @@ async function resolveGuestKey(
  *    (no system OpenRouter key configured), `failFast` so the caller emits the
  *    "configure your key" placeholder against the ORIGINAL vision provider.
  *
- * `isPrimaryTier` — true only for the FIRST tier of a walk (and the primary-path
- * entry point). Fallback tiers must not take the same-provider fast path: the
+ * `isPrimaryTier` — true only for the FIRST tier of a walk. Fallback tiers must
+ * not take the same-provider fast path: the
  * fast path just re-hands back the identical upstream key, so after a tier-1
  * failure a same-provider tier-2 would retry the exact same credential and the
  * loop would provide zero resilience for the broken-key case it exists for.
@@ -663,10 +606,7 @@ export async function resolveVisionAuth(
   // Wrap the resolver calls so a transient throw (e.g. Redis blip inside the
   // resolver) degrades to a fail-fast placeholder rather than propagating out of
   // the caller's vision pipeline. Mirrors the try/catch the upload-time path
-  // historically had in `resolveVisionApiKey`. (Model selection runs before this
-  // block intentionally in `resolveVisionConfig` — `selectVisionModel`'s Redis
-  // reads already degrade to a pattern-matching fallback, so a genuine throw
-  // there is a real error worth surfacing, not masking as a placeholder.)
+  // historically had in `resolveVisionApiKey`.
   try {
     if (treatAsGuest) {
       // The piggyback tier is resolved BEFORE the guest free-forcing below, so
@@ -744,29 +684,4 @@ export async function resolveVisionAuth(
     logger.warn({ err: error, userId, visionProvider }, visionFailFastLogMessage(error));
     return { kind: 'failFast', provider: visionProvider };
   }
-}
-
-/**
- * Resolve the API key + provider + model for the PRIMARY vision call atomically.
- * Computes the natural vision model via `selectVisionModel`, then delegates auth
- * resolution to `resolveVisionAuth` with the own-plan claim pre-spent so history
- * images keep the free system pool by owner ruling; only the image walk
- * (`describeImageWithFallback`) may use the user's own plan. (the fallback loop
- * calls `resolveVisionAuth` directly, once per tier, with that tier's model.)
- */
-export async function resolveVisionConfig(
-  options: ResolveVisionConfigOptions
-): Promise<VisionConfigResult> {
-  // Compute the natural model with the same selection logic `describeImage`
-  // uses internally, so provider detection sees the actual model rather than
-  // the main model (e.g. main=glm-5.1 with no native vision falls through to
-  // the OpenRouter fallback model — its provider is OpenRouter, not z.ai).
-  const naturalModel = await selectVisionModel(options.personality, options.isGuestMode);
-  // A fresh single-use tracker → identical to the old direct per-call quota consume.
-  // The primary path IS the primary tier — the fast path is legitimate here.
-  const tracker = createVisionQuotaTracker(options.userId);
-  // History images keep the free system pool by owner ruling; only the image
-  // walk (`describeImageWithFallback`) may use the user's own plan.
-  tracker.tryClaimOwnZaiVision();
-  return resolveVisionAuth(naturalModel, options, tracker, true);
 }

@@ -164,7 +164,7 @@ describe('live deduped stubs subtract what history enrichment just wrote', () =>
       prisma,
       context,
       personality: TEST_PERSONALITY,
-      visionAuth: {},
+      visionAuth: undefined,
       isGuestMode: true,
     });
     return processor.processInputs(TEST_PERSONALITY, 'what breed is that', context, {
@@ -260,7 +260,7 @@ describe('live deduped stubs subtract what history enrichment just wrote', () =>
       prisma,
       context,
       personality: TEST_PERSONALITY,
-      visionAuth: {},
+      visionAuth: undefined,
       isGuestMode: true,
     });
 

@@ -29,11 +29,8 @@ import type { StructuredHistoryEntry } from '../jobs/utils/conversationTypes.js'
 import { chatLogEnrichmentFor } from '../jobs/utils/xmlMetadataFormatters.js';
 import type { PromptBuilder } from './PromptBuilder.js';
 import type { ReferencedMessageFormatter } from './ReferencedMessageFormatter.js';
-import type {
-  ConversationContext,
-  ProcessedInputs,
-  ResolvedVisionAuth,
-} from './ConversationalRAGTypes.js';
+import type { ConversationContext, ProcessedInputs } from './ConversationalRAGTypes.js';
+import type { ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
 
 const logger = createLogger('ConversationInputProcessor');
 
@@ -42,52 +39,6 @@ const logger = createLogger('ConversationInputProcessor');
  */
 function nonEmptyText(text: string | undefined): string | undefined {
   return text !== undefined && text.length > 0 ? text : undefined;
-}
-
-/**
- * The key provenance + routing opt-out `describeImage` gates on, taken from the
- * resolved vision auth. Absent auth yields undefined fields (pinned routing).
- */
-function visionRoutingFields(visionAuth: ResolvedVisionAuth | undefined): {
-  keyProvenance: ResolvedVisionAuth['source'];
-  providerRoutingOptOut: boolean | undefined;
-} {
-  return {
-    keyProvenance: visionAuth?.source,
-    providerRoutingOptOut: visionAuth?.providerRoutingOptOut,
-  };
-}
-
-/**
- * Derive the vision dispatch fields for inline fallback + reference formatting.
- * When upstream vision auth failed fast (`unavailable: true`), withhold `userApiKey`
- * and stamp `visionUnavailable: true` so downstream sites skip live vision calls.
- * When available, omit `visionUnavailable` completely so callers see the exact
- * pre-existing object shape.
- */
-function resolveVisionDispatch(
-  visionAuth: ResolvedVisionAuth | undefined,
-  userApiKey: string | undefined
-): {
-  visionApiKey: string | undefined;
-  visionProvider: ResolvedVisionAuth['visionProvider'];
-  visionModel: string | undefined;
-  visionUnavailableFields: { visionUnavailable: true } | Record<string, never>;
-} {
-  if (visionAuth?.unavailable === true) {
-    return {
-      visionApiKey: undefined,
-      visionProvider: undefined,
-      visionModel: undefined,
-      visionUnavailableFields: { visionUnavailable: true },
-    };
-  }
-  return {
-    visionApiKey: visionAuth?.userApiKey ?? userApiKey,
-    visionProvider: visionAuth?.visionProvider,
-    visionModel: visionAuth?.model,
-    visionUnavailableFields: {},
-  };
 }
 
 /**
@@ -179,12 +130,12 @@ export class ConversationInputProcessor {
       userApiKey?: string;
       sttDispatch?: SttDispatch;
       /**
-       * Cross-provider vision auth resolved once upstream (ConversationalRAGService).
-       * Used for image processing so the inline-fallback + reference paths send the
-       * vision-provider key instead of the raw main-model key. Absent in legacy
-       * callers/tests → fall back to `userApiKey` (no cross-provider resolution).
+       * Vision auth inputs (ConversationalRAGService). Images on the inline and
+       * reference paths walk the fallback chain and resolve their own key per
+       * tier. Absent in legacy callers/tests → `userApiKey` goes to the
+       * single-model describe.
        */
-      visionAuth?: ResolvedVisionAuth;
+      visionAuth?: ResolveVisionConfigOptions;
       /**
        * This turn's `realMessagesEnabled` value, captured once upstream
        * (`ContentBudgetManager.isRealMessagesEnabled`) before this method runs.
@@ -195,8 +146,6 @@ export class ConversationInputProcessor {
     }
   ): Promise<ProcessedInputs> {
     const { isGuestMode, userApiKey, sttDispatch, visionAuth, realMessagesEnabled } = authOptions;
-    const { visionApiKey, visionProvider, visionModel, visionUnavailableFields } =
-      resolveVisionDispatch(visionAuth, userApiKey);
     // Use pre-processed attachments from dependency jobs if available. When
     // non-empty, the list holds one entry per trigger attachment in message
     // order, followed by any job results that matched no original
@@ -213,18 +162,20 @@ export class ConversationInputProcessor {
       // A job that carried no dependencies (no trigger attachment needed a child
       // job, e.g. a lone pdf or plain WebM): DependencyStep leaves it to inline
       // processing here.
+      // The image is on the current message, so its fallbacks may use the
+      // user's own plan (no keepOffOwnPlan here).
       processedAttachments = await processAttachments(context.attachments, personality, {
         isGuestMode,
-        userApiKey: visionApiKey,
         sttDispatch,
-        visionProvider,
-        model: visionModel,
-        ...visionUnavailableFields,
-        ...visionRoutingFields(visionAuth),
-        loggingContext: {
-          userId: context.userId,
-          apiKeySource: deriveApiKeySource(isGuestMode, visionApiKey),
-        },
+        ...(visionAuth === undefined
+          ? {
+              userApiKey,
+              loggingContext: {
+                userId: context.userId,
+                apiKeySource: deriveApiKeySource(isGuestMode, userApiKey),
+              },
+            }
+          : { visionAuth, loggingContext: { userId: context.userId } }),
       });
       logger.info(
         { count: processedAttachments.length },
@@ -266,11 +217,10 @@ export class ConversationInputProcessor {
             isGuestMode,
             context.preprocessedReferenceAttachments,
             {
-              userApiKey: visionApiKey,
               sttDispatch,
-              visionProvider,
-              visionModel,
-              ...visionUnavailableFields,
+              // Quoted images are kept off the user's own plan by the
+              // attachment processor.
+              ...(visionAuth === undefined ? { userApiKey } : { visionAuth }),
               // Personalities visible in history — enables the sibling-persona
               // quote demotion (assistant → character) in deriveRefRole. Seeded
               // with the DISPLAY name because role derivation is a match against
