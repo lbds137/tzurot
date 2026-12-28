@@ -3,11 +3,11 @@ id: TASK-2010
 title: >-
   Delete stored voice copies on replace, removal, character delete and account
   erase, and add the upload notice
-status: In Progress
+status: To Do
 assignee:
   - tzurot
 created_date: '2026-12-28T10:23:20Z'
-updated_date: '2026-12-28T14:42:19Z'
+updated_date: '2026-12-28T15:54:28Z'
 labels:
   - area:api-gateway
   - area:voice
@@ -50,6 +50,15 @@ created: 2026-12-28T14:42:19Z
 ---
 
 Part B is PR 3167; its review passed with six lows. One needs an answer in part D: on a self-serve account deletion a failed enqueue of the voice cleanup is only logged, because only retention purges have an audit row for the reconciliation sweep to retry, so those voice files would stay on the voice engine.
+
+---
+
+author: tzurot
+created: 2026-12-28T15:54:27Z
+
+---
+
+Part D merged 2026-12-28 as PR 3169: the erase deletes the tzurot- voices in the user own ElevenLabs or Mistral account, for self-serve deletions and inactivity removals, and the self-serve reply says so when some could not be removed. The failed-enqueue question from PR 3167 is answered there with two more tries. Remaining: one dev run of the voice cleanup against a deployed engine, watching the file and the memory entry go. The release-note line about re-cloning is in planning/now.md under Deploy notes.
 
 ---
 <!-- COMMENTS:END -->
