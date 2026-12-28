@@ -1,9 +1,11 @@
 ---
 id: TASK-1888
 title: 'Codecov uploads: send the six missing packages and stop sending stray JSON'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-23T06:37:21Z'
+updated_date: '2026-12-28T08:44:14Z'
 labels:
   - area:ci
   - size:M

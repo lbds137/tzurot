@@ -1,9 +1,11 @@
 ---
 id: TASK-1613
 title: Exclude cloud-test/** branches from the ci.yml push trigger
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-30T05:19:00Z'
+updated_date: '2026-12-28T08:44:09Z'
 labels:
   - area:ci
   - size:S

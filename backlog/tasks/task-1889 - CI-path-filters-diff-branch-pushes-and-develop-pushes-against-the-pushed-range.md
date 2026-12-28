@@ -3,9 +3,11 @@ id: TASK-1889
 title: >-
   CI path filters: diff branch pushes and develop pushes against the pushed
   range
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-23T06:37:43Z'
+updated_date: '2026-12-28T08:44:17Z'
 labels:
   - area:ci
   - size:M
