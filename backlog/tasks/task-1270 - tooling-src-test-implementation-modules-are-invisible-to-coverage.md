@@ -3,10 +3,11 @@ id: TASK-1270
 title: >-
   packages/tooling/src/test/ implementation modules are invisible to coverage
   (the '**/test/**' exclude)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-10-23T18:00:00Z'
-updated_date: '2026-12-14T04:33:45Z'
+updated_date: '2026-12-28T10:29:04Z'
 labels:
   - area:tooling
   - size:M

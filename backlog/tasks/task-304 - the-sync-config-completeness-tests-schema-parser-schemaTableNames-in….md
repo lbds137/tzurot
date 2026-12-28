@@ -1,15 +1,16 @@
 ---
 id: TASK-304
 title: 'Sync-config completeness test: harden the schemaTableNames parser'
-status: To Do
-assignee: []
-created_date: '2026-07-20 00:00'
-updated_date: '2026-09-04 19:36'
+status: In Progress
+assignee:
+  - tzurot-b
+created_date: '2026-07-20T00:00:00Z'
+updated_date: '2026-12-28T10:29:08Z'
 labels:
-  - 'area:db'
-  - 'origin:review'
-  - 'size:S'
-  - 'state:ready'
+  - area:db
+  - origin:review
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 304000
