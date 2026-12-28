@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-27)**: 3.5.2 is live. The full `TASK-1901` run is on hold until `TASK-1985` (shared text counts again, marked as shared; owner decision 2026-12-27) is live. Next: that card, then the units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.6.0 is merged. The full `TASK-1901` run stays on hold until fact extraction is seen working on 3.6.0 in production and the owner says yes again. Next: `TASK-2002`, then the units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.5.2 — quoted text stays out of learned facts, data-export links are masked in request logs — merged to `main` 2026-12-27 19:42 UTC (PR 3143; no migration). Before it: v3.5.1, merged 2026-12-27 16:27 UTC (PR 3137). Earlier versions: the git tags. Unreleased on develop: the one-line notice after a timed privacy mode ends (#3140, `TASK-1942`).
+> **Version**: v3.6.0 — quoted and forwarded text is remembered as shared, a line when a timed privacy mode ends, no preview on links a character adds, namesakes keep their facts at account deletion — merged to `main` 2026-12-28 01:48 UTC (PR 3150; no migration). Before it: v3.5.2, merged 2026-12-27 19:42 UTC (PR 3143). Earlier versions: the git tags. Unreleased on develop: nothing.
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 
@@ -12,9 +12,9 @@ The 18 open steps of 3.0.0 to 3.3.0 below. Owner ruling 2026-12-25: only a step 
 - **Scripted against the dev bot in the test client (15):** 3.3.0 steps 1, 2, 3, 4, 6 · 3.2.0 steps 1, 2 · 3.1.0 step 2 · 3.0.0 steps 1 to 7. Runs with the pre-launch check due before 2027-01-11. Two need checking first: 3.2.0 step 1 needs the test client to attach a file to a command, and the over-300-second audio case in 3.0.0 step 2 needs Railway's proxy. Status: not run.
 - **Row count (1):** 3.0.0 step 8, one free-model usage row since the 3.0.0 deploy; a prod read, so it waits for the owner's yes. Status: not run.
 
-## 🧪 3.5.2 and 3.5.1 watch (merged 2026-12-27 19:42 UTC, PR 3143, and 16:27 UTC, PR 3137; tiers per /tzurot-testing; no owner smoke)
+## 🧪 3.6.0, 3.5.2 and 3.5.1 watch (3.6.0 merged 2026-12-28 01:48 UTC, PR 3150; the others 2026-12-27 19:42 UTC, PR 3143, and 16:27 UTC, PR 3137; tiers per /tzurot-testing; no owner smoke)
 
-- **(watch, agent-checkable, prod post-deploy):** 3.5.2: fact extraction completes, and "Episodes left out of fact extraction" stays rare (18 of 46,126 in a dev count) (#3138) · request logs show `/exports/[REDACTED]` on the next export download (#3139) · 3.5.1: the share of fact-extraction calls cut at the new 290 s limit, against 8 of 20 at 180 s (#3134, `TASK-1970`) · an image that fails once at the provider is described on the second try (#3133) · the first voice reply after this deploy works (the ai-worker could not reach the voice engine at boot, as after 3.5.0; the voice engine was not redeployed).
+- **(watch, agent-checkable, prod post-deploy):** 3.6.0: fact extraction completes, and its calls stay under the 290 s limit (the eval saw up to 48 s against 13 s) (#3146) · replies with links arrive, with no doubled `<<url>>` (#3145) · the mode-ended line shows once (#3140) · 3.5.2: fact extraction completes, and "Episodes left out of fact extraction" stays rare (18 of 46,126 in a dev count) (#3138) · request logs show `/exports/[REDACTED]` on the next export download (#3139) · 3.5.1: the share of fact-extraction calls cut at the new 290 s limit, against 8 of 20 at 180 s (#3134, `TASK-1970`) · an image that fails once at the provider is described on the second try (#3133) · the first voice reply after this deploy works (the ai-worker could not reach the voice engine at boot, as after 3.5.0; the voice engine was not redeployed).
 
 ## 🧪 3.5.0 watch (merged 2026-12-27 13:30 UTC, PR 3129; tiers per /tzurot-testing; no owner smoke)
 
