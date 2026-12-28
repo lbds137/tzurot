@@ -4,10 +4,11 @@ title: 'Forwarded messages: choose and apply one visibility rule'
 status: To Do
 assignee: []
 created_date: '2026-12-28T09:21:16Z'
+updated_date: '2026-12-28T13:19:28Z'
 labels:
   - area:bot-client
   - size:M
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1965000
@@ -25,3 +26,16 @@ Recommendation: the rule message links already follow, because then one rule cov
 
 Acceptance: the chosen rule holds on both forward paths, with tests that match the link tests.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:28Z
+
+---
+
+Owner ruling 2026-12-28: yes, the rule message links already follow. The original author and channel are named only when the person talking can open the original channel.
+
+---
+<!-- COMMENTS:END -->

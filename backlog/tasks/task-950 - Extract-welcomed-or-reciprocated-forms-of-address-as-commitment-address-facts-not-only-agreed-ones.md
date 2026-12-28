@@ -5,11 +5,12 @@ title: >-
   not only agreed ones
 status: To Do
 assignee: []
-created_date: '2026-09-13 14:52'
+created_date: '2026-09-13T14:52:00Z'
+updated_date: '2026-12-28T13:19:44Z'
 labels:
-  - 'area:ai-worker'
-  - 'size:S'
-  - 'state:ready'
+  - area:ai-worker
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 947000
@@ -28,7 +29,19 @@ Acceptance: the prompt names welcomed/reciprocated forms of address as commitmen
 <!-- COMMENTS:BEGIN -->
 author: owner-ruling
 created: 2026-09-13
+
 ---
+
 Owner ruling 2026-09-13: WIDENED to relationship facts, three kinds — (1) forms of address the user welcomed or reciprocated (not only agreed), (2) shared references or running jokes the user embraced, (3) the character's standing disposition toward the user (fondness, trust, a grudge), which the current 'facts about the assistant (nature, backstory, model, or feelings)' exclusion in extractionPrompt.ts currently drops. AI-nature facts (model, being an AI, backstory) stay excluded. Each kind gets its own entityTag kind (commitment:address stays; add relationship:reference and relationship:disposition or fold into the commitment namespace — decide at build). Rationale: the Voice Fidelity directive and the anchor now say a form of address or shared reference recorded in the facts is relationship, not drift; the facts side must capture all three or the carve-out is empty.
+
+---
+
+author: owner-ruling
+created: 2026-12-28T13:19:44Z
+
+---
+
+Owner ruling 2026-12-28 confirms the direction: this is built before the Voice Fidelity wording changes (TASK-949).
+
 ---
 <!-- COMMENTS:END -->

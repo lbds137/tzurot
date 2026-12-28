@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T13:32:19Z'
+updated_date: '2026-12-28T13:19:31Z'
 labels:
   - area:docs
   - size:S
-  - state:owner
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1927000
@@ -33,3 +34,16 @@ What: check the settings help text and the retrieval scope first, get the wordin
 
 Acceptance: the policy sentence and the settings help text describe the same reach, and the Memory bullet says in plain words what happens to recent memories.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:31Z
+
+---
+
+Owner ruling 2026-12-28: all three wordings approved: both directions as written above; the Memory bullet says forgotten memories stop being used at once and are erased after about 30 days; the nearby-people paragraph as drafted. Check each sentence against the code before publishing. The block-outlives-deletion sentence was not part of the question and still needs its wording approved.
+
+---
+<!-- COMMENTS:END -->

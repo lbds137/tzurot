@@ -4,10 +4,11 @@ title: Accounts that already exist for people who were only nearby
 status: To Do
 assignee: []
 created_date: '2026-12-28T07:30:09Z'
+updated_date: '2026-12-28T13:19:33Z'
 labels:
   - area:identity
   - size:S
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1963000
@@ -25,3 +26,16 @@ Recommendation: yes, count first - it changes nothing, and the number decides wh
 
 Acceptance: the count and its exact rule are on this card, and the owner has decided to remove the rows or leave them to the inactivity cleanup. Any deletion is a separate ask.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:33Z
+
+---
+
+Owner ruling 2026-12-28: one read-only production count is approved. What happens to the rows is a separate question once the number is known.
+
+---
+<!-- COMMENTS:END -->
