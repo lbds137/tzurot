@@ -1,15 +1,14 @@
 ---
 id: TASK-301
 title: 'PersonalitySummarySchema: carry avatarUrl, not just hasAvatar'
-status: To Do
+status: Deferred
 assignee: []
-created_date: '2026-07-19 00:00'
-updated_date: '2026-07-28 23:10'
+created_date: '2026-07-19T00:00:00Z'
+updated_date: '2026-12-28T12:43:34Z'
 labels:
-  - 'area:bot-client'
-  - 'origin:review'
-  - 'size:S'
-  - 'state:dependent'
+  - area:bot-client
+  - origin:review
+  - size:S
 dependencies: []
 priority: medium
 ordinal: 301000
@@ -27,4 +26,6 @@ Surfaced 2026-07-19 (#1730 review observation) — `PersonalitySummarySchema` (l
 
 <!-- SECTION:NOTES:BEGIN -->
 Grounding 2026-07-28 (drain, post-#1843): premise drifted — PersonalitySummarySchema today carries NEITHER hasAvatar nor avatarUrl (PERSONALITY_LIST_SELECT is id/name/displayName/slug/ownerId/isPublic/owner.discordId). The real cost is avatar PRESENCE in a 500-row list: avatarData Bytes? is the only signal, and the list SELECT is deliberately blob-free, so delivery needs a design pick — (a) raw SQL avatar_data IS NOT NULL for the list query, or (b) an avatarUpdatedAt DateTime? column (bonus: fixes cache-busting on non-avatar edits too; deriveAvatarUrl currently busts on EVERY row update). Zero consumers today; build with whichever thumbnail/browse feature consumes it, using #1843's avatarUrlPath + identity deriveAvatarUrl (PUBLIC base) — never a client-side hand-build.
+
+Deferred trigger: after:2027-03-15 - review date; the event line (a browse or list view wants avatar thumbnails) rides alongside. The field needs a design pick with its first consumer, see the grounding note above.
 <!-- SECTION:NOTES:END -->
