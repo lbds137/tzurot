@@ -21,7 +21,7 @@ import { apiConversationMessageSchema, referencedMessageSchema } from './message
 /**
  * A Discord user observed in raw assembly inputs (mention targets,
  * extended-context authors, reactors) — the minimal fields the worker-side
- * assembler needs to re-run user upserts and persona resolution.
+ * assembler needs to look up existing accounts and resolve their personas.
  */
 export const rawDiscordUserSchema = z.object({
   discordId: z.string(),
@@ -123,9 +123,9 @@ export const rawAssemblyInputsSchema = z.object({
    * differently, so producers must not collapse [] to undefined.
    */
   rawExtendedContextMessages: z.array(apiConversationMessageSchema).optional(),
-  /** Authors observed in extended context — inputs to the batch user upsert. */
+  /** Authors observed in extended context — inputs to the batch account lookup. */
   rawExtendedContextUsers: z.array(rawDiscordUserSchema).optional(),
-  /** Users who reacted to extended-context messages (separate upsert batch). */
+  /** Users who reacted to extended-context messages (no account is created for them). */
   rawReactorUsers: z.array(rawDiscordUserSchema).optional(),
   /**
    * Guild member info (roles, display color, join date) for extended-context

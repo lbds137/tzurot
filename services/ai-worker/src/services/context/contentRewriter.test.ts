@@ -18,9 +18,11 @@ beforeEach(() => mockGetConfig.mockReturnValue({ DISCORD_INSTANCE_ORIGIN: undefi
 
 function makeDeps(overrides: Partial<UserMentionDeps> = {}): UserMentionDeps {
   return {
-    getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
     resolvePersona: vi.fn().mockResolvedValue({ personaId: 'persona-1', preferredName: 'Vee' }),
-    findUserByDiscordId: vi.fn().mockResolvedValue(null),
+    // The in-map test user has an account; every other id is unknown.
+    findUserByDiscordId: vi.fn(async (id: string) =>
+      id === USER_ID ? { id: 'internal-1', username: 'someone' } : null
+    ),
     ...overrides,
   };
 }
@@ -153,13 +155,7 @@ describe('rewriteRawContent', () => {
       deps,
     });
     expect(result.messageContent).toBe('hey @Vee');
-    expect(deps.getOrCreateUser).toHaveBeenCalledWith(
-      USER_ID,
-      'someone',
-      'Someone',
-      undefined,
-      false
-    );
+    expect(deps.findUserByDiscordId).toHaveBeenCalledWith(USER_ID);
   });
 
   it('resolves a mentioned non-participant to the Discord name (no persona in history)', async () => {

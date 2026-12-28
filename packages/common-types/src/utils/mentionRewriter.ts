@@ -38,22 +38,14 @@ interface ResolvedUserMention {
 
 /** The services the user-mention resolution needs on either side. */
 export interface UserMentionDeps {
-  /** getOrCreateUser(discordId, username, displayName, bio, isBot) — null for bots or malformed ids. */
-  getOrCreateUser(
-    discordId: string,
-    username: string,
-    displayName?: string,
-    bio?: string,
-    isBot?: boolean
-  ): Promise<{ userId: string } | null>;
-  /** Persona resolution for a user+personality pair. */
+  /** Persona resolution for a user+personality pair. Only called for a person who has an account. */
   resolvePersona(
     discordUserId: string,
     personalityId: string
   ): Promise<{ personaId: string; preferredName: string | null }>;
   /**
-   * DB fallback for mention ids absent from the target map (user not in a
-   * shared server / not in the message's mention collection).
+   * Existing-account lookup, used for in-map and out-of-map targets alike.
+   * Read-only: a mentioned person without an account is never provisioned.
    */
   findUserByDiscordId(discordId: string): Promise<{ id: string; username: string } | null>;
 }
@@ -62,7 +54,10 @@ export interface UserMentionResult {
   processedContent: string;
 }
 
-/** Resolve one in-map mention target to its persona, or null (bots, errors). */
+/**
+ * Resolve one in-map mention target to its persona, or null (bots, errors).
+ * A person without an account resolves to the display name with no persona.
+ */
 async function resolveKnownTarget(
   target: MentionTargetUser,
   personalityId: string,
@@ -70,16 +65,15 @@ async function resolveKnownTarget(
   participantPersonaIds: ReadonlySet<string>
 ): Promise<ResolvedUserMention | null> {
   try {
-    const provisioned = await deps.getOrCreateUser(
-      target.discordId,
-      target.username,
-      target.displayName,
-      undefined, // bio
-      target.isBot
-    );
     // Bots have no personas — leave their mention tags untouched.
-    if (provisioned === null) {
+    if (target.isBot) {
       return null;
+    }
+    const user = await deps.findUserByDiscordId(target.discordId);
+    // No account, so no persona. The persona resolver is not called for them:
+    // it would cache the system default for a user who has no row yet.
+    if (user === null) {
+      return { personaId: '', personaName: target.displayName };
     }
 
     const persona = await deps.resolvePersona(target.discordId, personalityId);
@@ -128,8 +122,9 @@ async function resolveUnknownTarget(
  * Resolve `<@id>` / `<@!id>` user mentions to `@personaName`.
  *
  * Content-order unique ids, capped at MAX_PER_MESSAGE (beyond-cap ids left
- * raw). In-map ids upsert + persona-resolve; out-of-map ids fall back to the
- * DB lookup. Unresolvable ids (bots, unknown users) stay as raw tags.
+ * raw). In-map ids persona-resolve when the person has an account; out-of-map
+ * ids fall back to the DB lookup. Bots stay as raw tags. A person with no
+ * account is named by their display name and gets no persona.
  *
  * A mentioned person who is one of the conversation's participants (their
  * persona id is in `participantPersonaIds`) is named by the persona's

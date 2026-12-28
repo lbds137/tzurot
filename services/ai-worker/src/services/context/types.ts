@@ -14,7 +14,7 @@
  * only bot-client can see Discord.
  *
  * All methods are READ-ONLY: this is the read seam for DB-derived context
- * only. Persona resolution and user upserts are deliberately excluded — they
+ * only. Persona resolution and user provisioning are deliberately excluded — they
  * run through their own services (UserService, PersonaResolver, wired into
  * ContextAssembler), keeping this interface a pure reader.
  */
@@ -78,6 +78,14 @@ export interface ContextDataSource {
    * shared server at capture time).
    */
   findUserByDiscordId(discordId: string): Promise<{ id: string; username: string } | null>;
+
+  /**
+   * Internal user ids of the accounts that exist for these Discord ids, keyed
+   * by Discord id. Read-only and bounded: ids that are not snowflakes are
+   * ignored, people without an account are absent from the map, and empty
+   * input returns an empty map without a query.
+   */
+  findUserIdsByDiscordIds(discordIds: string[]): Promise<Map<string, string>>;
 
   /**
    * Ids of every persona owned by a user with one of the given Discord ids
@@ -194,7 +202,7 @@ export interface AssembledCore {
   /**
    * The rewritten message content ([Reference N] links + mention names).
    * For an incognito summon this is the raw content untouched — the bot skips
-   * all rewriting there, and mirroring that also avoids upserting mention users
+   * all rewriting there, and mirroring that also avoids looking up mention users
    * for anonymous pokes.
    */
   messageContent: string;
