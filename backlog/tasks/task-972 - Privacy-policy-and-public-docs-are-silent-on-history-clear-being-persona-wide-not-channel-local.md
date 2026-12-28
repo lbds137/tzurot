@@ -3,14 +3,15 @@ id: TASK-972
 title: >-
   Privacy policy and public docs are silent on /history clear being
   persona-wide, not channel-local
-status: To Do
-assignee: []
-created_date: '2026-09-13 23:23'
-updated_date: '2026-10-04 23:08'
+status: In Progress
+assignee:
+  - Tzurot B
+created_date: '2026-09-13T23:23:00Z'
+updated_date: '2026-12-28T18:27:31Z'
 labels:
-  - 'area:docs'
-  - 'size:S'
-  - 'state:ready'
+  - area:docs
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 968000

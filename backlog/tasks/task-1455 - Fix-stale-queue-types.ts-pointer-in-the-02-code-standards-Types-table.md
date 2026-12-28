@@ -1,9 +1,11 @@
 ---
 id: TASK-1455
 title: Fix stale queue-types.ts pointer in the 02-code-standards Types table
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-11-18T20:01:00Z'
+updated_date: '2026-12-28T18:27:26Z'
 labels:
   - area:docs
   - size:S
