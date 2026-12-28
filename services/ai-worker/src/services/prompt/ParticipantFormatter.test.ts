@@ -17,6 +17,64 @@ import type { ParticipantInfo } from '../ConversationalRAGTypes.js';
 import type { CharacterParticipant } from '../../jobs/utils/participantUtils.js';
 
 describe('ParticipantFormatter', () => {
+  describe('nearby participants', () => {
+    const nearbyWithEverything: ParticipantInfo = {
+      personaName: 'Near',
+      pronouns: 'she/her',
+      content: 'secret bio',
+      isActive: false,
+      personaId: 'p-near',
+      timezone: 'Europe/Paris',
+      guildInfo: { roles: ['Moderator'], displayColor: '#ff0000', joinedAt: '2024-01-01' },
+      nearbyOnly: true,
+    };
+
+    it('renders a nearby person with name and pronouns and nothing else', () => {
+      const result = formatParticipantsContext(
+        new Map([['p-near', nearbyWithEverything]]),
+        'Lilith'
+      );
+
+      expect(result).toContain('<participant id="p-near">');
+      expect(result).toContain('<name>Near</name>');
+      expect(result).toContain('<pronouns>she/her</pronouns>');
+      expect(result).not.toContain('secret bio');
+      expect(result).not.toContain('Europe/Paris');
+      expect(result).not.toContain('Moderator');
+      expect(result).not.toContain('<about');
+      expect(result).not.toContain('guild_info');
+    });
+
+    it('omits the pronouns element for a nearby person without pronouns', () => {
+      const result = formatParticipantsContext(
+        new Map([['p-near', { ...nearbyWithEverything, pronouns: undefined }]]),
+        'Lilith'
+      );
+
+      expect(result).toContain('<name>Near</name>');
+      expect(result).not.toContain('<pronouns>');
+    });
+
+    it('keeps the bare about element for a person taking part with an empty bio', () => {
+      const result = formatParticipantsContext(
+        new Map([
+          [
+            'p-taking',
+            {
+              personaName: 'Taking',
+              content: '',
+              isActive: false,
+              personaId: 'p-taking',
+            },
+          ],
+        ]),
+        'Lilith'
+      );
+
+      expect(result).toContain('<about source="user_input"></about>');
+    });
+  });
+
   describe('formatParticipantsContext', () => {
     describe('XML wrapper', () => {
       it('should wrap output in <participants> tags when participants exist', () => {

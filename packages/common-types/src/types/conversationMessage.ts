@@ -33,6 +33,9 @@ export interface ConversationMessage {
   // Channel info (always populated — used for cross-channel history grouping)
   channelId: string; // Discord channel ID
   guildId: string | null; // Discord guild ID (null for DMs)
+  // Set only on a user message read from Discord this turn for which no stored,
+  // non-anonymous turn was found. Its author is treated as nearby, not taking part.
+  liveOnly?: true;
 }
 
 /**

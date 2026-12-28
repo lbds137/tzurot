@@ -46,12 +46,13 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 
 const mockFindUnique = vi.fn();
 const mockUserFindUnique = vi.fn();
+const mockUserFindMany = vi.fn();
 const mockPersonalityFindMany = vi.fn();
 const mockConversationHistoryFindMany = vi.fn();
 const mockPersonaFindMany = vi.fn();
 const fakePrisma = {
   userPersonaHistoryConfig: { findUnique: mockFindUnique },
-  user: { findUnique: mockUserFindUnique },
+  user: { findUnique: mockUserFindUnique, findMany: mockUserFindMany },
   personality: { findMany: mockPersonalityFindMany },
   conversationHistory: { findMany: mockConversationHistoryFindMany },
   persona: { findMany: mockPersonaFindMany },
@@ -189,6 +190,139 @@ describe('PrismaContextDataSource', () => {
   it('skips the persona query entirely for an empty denied list', async () => {
     await expect(source.getPersonaIdsOwnedByDiscordIds([])).resolves.toEqual([]);
     expect(mockPersonaFindMany).not.toHaveBeenCalled();
+  });
+
+  describe('findUserIdsByDiscordIds', () => {
+    const VALID_A = '123456789012345678';
+    const VALID_B = '234567890123456789';
+
+    it('maps returned rows to discordId → id with a bounded select', async () => {
+      mockUserFindMany.mockResolvedValue([{ id: 'u-1', discordId: VALID_A }]);
+
+      const result = await source.findUserIdsByDiscordIds([VALID_A]);
+
+      expect(mockUserFindMany).toHaveBeenCalledWith({
+        where: { discordId: { in: [VALID_A] } },
+        select: { id: true, discordId: true },
+        take: 1,
+      });
+      expect(result).toEqual(new Map([[VALID_A, 'u-1']]));
+    });
+
+    it('leaves non-snowflake ids, including "unknown", out of the query', async () => {
+      mockUserFindMany.mockResolvedValue([{ id: 'u-2', discordId: VALID_B }]);
+
+      await source.findUserIdsByDiscordIds([VALID_B, 'unknown', 'not-a-snowflake']);
+
+      expect(mockUserFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { discordId: { in: [VALID_B] } },
+          take: 1,
+        })
+      );
+    });
+
+    it('runs no query for empty or all-invalid input', async () => {
+      await expect(source.findUserIdsByDiscordIds([])).resolves.toEqual(new Map());
+      await expect(source.findUserIdsByDiscordIds(['unknown'])).resolves.toEqual(new Map());
+      expect(mockUserFindMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getStoredTurnMessageIds', () => {
+    const notBefore = new Date('2026-12-27T00:00:00Z');
+    const anonymousMetadata = {
+      turnMode: { usesPast: false, leavesTrace: false, knowsYou: false },
+    };
+
+    it('queries stored, non-deleted user rows in the channel with a bounded, ordered select', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([]);
+
+      await source.getStoredTurnMessageIds({
+        channelId: 'chan-1',
+        messageIds: ['m-1', 'm-2'],
+        notBefore,
+      });
+
+      expect(mockConversationHistoryFindMany).toHaveBeenCalledWith({
+        where: {
+          channelId: 'chan-1',
+          role: 'user',
+          deletedAt: null,
+          createdAt: { gte: notBefore },
+          discordMessageId: { hasSome: ['m-1', 'm-2'] },
+        },
+        select: { discordMessageId: true, messageMetadata: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: expect.any(Number),
+      });
+    });
+
+    it('omits the createdAt bound when none is given', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([]);
+
+      await source.getStoredTurnMessageIds({ channelId: 'chan-1', messageIds: ['m-1'] });
+
+      const where = (mockConversationHistoryFindMany.mock.calls[0][0] as { where: object }).where;
+      expect(where).not.toHaveProperty('createdAt');
+    });
+
+    it('returns nothing for a row whose stored mode says it is an anonymous summon', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([
+        { discordMessageId: ['m-1'], messageMetadata: anonymousMetadata },
+        { discordMessageId: ['m-2'], messageMetadata: null },
+      ]);
+
+      const result = await source.getStoredTurnMessageIds({
+        channelId: 'chan-1',
+        messageIds: ['m-1', 'm-2'],
+        notBefore,
+      });
+
+      expect(result).toEqual(['m-2']);
+    });
+
+    it('returns only queried ids (a row’s other chunk ids do not leak)', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([
+        { discordMessageId: ['m-1', 'other-chunk'], messageMetadata: null },
+      ]);
+
+      const result = await source.getStoredTurnMessageIds({
+        channelId: 'chan-1',
+        messageIds: ['m-1'],
+        notBefore,
+      });
+
+      expect(result).toEqual(['m-1']);
+    });
+
+    it('runs no query for empty input', async () => {
+      await expect(
+        source.getStoredTurnMessageIds({ channelId: 'chan-1', messageIds: [] })
+      ).resolves.toEqual([]);
+      expect(mockConversationHistoryFindMany).not.toHaveBeenCalled();
+    });
+
+    it('warns with counts only when the lookup hits its cap', async () => {
+      mockConversationHistoryFindMany.mockResolvedValue([]);
+      await source.getStoredTurnMessageIds({ channelId: 'chan-1', messageIds: ['m-1'] });
+      expect(mockLoggerWarn).not.toHaveBeenCalled();
+
+      const cap = (mockConversationHistoryFindMany.mock.calls[0][0] as { take: number }).take;
+      mockConversationHistoryFindMany.mockResolvedValue(
+        Array.from({ length: cap }, (_, i) => ({
+          discordMessageId: [`x-${i}`],
+          messageMetadata: null,
+        }))
+      );
+      await source.getStoredTurnMessageIds({ channelId: 'chan-1', messageIds: ['m-1', 'm-2'] });
+
+      expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        { cap, messageIdCount: 2 },
+        'Stored-turn lookup hit its cap; some people may be shown as nearby only'
+      );
+    });
   });
 
   describe('getDeniedMessageIdsForLiveCopies', () => {
