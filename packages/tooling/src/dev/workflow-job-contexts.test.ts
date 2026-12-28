@@ -269,6 +269,11 @@ describe('CI triggers, fork-PR guard, Codecov uploads, and path filters (TASK-16
 
   const FORK_GUARD =
     "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
+  const unwrapIf = (expr: string | undefined): string =>
+    String(expr ?? '')
+      .trim()
+      .replace(/^\$\{\{\s*|\s*\}\}$/g, '')
+      .trim();
 
   it('excludes both cloud-results/** and cloud-test/** from push triggers', () => {
     const branches = loadCi().on.push?.branches ?? [];
@@ -280,11 +285,34 @@ describe('CI triggers, fork-PR guard, Codecov uploads, and path filters (TASK-16
   it('guards every job eligible to run on pull_request into main against fork PRs', () => {
     const jobs = loadCi().jobs;
     for (const [id, job] of Object.entries(jobs)) {
+      const cond = unwrapIf(job.if);
       if (id === 'fixup-check') {
-        expect(String(job.if)).toContain("github.base_ref != 'main'");
+        expect(cond).toMatch(/&&\s*github\.base_ref != 'main'$/);
         continue;
       }
-      expect(String(job.if), `job ${id} missing fork-PR guard`).toContain(FORK_GUARD);
+      if (id === 'changes') {
+        expect(cond).toBe(FORK_GUARD);
+        continue;
+      }
+      if (id === 'docker-build-smoke-ok') {
+        expect(cond).toBe('always()');
+        const steps = job.steps ?? [];
+        expect(
+          steps.some(step => String(step.uses).startsWith('actions/checkout')),
+          'docker-build-smoke-ok must not checkout untrusted code'
+        ).toBe(false);
+        const reject = steps.find(
+          step =>
+            unwrapIf(step.if) ===
+            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
+        );
+        expect(reject, 'docker-build-smoke-ok missing fork-PR reject step').toBeDefined();
+        expect(String(reject?.run)).toContain('exit 1');
+        continue;
+      }
+      expect(cond, `job ${id} missing conjoined fork-PR guard`).toMatch(
+        new RegExp(`&&\\s*\\(${FORK_GUARD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)$`)
+      );
     }
   });
 
@@ -326,5 +354,7 @@ describe('CI triggers, fork-PR guard, Codecov uploads, and path filters (TASK-16
       "github.ref != 'refs/heads/main' && needs.changes.outputs.run_all != 'true'"
     );
     expect(String(gate?.run)).toContain('pnpm ops mutation:gate --base "$BEFORE"');
+    expect(String(gate?.run)).toContain("grep -qE '^0+$'");
+    expect(String(gate?.run)).toMatch(/^\s*pnpm ops mutation:gate\s*$/m);
   });
 });

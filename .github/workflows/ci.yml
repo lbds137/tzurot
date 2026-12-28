@@ -1087,11 +1087,20 @@ jobs:
   # step was gated, the job itself passed — including every leg of a
   # board-only develop push, gated by the `changes` job), so this only fails
   # when a fired build genuinely failed.
+  # Runs on fork PRs into main (no checkout, no untrusted code) so the reject
+  # step explicitly fails this required check instead of passing as "skipped"
+  # while every code-executing job skips on fork PRs (TASK-1770).
   docker-build-smoke-ok:
     runs-on: ubuntu-latest
     needs: docker-build-smoke
-    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: always()
     steps:
+      - name: Reject fork PRs into main
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::Fork PRs into main are not supported by CI; open a PR targeting develop or from a same-repo branch."
+          exit 1
+
       - name: All fired legs built successfully
         run: test "${{ needs.docker-build-smoke.result }}" = "success"
 
