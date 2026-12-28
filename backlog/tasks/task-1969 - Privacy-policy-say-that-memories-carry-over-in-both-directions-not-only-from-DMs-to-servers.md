@@ -24,8 +24,10 @@ Also: the Memory bullet still says of recent memories "that marks them deleted",
 
 Also: the policy does not say that a block outlives account deletion. The denylisted_entities row keeps the blocked Discord id so that deleting an account does not lift the block (found during TASK-1974, 2026-12-27).
 
-Owner question: may the policy sentence cover both directions, and may "marks them deleted" be reworded to say what happens to those memories?
-Recommendation: yes - for example "What you tell a character in one place, such as a DM, can come up when you talk to the same character somewhere else, such as a server", because it matches what the bot does.
+Also (added 2026-12-28, after TASK-1987 and TASK-1977): the policy does not say what happens for people who are only nearby. Draft paragraph for "What we collect": "People nearby. If you have never used the bot, speaking in a channel it can read does not give you an account. Characters can still see your recent messages and display name there as part of the conversation. If you have an account but have not talked with a character in the conversation, characters get only your name and pronouns, not your description, timezone or server details." The Inactive accounts section also says some accounts exist only because the person spoke in a channel the bot could read; that is now true only of older accounts.
+
+Owner question: may the policy sentence cover both directions, may "marks them deleted" be reworded to say what happens to those memories, and is the nearby paragraph right?
+Recommendation: yes to all three - for example "What you tell a character in one place, such as a DM, can come up when you talk to the same character somewhere else, such as a server", because it matches what the bot does.
 
 What: check the settings help text and the retrieval scope first, get the wording approved by the owner, then change the sentence and the Last updated date in the next PR that touches the policy.
 
