@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   BREAKING_CHANGES_DRAFT_COMMENT,
+  BREAKING_CHANGES_DRAFT_COMMENT_PREFIX,
   parseConventional,
   formatLineItem,
   groupBySections,
+  hasBreakingChangesDraftComment,
   hasNonEmptyMajorSection,
   renderMarkdown,
   type MergedPr,
@@ -301,5 +303,25 @@ describe('hasNonEmptyMajorSection', () => {
   it('returns true when Breaking Changes contains only an HTML comment (mirrors releaseNotes.ts non-blank check)', () => {
     const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n### Features\n- y\n`;
     expect(hasNonEmptyMajorSection(notes)).toBe(true);
+  });
+});
+
+describe('hasBreakingChangesDraftComment', () => {
+  it('detects the exact draft comment', () => {
+    expect(
+      hasBreakingChangesDraftComment(`### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n`)
+    ).toBe(true);
+  });
+
+  it('detects a partially edited or line-wrapped comment matching the prefix', () => {
+    const wrapped = `${BREAKING_CHANGES_DRAFT_COMMENT_PREFIX} is for\nUSER-FACING breaks only. -->`;
+    expect(hasBreakingChangesDraftComment(wrapped)).toBe(true);
+  });
+
+  it('returns false for ordinary notes without the draft comment prefix', () => {
+    expect(hasBreakingChangesDraftComment('### Features\n- x (#1)\n')).toBe(false);
+    expect(
+      hasBreakingChangesDraftComment('<!-- WARNING: review each line before shipping -->')
+    ).toBe(false);
   });
 });

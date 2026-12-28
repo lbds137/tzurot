@@ -29,9 +29,70 @@ fi
 # Runs before the scratch/ branch-name skip so a non-cloud remote ref cannot bypass it.
 printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-results-push-gate.sh || exit 1
 
-# 1. Validate branch name (skip for main/develop/scratch)
+# 0c. Classify pushed refs from stdin so tag-only pushes and detached-HEAD or
+# non-HEAD pushes targeting valid remote refs (e.g. release:publish and
+# release:finalize) are judged on what is pushed rather than HEAD alone.
+NON_DELETE_COUNT=0
+TAG_REF_COUNT=0
+ALL_TAGS_MERGED=1
+ALL_REMOTE_BRANCHES_VALID=1
+HAS_NON_HEAD_BRANCH=0
+HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
+
+if [ -n "$PUSH_REFS" ]; then
+    while read -r _ lsha rref rsha; do
+        [ -n "${lsha:-}" ] || continue
+        if echo "$lsha" | grep -qE '^0+$'; then
+            continue
+        fi
+        NON_DELETE_COUNT=$((NON_DELETE_COUNT + 1))
+        case "${rref:-}" in
+            refs/tags/?*)
+                TAG_REF_COUNT=$((TAG_REF_COUNT + 1))
+                TAG_COMMIT=$(git rev-parse -q --verify "${lsha}^{commit}" 2>/dev/null || echo "")
+                if [ -z "$TAG_COMMIT" ]; then
+                    ALL_TAGS_MERGED=0
+                elif ! git merge-base --is-ancestor "$TAG_COMMIT" origin/main 2>/dev/null \
+                    && ! git merge-base --is-ancestor "$TAG_COMMIT" origin/develop 2>/dev/null; then
+                    ALL_TAGS_MERGED=0
+                fi
+                ;;
+            refs/heads/?*)
+                TARGET_BRANCH=${rref#refs/heads/}
+                if [ "$TARGET_BRANCH" != "develop" ] && [ "$TARGET_BRANCH" != "main" ] \
+                    && ! echo "$TARGET_BRANCH" | grep -qE "^(feat|fix|chore|refactor|docs|test|ci|build|perf|style|revert|debug|dependabot)/"; then
+                    ALL_REMOTE_BRANCHES_VALID=0
+                fi
+                if [ "$lsha" != "$HEAD_SHA" ]; then
+                    HAS_NON_HEAD_BRANCH=1
+                fi
+                ;;
+            *)
+                ALL_REMOTE_BRANCHES_VALID=0
+                ;;
+        esac
+    done <<EOF
+$PUSH_REFS
+EOF
+fi
+
+IS_TAG_ONLY=0
+if [ "$NON_DELETE_COUNT" -gt 0 ] && [ "$TAG_REF_COUNT" -eq "$NON_DELETE_COUNT" ]; then
+    IS_TAG_ONLY=1
+fi
+if [ "$IS_TAG_ONLY" -eq 1 ] && [ "$ALL_TAGS_MERGED" -eq 1 ]; then
+    echo "${GREEN}Tag-only push targeting existing main/develop commit - skipping branch checks${NC}"
+    exit 0
+fi
+
+# 1. Validate branch name (skip for main/develop/scratch, tag-only pushes, and
+# detached-HEAD pushes targeting valid remote branch refs)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
-if [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
+if [ "$IS_TAG_ONLY" -eq 1 ]; then
+    echo "${YELLOW}Tag-only push detected - skipping branch-name check${NC}"
+elif [ "$BRANCH" = "HEAD" ] && [ "$NON_DELETE_COUNT" -gt 0 ] && [ "$ALL_REMOTE_BRANCHES_VALID" -eq 1 ]; then
+    echo "${YELLOW}Detached HEAD pushing valid remote ref(s) - using pushed refs for checks${NC}"
+elif [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
     # Allow scratch/ prefix for WIP branches (skip all checks)
     if echo "$BRANCH" | grep -q "^scratch/"; then
         echo "${YELLOW}Scratch branch detected - skipping all checks${NC}"
@@ -61,17 +122,61 @@ fi
 pnpm ops guard:env-example || exit 1
 
 # 2. Determine what files are being pushed
-UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo "")
-
-if [ -n "$UPSTREAM" ]; then
-    CHANGED_FILES=$(git diff --name-only "$UPSTREAM" HEAD 2>/dev/null || true)
-else
+if [ -n "$PUSH_REFS" ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ]; }; then
     BASE_BRANCH=$(git rev-parse --verify origin/develop 2>/dev/null || git rev-parse --verify origin/main 2>/dev/null || echo "")
-    if [ -n "$BASE_BRANCH" ]; then
-        MERGE_BASE=$(git merge-base HEAD "$BASE_BRANCH" 2>/dev/null || echo "$BASE_BRANCH")
-        CHANGED_FILES=$(git diff --name-only "$MERGE_BASE" HEAD 2>/dev/null || true)
+    CHANGED_FILES=""
+    while read -r _ lsha rref rsha; do
+        [ -n "${lsha:-}" ] || continue
+        if echo "$lsha" | grep -qE '^0+$'; then
+            continue
+        fi
+        case "${rref:-}" in
+            refs/heads/?*)
+                DIFF_TARGET="$lsha"
+                ;;
+            refs/tags/?*)
+                DIFF_TARGET=$(git rev-parse -q --verify "${lsha}^{commit}" 2>/dev/null || echo "")
+                [ -n "$DIFF_TARGET" ] || continue
+                ;;
+            *)
+                continue
+                ;;
+        esac
+        if [ -n "${rsha:-}" ] && ! echo "$rsha" | grep -qE '^0+$' \
+            && git cat-file -e "${rsha}^{commit}" 2>/dev/null; then
+            REF_DIFF=$(git diff --name-only "$rsha" "$DIFF_TARGET" 2>/dev/null || true)
+        elif [ -n "$BASE_BRANCH" ]; then
+            MERGE_BASE=$(git merge-base "$DIFF_TARGET" "$BASE_BRANCH" 2>/dev/null || echo "$BASE_BRANCH")
+            REF_DIFF=$(git diff --name-only "$MERGE_BASE" "$DIFF_TARGET" 2>/dev/null || true)
+        else
+            REF_DIFF=""
+        fi
+        if [ -n "$REF_DIFF" ]; then
+            if [ -n "$CHANGED_FILES" ]; then
+                CHANGED_FILES=$(printf '%s\n%s\n' "$CHANGED_FILES" "$REF_DIFF")
+            else
+                CHANGED_FILES="$REF_DIFF"
+            fi
+        fi
+    done <<EOF
+$PUSH_REFS
+EOF
+    if [ -n "$CHANGED_FILES" ]; then
+        CHANGED_FILES=$(printf '%s\n' "$CHANGED_FILES" | sort -u)
+    fi
+else
+    UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo "")
+
+    if [ -n "$UPSTREAM" ]; then
+        CHANGED_FILES=$(git diff --name-only "$UPSTREAM" HEAD 2>/dev/null || true)
     else
-        CHANGED_FILES=""
+        BASE_BRANCH=$(git rev-parse --verify origin/develop 2>/dev/null || git rev-parse --verify origin/main 2>/dev/null || echo "")
+        if [ -n "$BASE_BRANCH" ]; then
+            MERGE_BASE=$(git merge-base HEAD "$BASE_BRANCH" 2>/dev/null || echo "$BASE_BRANCH")
+            CHANGED_FILES=$(git diff --name-only "$MERGE_BASE" HEAD 2>/dev/null || true)
+        else
+            CHANGED_FILES=""
+        fi
     fi
 fi
 

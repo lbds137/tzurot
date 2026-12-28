@@ -92,6 +92,13 @@ export const BREAKING_CHANGES_RULE_TEXT =
   `release as major, DMs every default-level user, and requires --broadcast-all on release:publish.`;
 
 /**
+ * Prefix of the inline HTML warning emitted under `### Breaking Changes` in
+ * drafted notes. Matched instead of the exact full string so partial edits or
+ * line-wraps of the draft comment are still refused before publishing.
+ */
+export const BREAKING_CHANGES_DRAFT_COMMENT_PREFIX = `<!-- WARNING: ${RELEASE_LEVEL_SECTIONS.major}`;
+
+/**
  * Inline HTML warning emitted under `### Breaking Changes` in drafted notes so
  * the user-facing-only rule and `--broadcast-all` requirement surface before
  * `release:publish`.
@@ -99,6 +106,15 @@ export const BREAKING_CHANGES_RULE_TEXT =
 export const BREAKING_CHANGES_DRAFT_COMMENT =
   `<!-- WARNING: ${BREAKING_CHANGES_RULE_TEXT} ` +
   `Delete this comment (and the empty heading if nothing remains) before publishing. -->`;
+
+/**
+ * Return whether `notes` still contains the draft `Breaking Changes` HTML
+ * warning comment prefix (catches exact, partially edited, or line-wrapped
+ * copies).
+ */
+export function hasBreakingChangesDraftComment(notes: string): boolean {
+  return notes.includes(BREAKING_CHANGES_DRAFT_COMMENT_PREFIX);
+}
 
 /** H3 category heading in Conventional-Changelog release notes. */
 const H3_HEADING_RE = /^###[ \t]+(\S.*)$/;

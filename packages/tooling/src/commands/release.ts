@@ -220,10 +220,10 @@ function registerPremigrateCommand(cli: CAC): void {
  * Tag + publish the GitHub Release with the correct latest/prerelease flags
  * (release-flow steps 7–8). Extracted from `registerReleaseCommands` to keep
  * that function under the max-lines-per-function limit. Automates the flag
- * dance a from-memory run drops: the newest always holds `latest`; a
- * prerelease-channel (alpha/beta/rc) version also demotes the immediately-
- * previous tag to prerelease, while a stable release leaves its predecessor
- * untouched. Full rationale in `publish.ts` module-level JSDoc.
+ * dance a from-memory run drops: the newest always holds `latest`, and an
+ * immediately-previous prerelease-channel (alpha/beta/rc) tag is demoted to
+ * prerelease even when publishing a stable release (a stable predecessor is
+ * left untouched). Full rationale in `publish.ts` module-level JSDoc.
  */
 function registerPublishCommand(cli: CAC): void {
   cli
@@ -240,7 +240,7 @@ function registerPublishCommand(cli: CAC): void {
     )
     .example('pnpm ops release:publish 3.0.0-beta.155 --notes-file /tmp/notes.md')
     .example('pnpm ops release:publish 3.0.0-beta.155 --notes-file /tmp/notes.md --broadcast-all')
-    .example('pnpm ops release:publish 3.0.0 --notes-file /tmp/notes.md   # stable: no demote')
+    .example('pnpm ops release:publish 3.0.0 --notes-file /tmp/notes.md')
     .action(
       async (
         version: string,

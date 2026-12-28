@@ -132,6 +132,19 @@ describe('draftNotes', () => {
     expect(stderr).toContain('Database Migrations');
   });
 
+  it('uses plural "PRs" in the Breaking Changes stderr warning when multiple breaking PRs are in range', () => {
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(prisma)!: rename column', mergedAt: '2026-04-22T11:00:00Z' },
+      { number: 870, title: 'fix(bot)!: change command output', mergedAt: '2026-04-22T12:00:00Z' },
+    ]);
+
+    draftNotes({});
+
+    expect(stderr).toContain('2 PRs routed under "Breaking Changes"');
+  });
+
   it('emits no Breaking Changes stderr warning when no breaking PR is in range', () => {
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
     mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
