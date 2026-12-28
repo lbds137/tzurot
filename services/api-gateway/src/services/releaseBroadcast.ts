@@ -60,8 +60,8 @@ export interface EligibleRecipient {
  * total — a broadcast must reach the whole eligible set.
  *
  * `notifyOptedInAt: { not: null }` is the blast-radius gate: a `users` row
- * means "the bot has SEEN this person" (extended-context participants get a
- * provisioned row + default persona), NOT "used it". Only a deliberate
+ * is not proof of use (older rows include people the bot had only SEEN in a
+ * channel). Only a deliberate
  * interaction stamps notifyOptedInAt, so passive bystanders are excluded even
  * though their row defaults to notifyEnabled=true.
  */

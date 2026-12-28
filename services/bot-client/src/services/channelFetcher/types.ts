@@ -23,7 +23,7 @@ import type { ForwardedAuthorPersonalityResolver } from '../../utils/forwardedMe
 export type ParticipantGuildInfo = GuildMemberInfo;
 
 /**
- * Extended context user info for batch user creation
+ * A user observed in extended context, sent to the worker to look up (never to create)
  */
 export interface ExtendedContextUser {
   discordId: string;
