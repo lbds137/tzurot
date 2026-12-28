@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T16:38:59Z'
+updated_date: '2026-12-28T04:56:34Z'
 labels:
   - area:ai-worker
   - size:M
@@ -24,3 +25,9 @@ What: MemoryRetriever, ParticipantFormatter, participantTimezones, ContextAssemb
 
 Acceptance: tests for a nearby person and for one who takes part; /inspect shows the same thing. Policy wording needs the owner.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner decision 2026-12-28 (with TASK-1987): people with an account who are only nearby are listed with name and pronouns only; people without an account are not listed. Taking part = the active speaker, or the author of a stored user message in the window.
+<!-- SECTION:NOTES:END -->
