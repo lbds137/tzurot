@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-28T19:12:13Z'
+updated_date: '2026-12-28T23:22:34Z'
 labels:
   - area:ci
   - size:M
@@ -96,4 +96,6 @@ PR #3164 R1 lows (PASS df543b03b1, 0M/3L, syncTables.test.ts): (1) move/merge or
 PR #3162 R1 lows (1)-(4) fixed in PR #3166 (aef4c6b7c). New lows from PR #3166 R1 (PASS f44e4e86fc, 0M/4L): (1) docs/reference/guides/TESTING.md:781 still says pnpm test --watch — update to pnpm test:watch; (2) mutation:gate --base keeps hardcoded default 'origin/develop' (packages/tooling/src/commands/test.ts:36) — reuse DEFAULT_BASE or add default-path test; (3) packages/tooling/src/utils/cli-args.ts is not in GLOBAL_TRIGGER_EXACT — add or document exclusion; (4) informational: LC_ALL= script prefix is POSIX-only and other services remain locale-dependent.
 
 PR #3166 R1 lows (1)-(4) disposed in PR #3172 (b1c9c91b8: (1)-(3) fixed, (4) declined as POSIX-only informational). New low from PR #3172 R1 (PASS cd5e659229, 0M/3L): (3) rewrap ~115-char 'General form (where the seyag plugin is installed)' line at .claude/rules/02-code-standards.md:138 (low 1 verified in TASK-1221 notes; low 2 closed on develop).
+
+PR #3174 R1 lows (PASS 2faa2bf6ff, 0M/4L, claudeCodeReviewSigMatched.test.ts): (1) make definition slice order-independent (Math.min or assert quotaStart < authStart < fnStart); (2) comment column-0 '\n}' assumption in loadZaiFallbackDefinitions; (3) add a pinning case for a quoted number with no colon (e.g. "401", code="429"); (4) follow-up test covering auth-before-quota precedence in zai-fallback-gate caller.
 <!-- SECTION:NOTES:END -->
