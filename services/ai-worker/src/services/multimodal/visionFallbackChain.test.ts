@@ -771,6 +771,166 @@ describe('vision fallback chain (wiring / seam test)', () => {
     });
   });
 
+  describe('walk mode contract: own-plan block, cached results, quota', () => {
+    const zaiOnly = async (_uid: string, provider: AIProvider): Promise<string | null> =>
+      provider === AIProvider.ZaiCoding ? 'user-zai-key' : null;
+
+    const modelCalls = (): { modelName: string; apiKey: string; provider: AIProvider }[] =>
+      mockCreateChatModel.mock.calls.map(
+        call => call[0] as { modelName: string; apiKey: string; provider: AIProvider }
+      );
+
+    /** Every model answers except the ones named, which rate-limit. */
+    function answerAllBut(...failing: string[]): void {
+      mockCreateChatModel.mockImplementation(({ modelName }: { modelName: string }) => ({
+        model: {
+          generate: async () => {
+            if (failing.includes(modelName)) {
+              throw new Error('429 rate limited');
+            }
+            return { generations: [[{ text: '', message: { content: `seen by ${modelName}` } }]] };
+          },
+        },
+        modelName,
+      }));
+    }
+
+    async function describeImages(
+      walkPersonality: LoadedPersonality,
+      overrides: Partial<ResolveVisionConfigOptions>,
+      attachments: AttachmentMetadata[] = [imageAttachment]
+    ): ReturnType<typeof processAttachments> {
+      return processAttachments(attachments, walkPersonality, {
+        isGuestMode: overrides.isGuestMode ?? false,
+        visionAuth: { ...buildVisionAuth(), personality: walkPersonality, ...overrides },
+      });
+    }
+
+    it('blocked: a z.ai-only user never spends their own plan on a fallback', async () => {
+      mockApiKeyResolver.tryResolveUserKey.mockImplementation(zaiOnly);
+      answerAllBut();
+
+      const results = await describeImages(personality, { ownPlanVision: 'blocked' });
+
+      expect(results[0].description).toBe(`seen by ${FREE_ROUTER_MODEL}`);
+      expect(modelCalls()).toEqual([
+        expect.objectContaining({
+          modelName: FREE_ROUTER_MODEL,
+          apiKey: 'system-key',
+          provider: AIProvider.OpenRouter,
+        }),
+      ]);
+      expect(mockApiKeyResolver.tryResolveUserKey).not.toHaveBeenCalledWith(
+        'user-1',
+        AIProvider.ZaiCoding
+      );
+    });
+
+    it('blocked: a non-primary z.ai tier is skipped', async () => {
+      const zaiFallback = { ...personality, visionFallbackModels: [ZAI_FREE_TIER_MODEL] };
+      mockApiKeyResolver.tryResolveUserKey.mockResolvedValue('user-key');
+      answerAllBut('primary/model');
+
+      const results = await describeImages(zaiFallback, { ownPlanVision: 'blocked' });
+
+      expect(results[0].description.startsWith('[Image')).toBe(false);
+      expect(modelCalls().map(call => call.modelName)).not.toContain(ZAI_FREE_TIER_MODEL);
+      expect(modelCalls()[0].modelName).toBe('primary/model');
+      expect(modelCalls().length).toBeGreaterThan(1);
+    });
+
+    it('blocked: a z.ai PRIMARY still runs on the user own plan', async () => {
+      const zaiPrimary = { ...personality, visionModel: ZAI_FREE_TIER_MODEL };
+      mockApiKeyResolver.tryResolveUserKey.mockImplementation(zaiOnly);
+      answerAllBut();
+
+      await describeImages(zaiPrimary, { ownPlanVision: 'blocked' });
+
+      expect(modelCalls()).toEqual([
+        expect.objectContaining({ modelName: ZAI_FREE_TIER_MODEL, apiKey: 'user-zai-key' }),
+      ]);
+    });
+
+    it('allowed: a fallback uses the own plan once per image', async () => {
+      mockApiKeyResolver.tryResolveUserKey.mockImplementation(zaiOnly);
+      answerAllBut(ZAI_FREE_TIER_MODEL);
+
+      await describeImages(personality, {}, [
+        imageAttachment,
+        { ...imageAttachment, id: 'attach-2', url: 'https://cdn.discordapp.com/image2.png' },
+      ]);
+
+      expect(modelCalls().filter(call => call.apiKey === 'user-zai-key')).toHaveLength(2);
+    });
+
+    it('charges no quota for a cached description written by a lower tier', async () => {
+      mockApiKeyResolver.tryResolveUserKey.mockResolvedValue(null);
+      mockVisionCacheGet.mockResolvedValue({
+        description: 'cached by the free floor',
+        model: FREE_ROUTER_MODEL,
+      });
+      answerAllBut();
+
+      const results = await describeImages(personality, {});
+
+      expect(results[0].description).toBe('cached by the free floor');
+      expect(results[0].attribution).toEqual({ model: FREE_ROUTER_MODEL, fromCache: true });
+      expect(mockVisionFallbackQuotaConsume).not.toHaveBeenCalled();
+      expect(mockCreateChatModel).not.toHaveBeenCalled();
+    });
+
+    /** A negative cache keyed like the real one: by model AND attachment. */
+    function primeFailure(category: ApiErrorCategory): void {
+      const failures = new Map([[`${FREE_ROUTER_MODEL}|attach-1`, { category }]]);
+      mockVisionCacheGetFailure.mockImplementation(
+        async (key: { attachmentId?: string; model?: string }) =>
+          failures.get(`${key.model}|${key.attachmentId}`) ?? null
+      );
+    }
+
+    it('charges no quota and calls no provider for a long-lived cached failure', async () => {
+      mockApiKeyResolver.tryResolveUserKey.mockResolvedValue(null);
+      primeFailure(ApiErrorCategory.CONTENT_POLICY);
+      answerAllBut();
+
+      const results = await describeImages(personality, {});
+
+      expect(results[0].description.startsWith('[Image')).toBe(true);
+      expect(mockVisionFallbackQuotaConsume).not.toHaveBeenCalled();
+      expect(mockCreateChatModel).not.toHaveBeenCalled();
+    });
+
+    it('charges and calls when the cached failure is transient', async () => {
+      mockApiKeyResolver.tryResolveUserKey.mockResolvedValue(null);
+      primeFailure(ApiErrorCategory.RATE_LIMIT);
+      answerAllBut();
+
+      const results = await describeImages(personality, {});
+
+      expect(results[0].description).toBe(`seen by ${FREE_ROUTER_MODEL}`);
+      expect(mockVisionFallbackQuotaConsume).toHaveBeenCalledTimes(1);
+      expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocked and guest: the z.ai piggyback tier still runs', async () => {
+      mockZaiAdmissionIsEnabled.mockReturnValue(true);
+      mockZaiAdmissionSystemKey.mockReturnValue('zai-system-key');
+      mockZaiAdmissionAdmit.mockResolvedValue({ admitted: true });
+      answerAllBut();
+
+      const results = await describeImages(personality, {
+        ownPlanVision: 'blocked',
+        isGuestMode: true,
+        requestId: 'req-1',
+      });
+
+      expect(results[0].description).toBe(`seen by ${ZAI_FREE_TIER_MODEL}`);
+      expect(modelCalls()).toEqual([
+        expect.objectContaining({ modelName: ZAI_FREE_TIER_MODEL, apiKey: 'zai-system-key' }),
+      ]);
+    });
+  });
+
   describe('outer retry on chain exhaustion (TASK-1539)', () => {
     it('retries once after delay when every tier fails with 429 on pass 1 and returns the real description on pass 2', async () => {
       vi.useFakeTimers();

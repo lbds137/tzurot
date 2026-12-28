@@ -15,6 +15,7 @@ import { INTERVALS } from '@tzurot/common-types/constants/timing';
 import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import {
   buildFailureFallback,
+  hasHonouredCachedFailure,
   isTransientVisionFailure,
   runDescribeImageGates,
   VisionModelError,
@@ -442,5 +443,36 @@ describe('isTransientVisionFailure', () => {
     expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'system')).toBe(true);
     expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, undefined)).toBe(true);
     expect(isTransientVisionFailure(ApiErrorCategory.AUTHENTICATION, 'user')).toBe(false);
+  });
+});
+
+describe('hasHonouredCachedFailure', () => {
+  const attachment = { id: 'att-9', url: 'https://cdn.discordapp.com/a/b/c.png' };
+
+  beforeEach(() => {
+    mockGetFailure.mockReset();
+  });
+
+  it('asks the negative cache about this model and attachment', async () => {
+    mockGetFailure.mockResolvedValue(null);
+
+    expect(await hasHonouredCachedFailure(attachment, 'vendor/model')).toBe(false);
+    expect(mockGetFailure).toHaveBeenCalledWith({
+      attachmentId: 'att-9',
+      url: attachment.url,
+      model: 'vendor/model',
+    });
+  });
+
+  it('is true for a long-lived cached failure', async () => {
+    mockGetFailure.mockResolvedValue({ category: ApiErrorCategory.CONTENT_POLICY });
+
+    expect(await hasHonouredCachedFailure(attachment, 'vendor/model')).toBe(true);
+  });
+
+  it('is false for a transient cached failure, which the retry path does not honour', async () => {
+    mockGetFailure.mockResolvedValue({ category: ApiErrorCategory.RATE_LIMIT });
+
+    expect(await hasHonouredCachedFailure(attachment, 'vendor/model')).toBe(false);
   });
 });

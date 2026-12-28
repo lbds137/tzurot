@@ -36,7 +36,7 @@ import { resolveEffectiveContextWindow } from './contextWindowResolver.js';
 import { ResponsePostProcessor } from './ResponsePostProcessor.js';
 import { ConversationInputProcessor } from './ConversationInputProcessor.js';
 import { MemoryPersistenceService } from './MemoryPersistenceService.js';
-import { resolveRagVisionAuth, enrichRagHistory } from './multimodal/ragVisionAuth.js';
+import { buildRagVisionAuth, enrichRagHistory } from './multimodal/ragVisionAuth.js';
 import type { ApiKeyResolver } from './ApiKeyResolver.js';
 import {
   recordBudgetDiagnostics,
@@ -143,9 +143,9 @@ export class ConversationalRAGService {
     const diagnosticCollector = diagnosticCollectorRef as DiagnosticCollector | undefined;
 
     try {
-      // Resolve the cross-provider vision key ONCE for this request; thread it to
-      // every vision call site below so none forwards the raw main-model key.
-      const visionAuth = await resolveRagVisionAuth({
+      // The vision auth INPUTS, threaded to every vision call site below. Nothing
+      // is resolved here: each image walk resolves its own key per tier.
+      const visionAuth = buildRagVisionAuth({
         personality,
         userId: payerIdOf(context),
         isGuestMode: isFreeTier,
@@ -156,7 +156,7 @@ export class ConversationalRAGService {
       });
 
       // Step 0.5: Enrich history with inline image descriptions + hydrated stored
-      // references, using the cross-provider-resolved vision auth.
+      // references.
       //
       // BEFORE Step 1, and that ordering is load-bearing rather than incidental.
       // The two steps communicate through a shared mutable object — this one
@@ -173,6 +173,7 @@ export class ConversationalRAGService {
         personality,
         visionAuth,
         isGuestMode: isFreeTier,
+        userApiKey,
         sttDispatch,
       });
 

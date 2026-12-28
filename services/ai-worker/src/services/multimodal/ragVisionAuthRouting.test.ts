@@ -1,9 +1,10 @@
 /**
- * Wiring test for the RAG history-image vision path: `resolveRagVisionAuth` →
- * `enrichRagHistory` → real `processAttachments` → real `describeImage`, mocking
- * only the external boundary (`createChatModel`, redis, the image download, the
- * vision-config resolver). Asserts what crosses the `createChatModel` seam, so a
- * dropped opt-out (or a wrongly honored one) is caught.
+ * Wiring test for the RAG history-image vision path: `buildRagVisionAuth` →
+ * `enrichRagHistory` → real `processAttachments` → real
+ * `describeImageWithFallback` → real `describeImage`, mocking only the external
+ * boundary (`createChatModel`, redis, the image download, the key resolver).
+ * Asserts what crosses the `createChatModel` seam, so a dropped opt-out (or a
+ * wrongly honored one) is caught.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -11,18 +12,14 @@ import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { generateFromInvokeMock } from '@tzurot/test-utils/invokeMockChatModel';
-import { resolveRagVisionAuth, enrichRagHistory } from './ragVisionAuth.js';
+import { buildRagVisionAuth, enrichRagHistory } from './ragVisionAuth.js';
 import type { ApiKeyResolver } from '../ApiKeyResolver.js';
 import type { ConversationContext } from '../ConversationalRAGTypes.js';
 
-const { mockResolveVisionConfig, mockCreateChatModel, mockModelInvoke } = vi.hoisted(() => ({
-  mockResolveVisionConfig: vi.fn(),
+const { mockCreateChatModel, mockModelInvoke, mockQuotaTryConsume } = vi.hoisted(() => ({
   mockCreateChatModel: vi.fn(),
   mockModelInvoke: vi.fn(),
-}));
-
-vi.mock('./visionAuthResolver.js', () => ({
-  resolveVisionConfig: mockResolveVisionConfig,
+  mockQuotaTryConsume: vi.fn(),
 }));
 
 vi.mock('../ModelFactory.js', () => ({
@@ -31,6 +28,15 @@ vi.mock('../ModelFactory.js', () => ({
 
 vi.mock('../../redis.js', () => ({
   checkModelVisionSupport: vi.fn().mockResolvedValue(true),
+  zaiFreeTierFailureReactor: vi.fn().mockResolvedValue(undefined),
+  visionFallbackQuota: {
+    tryConsume: (...args: unknown[]) => mockQuotaTryConsume(...args),
+  },
+  zaiFreeTierAdmission: {
+    admit: vi.fn().mockResolvedValue({ admitted: false, reason: 'disabled' }),
+    systemKey: vi.fn().mockReturnValue(undefined),
+    isEnabled: vi.fn().mockReturnValue(false),
+  },
   visionDescriptionCache: {
     getCanonical: vi.fn().mockResolvedValue(null),
     get: vi.fn().mockResolvedValue(null),
@@ -59,8 +65,6 @@ const PERSONALITY = {
   provider: 'openrouter',
   visionModel: 'google/gemma-4-31b-it',
 } as unknown as LoadedPersonality;
-const RESOLVER = {} as unknown as ApiKeyResolver;
-const VISION_MODEL = 'google/gemma-4-31b-it';
 
 function historyWithLinkedImage(): ConversationContext {
   return {
@@ -96,24 +100,30 @@ function historyWithLinkedImage(): ConversationContext {
   } as unknown as ConversationContext;
 }
 
-async function runHistoryEnrichment(config: Record<string, unknown>): Promise<void> {
-  mockResolveVisionConfig.mockResolvedValue({
-    kind: 'resolved',
-    config: {
+/** A wallet whose vision key is the user's own, or (no user key) the system's. */
+function resolverFor(source: 'user' | 'system', optOut: boolean): ApiKeyResolver {
+  return {
+    tryResolveUserKey: vi.fn(async (_userId: string, provider: AIProvider) =>
+      source === 'user' && provider === AIProvider.OpenRouter ? 'vision-key' : null
+    ),
+    resolveApiKey: vi.fn().mockResolvedValue({
       apiKey: 'vision-key',
+      source: 'system',
       provider: AIProvider.OpenRouter,
-      model: VISION_MODEL,
       isGuestMode: false,
-      ...config,
-    },
-  });
-  const visionAuth = await resolveRagVisionAuth({
+    }),
+    resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(optOut),
+  } as unknown as ApiKeyResolver;
+}
+
+async function runHistoryEnrichment(apiKeyResolver: ApiKeyResolver): Promise<void> {
+  const visionAuth = buildRagVisionAuth({
     personality: PERSONALITY,
     userId: 'user-1',
     isGuestMode: false,
-    mainApiKey: 'main-key',
-    mainProvider: AIProvider.OpenRouter,
-    apiKeyResolver: RESOLVER,
+    mainApiKey: 'user-zai-byok-secret',
+    mainProvider: AIProvider.ZaiCoding,
+    apiKeyResolver,
   });
   await enrichRagHistory({
     prisma: {} as unknown as PrismaClient,
@@ -127,6 +137,7 @@ async function runHistoryEnrichment(config: Record<string, unknown>): Promise<vo
 describe('enrichRagHistory provider-routing opt-out (seam: createChatModel)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockQuotaTryConsume.mockResolvedValue(true);
     mockModelInvoke.mockResolvedValue({ content: 'A cat' });
     mockCreateChatModel.mockReturnValue({
       model: { generate: generateFromInvokeMock(mockModelInvoke) },
@@ -135,7 +146,7 @@ describe('enrichRagHistory provider-routing opt-out (seam: createChatModel)', ()
   });
 
   it('drops the provider block for an opted-out user whose vision key is their own', async () => {
-    await runHistoryEnrichment({ source: 'user', providerRoutingOptOut: true });
+    await runHistoryEnrichment(resolverFor('user', true));
 
     expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     expect(mockCreateChatModel).toHaveBeenCalledWith(
@@ -144,7 +155,7 @@ describe('enrichRagHistory provider-routing opt-out (seam: createChatModel)', ()
   });
 
   it('keeps the provider block when the vision key is the system key, even with the flag on', async () => {
-    await runHistoryEnrichment({ source: 'system', providerRoutingOptOut: true });
+    await runHistoryEnrichment(resolverFor('system', true));
 
     expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     const arg = mockCreateChatModel.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -153,58 +164,37 @@ describe('enrichRagHistory provider-routing opt-out (seam: createChatModel)', ()
   });
 
   it('keeps the provider block for a user key that has not opted out', async () => {
-    await runHistoryEnrichment({ source: 'user', providerRoutingOptOut: false });
+    await runHistoryEnrichment(resolverFor('user', false));
 
+    expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     const arg = mockCreateChatModel.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(arg.apiKey).toBe('vision-key');
     expect(arg.skipProviderRouting).toBeUndefined();
   });
 
-  it('never invokes createChatModel when resolveVisionConfig returns failFast', async () => {
-    mockResolveVisionConfig.mockResolvedValue({
-      kind: 'failFast',
-      provider: AIProvider.OpenRouter,
-    });
+  it('never invokes createChatModel when no vision key can be had', async () => {
+    const apiKeyResolver = {
+      tryResolveUserKey: vi.fn().mockResolvedValue(null),
+      resolveApiKey: vi.fn().mockRejectedValue(new Error('No OPENROUTER_API_KEY configured')),
+      resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
+    } as unknown as ApiKeyResolver;
 
-    const visionAuth = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'user-zai-byok-secret',
-      mainProvider: AIProvider.ZaiCoding,
-      apiKeyResolver: RESOLVER,
-    });
-    await enrichRagHistory({
-      prisma: {} as unknown as PrismaClient,
-      context: historyWithLinkedImage(),
-      personality: PERSONALITY,
-      visionAuth,
-      isGuestMode: false,
-    });
+    await runHistoryEnrichment(apiKeyResolver);
 
-    expect(visionAuth).toEqual({ unavailable: true });
+    expect(apiKeyResolver.resolveApiKey).toHaveBeenCalled();
     expect(mockCreateChatModel).not.toHaveBeenCalled();
   });
 
-  it('never invokes createChatModel when resolveVisionConfig throws', async () => {
-    mockResolveVisionConfig.mockRejectedValue(new Error('redis blip'));
+  it('never invokes createChatModel when the key lookup throws', async () => {
+    const apiKeyResolver = {
+      tryResolveUserKey: vi.fn().mockRejectedValue(new Error('redis blip')),
+      resolveApiKey: vi.fn().mockRejectedValue(new Error('redis blip')),
+      resolveProviderRoutingOptOut: vi.fn().mockRejectedValue(new Error('redis blip')),
+    } as unknown as ApiKeyResolver;
 
-    const visionAuth = await resolveRagVisionAuth({
-      personality: PERSONALITY,
-      userId: 'user-1',
-      isGuestMode: false,
-      mainApiKey: 'user-zai-byok-secret',
-      mainProvider: AIProvider.ZaiCoding,
-      apiKeyResolver: RESOLVER,
-    });
-    await enrichRagHistory({
-      prisma: {} as unknown as PrismaClient,
-      context: historyWithLinkedImage(),
-      personality: PERSONALITY,
-      visionAuth,
-      isGuestMode: false,
-    });
+    await runHistoryEnrichment(apiKeyResolver);
 
-    expect(visionAuth).toEqual({ unavailable: true });
+    expect(apiKeyResolver.tryResolveUserKey).toHaveBeenCalled();
     expect(mockCreateChatModel).not.toHaveBeenCalled();
   });
 });

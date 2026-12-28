@@ -23,16 +23,34 @@ import {
 // Use vi.hoisted() to create mocks that persist across test resets
 const {
   mockDescribeImage,
+  mockProcessAttachments,
   mockTranscribeAudio,
   mockGetSystemSetting,
   mockLogger,
   mockChildLogger,
   mockFetchAudioBuffer,
-  mockReadValidCachedDescription,
 } = vi.hoisted(() => {
   const child = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  // The stand-in for one image's description walk. `processAttachments` is the
+  // seam the image arm calls; its stand-in asks this one per image and, like the
+  // real function, reports a failure as `processingFailed` instead of throwing.
+  const describeOne = vi.fn();
   return {
-    mockDescribeImage: vi.fn(),
+    mockDescribeImage: describeOne,
+    mockProcessAttachments: vi.fn(
+      async (attachments: { url: string }[], personality: unknown, _options?: unknown) =>
+        Promise.all(
+          attachments.map(async attachment => {
+            const base = { type: 'image', originalUrl: attachment.url, metadata: attachment };
+            try {
+              const description = (await describeOne(attachment, personality)) as string;
+              return { ...base, description };
+            } catch {
+              return { ...base, description: '[Image unavailable]', processingFailed: true };
+            }
+          })
+        )
+    ),
     mockTranscribeAudio: vi.fn(),
     // Defaults to the registry default (sticker vision ON) so every pre-existing
     // case behaves exactly as before; only the kill-switch case flips it.
@@ -46,7 +64,6 @@ const {
       child: vi.fn(() => child),
     },
     mockFetchAudioBuffer: vi.fn(),
-    mockReadValidCachedDescription: vi.fn().mockResolvedValue(null),
   };
 });
 
@@ -63,9 +80,12 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 // Mock the MultimodalProcessor module
 vi.mock('./MultimodalProcessor.js', () => ({
-  describeImage: mockDescribeImage,
+  processAttachments: mockProcessAttachments,
   transcribeAudio: mockTranscribeAudio,
 }));
+
+// Reached only through the image arm's import of the RAG vision helpers.
+vi.mock('../redis.js', () => ({ visionDescriptionCache: {} }));
 
 // AttachmentProcessor now imports the real plainWebmAudioSniff module (not
 // mocked) so a plain video/webm's routing decision is exercised for real;
@@ -73,10 +93,6 @@ vi.mock('./MultimodalProcessor.js', () => ({
 // test.
 vi.mock('./multimodal/AudioProcessor.js', () => ({
   fetchAudioBuffer: (...args: unknown[]) => mockFetchAudioBuffer(...args),
-}));
-
-vi.mock('./multimodal/visionDescriptionValidity.js', () => ({
-  readValidCachedDescription: (...args: unknown[]) => mockReadValidCachedDescription(...args),
 }));
 
 describe('AttachmentProcessor', () => {
@@ -93,8 +109,6 @@ describe('AttachmentProcessor', () => {
     // test's fetch outcome from leaking into the next — the same leak
     // `mockGetSystemSetting.mockReturnValueOnce` above guards against.
     mockFetchAudioBuffer.mockReset();
-    mockReadValidCachedDescription.mockReset();
-    mockReadValidCachedDescription.mockResolvedValue(null);
     vi.useFakeTimers();
 
     mockPersonality = {
@@ -232,38 +246,63 @@ describe('AttachmentProcessor', () => {
       expect(mockDescribeImage).toHaveBeenCalledTimes(1);
     });
 
-    it('forwards the resolved vision provider and model to describeImage (cross-provider key)', async () => {
-      mockDescribeImage.mockResolvedValue('A cross-provider description');
+    it('forwards the bundle to the image walk, off the own plan and with no userApiKey', async () => {
+      mockDescribeImage.mockResolvedValue('A walked description');
+      const attachment = {
+        url: 'https://example.com/image.png',
+        contentType: 'image/png',
+        name: 'photo.png',
+        size: 1000,
+      };
+      const visionAuth = {
+        personality: mockPersonality,
+        mainProvider: AIProvider.OpenRouter,
+        mainApiKey: 'main-key',
+        isGuestMode: false,
+        userId: 'user-1',
+        apiKeyResolver: {} as never,
+      };
 
       await processAttachmentsParallel({
-        attachments: [
-          {
-            url: 'https://example.com/image.png',
-            contentType: 'image/png',
-            name: 'photo.png',
-            size: 1000,
-          },
-        ],
+        attachments: [attachment],
         referenceNumber: 1,
         personality: mockPersonality,
         isGuestMode: false,
-        userApiKey: 'vision-provider-key',
-        visionProvider: AIProvider.OpenRouter,
-        model: 'google/gemma-4-31b-it',
+        userApiKey: 'main-key',
+        visionAuth,
+        loggingContext: { userId: 'user-1' },
       });
 
-      // The resolved vision key/provider/model must reach describeImage so the
-      // reference path doesn't 401 on a cross-provider vision model.
-      expect(mockDescribeImage).toHaveBeenCalledWith(
-        expect.objectContaining({ url: 'https://example.com/image.png' }),
-        mockPersonality,
-        false,
-        'vision-provider-key',
-        expect.objectContaining({
-          provider: AIProvider.OpenRouter,
-          model: 'google/gemma-4-31b-it',
-        })
-      );
+      expect(mockProcessAttachments).toHaveBeenCalledWith([attachment], mockPersonality, {
+        isGuestMode: false,
+        loggingContext: { userId: 'user-1' },
+        visionAuth: { ...visionAuth, ownPlanVision: 'blocked' },
+      });
+      expect(mockProcessAttachments.mock.calls[0][2]).not.toHaveProperty('userApiKey');
+    });
+
+    it('forwards the main key, and no bundle, when there is no visionAuth', async () => {
+      mockDescribeImage.mockResolvedValue('A single-model description');
+      const attachment = {
+        url: 'https://example.com/image.png',
+        contentType: 'image/png',
+        name: 'photo.png',
+        size: 1000,
+      };
+
+      await processAttachmentsParallel({
+        attachments: [attachment],
+        referenceNumber: 1,
+        personality: mockPersonality,
+        isGuestMode: false,
+        userApiKey: 'main-key',
+      });
+
+      expect(mockProcessAttachments).toHaveBeenCalledWith([attachment], mockPersonality, {
+        isGuestMode: false,
+        loggingContext: {},
+        userApiKey: 'main-key',
+      });
     });
 
     it('should process voice message attachments', async () => {
@@ -1293,8 +1332,20 @@ describe('AttachmentProcessor', () => {
       requestId,
     });
 
-    it('emits the image failure through a logger bound to the requestId', async () => {
+    it('emits a processingFailed image through the logger bound to the requestId', async () => {
       mockDescribeImage.mockRejectedValue(new Error('Vision API failed'));
+
+      await processAttachmentsParallel(imageOptions('req-failed'));
+
+      expect(mockChildLogger.warn).toHaveBeenCalledWith(
+        { referenceNumber: 1, urlShape: 'example.com' },
+        'Image processing failed'
+      );
+      expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
+
+    it('emits the image failure through a logger bound to the requestId', async () => {
+      mockProcessAttachments.mockRejectedValueOnce(new Error('Vision API failed'));
 
       const promise = processAttachmentsParallel(imageOptions('req-image'));
       await vi.runAllTimersAsync();
@@ -1311,7 +1362,7 @@ describe('AttachmentProcessor', () => {
     });
 
     it('logs a Discord CDN attachment URL as its shape: no filename, no signed query', async () => {
-      mockDescribeImage.mockRejectedValue(new Error('Vision API failed'));
+      mockProcessAttachments.mockRejectedValueOnce(new Error('Vision API failed'));
       const options = imageOptions('req-leak');
 
       const promise = processAttachmentsParallel({
@@ -1409,9 +1460,21 @@ describe('AttachmentProcessor', () => {
       // withRetry raises its own warnings between attempts. Those are the lines
       // that say a paid call was retried, so leaving them on the module logger
       // would strand exactly the spend evidence next to a correlated failure.
-      mockDescribeImage.mockRejectedValue(new Error('Vision API failed'));
+      mockTranscribeAudio.mockRejectedValue(new Error('STT failed'));
 
-      const promise = processAttachmentsParallel(imageOptions('req-retry'));
+      const promise = processAttachmentsParallel({
+        ...imageOptions('req-retry'),
+        attachments: [
+          {
+            url: 'https://example.com/voice.ogg',
+            contentType: 'audio/ogg',
+            name: 'voice.ogg',
+            size: 5000,
+            isVoiceMessage: true,
+            duration: 5,
+          },
+        ],
+      });
       await vi.runAllTimersAsync();
       await promise;
 
@@ -1422,7 +1485,7 @@ describe('AttachmentProcessor', () => {
     it('uses the module logger when no requestId is threaded', async () => {
       // Legacy callers thread nothing; they must not pay for a child binding and
       // must keep logging exactly as before.
-      mockDescribeImage.mockRejectedValue(new Error('Vision API failed'));
+      mockProcessAttachments.mockRejectedValueOnce(new Error('Vision API failed'));
 
       const promise = processAttachmentsParallel(imageOptions());
       await vi.runAllTimersAsync();
@@ -1790,77 +1853,8 @@ describe('AttachmentProcessor', () => {
     });
   });
 
-  describe('visionUnavailable skip guard', () => {
-    it('skips describeImage for un-preprocessed reference images and renders undescribed', async () => {
-      mockDescribeImage.mockResolvedValue('should not be called');
-      const image = {
-        url: 'https://cdn.discordapp.com/attachments/1/2/unseen.png',
-        contentType: 'image/png',
-        name: 'unseen.png',
-        size: 1024,
-      };
-
-      const result = await processAttachmentsParallel({
-        attachments: [image],
-        referenceNumber: 1,
-        personality: mockPersonality,
-        isGuestMode: false,
-        visionUnavailable: true,
-      });
-
-      expect(mockDescribeImage).not.toHaveBeenCalled();
-      expect(rendered(result)).toEqual([
-        {
-          kind: 'image',
-          filename: 'unseen.png',
-          contentType: 'image/png',
-          source: undefined,
-          spoiler: undefined,
-          status: 'undescribed',
-        },
-      ]);
-    });
-
-    it('serves a valid canonical positive cache hit when visionUnavailable is true without calling describeImage', async () => {
-      mockDescribeImage.mockResolvedValue('should not be called');
-      mockReadValidCachedDescription.mockResolvedValueOnce({
-        description: 'A cached reference photo',
-        model: 'google/gemma-4-31b-it',
-      });
-      const image = {
-        id: '987654321098765432',
-        url: 'https://cdn.discordapp.com/attachments/1/2/cached-ref.png',
-        contentType: 'image/png',
-        name: 'cached-ref.png',
-        size: 1024,
-      };
-
-      const result = await processAttachmentsParallel({
-        attachments: [image],
-        referenceNumber: 1,
-        personality: mockPersonality,
-        isGuestMode: false,
-        visionUnavailable: true,
-      });
-
-      expect(mockDescribeImage).not.toHaveBeenCalled();
-      expect(mockReadValidCachedDescription).toHaveBeenCalledWith(
-        { attachmentId: '987654321098765432', url: image.url },
-        image
-      );
-      expect(rendered(result)).toEqual([
-        {
-          kind: 'image',
-          filename: 'cached-ref.png',
-          contentType: 'image/png',
-          source: undefined,
-          spoiler: undefined,
-          description: 'A cached reference photo',
-        },
-      ]);
-    });
-
-    it('still uses preprocessed image descriptions and processes voice/file attachments when visionUnavailable is true', async () => {
+  describe('preprocessed images beside voice and file attachments', () => {
+    it('uses the preprocessed description without a walk and still processes the voice and file', async () => {
       const preImage = {
         url: 'https://cdn.discordapp.com/attachments/1/2/cached.png',
         contentType: 'image/png',
@@ -1891,7 +1885,6 @@ describe('AttachmentProcessor', () => {
         referenceNumber: 1,
         personality: mockPersonality,
         isGuestMode: false,
-        visionUnavailable: true,
         preprocessedAttachments: [
           {
             type: AttachmentType.Image,

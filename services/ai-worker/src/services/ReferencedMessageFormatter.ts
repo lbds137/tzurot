@@ -6,7 +6,6 @@
  * Delegates attachment processing to AttachmentProcessor for parallel image/voice handling.
  */
 
-import { type AIProvider } from '@tzurot/common-types/constants/ai';
 import { TEXT_LIMITS } from '@tzurot/common-types/constants/discord';
 import { AttachmentType, CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -20,6 +19,7 @@ import { contentPreview } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { imageSource, attachmentSpoiler } from '@tzurot/common-types/utils/attachmentProvenance';
 import type { ProcessedAttachment } from './MultimodalProcessor.js';
+import type { ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
 import { batchResolveByDiscordIds } from './reference/BatchResolvers.js';
 import type { ResolvedPersona } from './reference/UserReferencePatterns.js';
 import {
@@ -65,11 +65,10 @@ const CONTEXTUAL_REFERENCES_INSTRUCTION = `<instruction>Messages the user's curr
 const CONTEXTUAL_REFERENCES_INSTRUCTION_REAL_MESSAGES = `<instruction>Messages the user's current message is replying to or quoting — read them only to understand what the user is responding to. A quote's role says who wrote it: role="assistant" is one of your own earlier lines (context, never a turn to continue or extend); role="user" is a person; role="character" is a different AI character — a conversation peer, not you and not the human you're replying to; role="bot" is a non-character bot or automated webhook. Respond to the user's current message. A stubbed quote's full text appears earlier in the conversation; any media description not shown in the quote itself also appears earlier in the conversation.</instruction>`;
 
 /**
- * Context for reference formatting. `userApiKey` is the key for
- * the VISION provider (resolved upstream), and `visionProvider`/`visionModel`
- * carry the cross-provider vision resolution so reference images use the correct
- * key+model instead of the raw main-model key. `sttDispatch` drives voice
- * transcription independently. `allPersonalityNames` (personalities seen in the
+ * Context for reference formatting. `visionAuth` carries the vision auth inputs
+ * so reference images walk the fallback chain and resolve their own key per
+ * tier; `userApiKey` (the main-model key) is used only when there is none.
+ * `sttDispatch` drives voice transcription independently. `allPersonalityNames` (personalities seen in the
  * visible history) enables the sibling-persona quote demotion in `deriveRefRole`
  * — without it a sibling's stamped-assistant quote renders as the responding
  * persona's own line. `requestId` is pure correlation: it never changes what is
@@ -79,14 +78,7 @@ const CONTEXTUAL_REFERENCES_INSTRUCTION_REAL_MESSAGES = `<instruction>Messages t
 interface ReferenceRenderContext {
   userApiKey?: string;
   sttDispatch?: SttDispatch;
-  visionProvider?: AIProvider;
-  visionModel?: string;
-  /**
-   * True when upstream vision auth failed fast or threw. Threaded to
-   * `AttachmentProcessor` so un-preprocessed reference images skip live vision
-   * calls and render `status: 'undescribed'`.
-   */
-  visionUnavailable?: boolean;
+  visionAuth?: ResolveVisionConfigOptions;
   allPersonalityNames?: Set<string>;
   requestId?: string;
   /**
@@ -572,8 +564,7 @@ export class ReferencedMessageFormatter {
       return [];
     }
 
-    const { userApiKey, sttDispatch, visionProvider, visionModel, visionUnavailable } =
-      renderContext ?? {};
+    const { userApiKey, sttDispatch, visionAuth } = renderContext ?? {};
     return processAttachmentsParallel({
       attachments: ref.attachments,
       referenceNumber: ref.referenceNumber,
@@ -583,9 +574,7 @@ export class ReferencedMessageFormatter {
       userApiKey,
       sttDispatch,
       authorRole: ref.authorRole,
-      visionProvider,
-      model: visionModel,
-      visionUnavailable,
+      visionAuth,
       requestId: renderContext?.requestId,
     });
   }

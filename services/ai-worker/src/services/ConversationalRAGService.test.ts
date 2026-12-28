@@ -25,12 +25,6 @@ import type { ApiKeyResolver } from './ApiKeyResolver.js';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { CONTENT_TYPES, AttachmentType } from '@tzurot/common-types/constants/media';
 
-// Mock the cross-provider vision resolver so we can assert resolveVisionAuth wiring
-// without exercising the real key-resolution path.
-const { mockResolveVisionConfig } = vi.hoisted(() => ({
-  mockResolveVisionConfig: vi.fn(),
-}));
-
 // The realMessagesEnabled rollout flag (PR 2.3). Hoisted so the mock factory
 // (which runs at import time) can close over a mutable flag — a plain `let`
 // initializes AFTER the factory would already need it. Defaults false so
@@ -148,9 +142,6 @@ const mockPersistBuiltReferences = vi.fn().mockResolvedValue(undefined);
 vi.mock('./context/referencePersistence.js', () => ({
   persistBuiltReferences: (...args: unknown[]) => mockPersistBuiltReferences(...args),
 }));
-vi.mock('./multimodal/visionAuthResolver.js', () => ({
-  resolveVisionConfig: mockResolveVisionConfig,
-}));
 // Fact-retrieval gate mocked so the wiring (personaId in, facts out) is
 // assertable without the flag/embedding/DB path. Default: no facts (existing
 // tests see facts: []).
@@ -241,53 +232,58 @@ describe('ConversationalRAGService', () => {
   });
 
   describe('cross-provider vision auth', () => {
-    it('resolves vision config once with the effective main provider + key when an apiKeyResolver is wired', async () => {
-      mockResolveVisionConfig.mockResolvedValue({
-        kind: 'resolved',
-        config: {
-          apiKey: 'vision-provider-key',
-          provider: AIProvider.OpenRouter,
-          model: 'google/gemma-4-31b-it',
-          source: 'user',
-          isGuestMode: false,
-        },
-      });
+    const imageAttachments: AttachmentMetadata[] = [
+      {
+        url: 'https://example.com/image.png',
+        contentType: CONTENT_TYPES.IMAGE_PNG,
+        name: 'photo.png',
+        size: 1024,
+      },
+    ];
+
+    it('threads the vision auth inputs to the image walk when an apiKeyResolver is wired', async () => {
+      const apiKeyResolver = {} as unknown as ApiKeyResolver;
       const serviceWithResolver = new ConversationalRAGService(
         mockPrisma,
         undefined,
         undefined,
-        {} as unknown as ApiKeyResolver
+        apiKeyResolver
       );
       const personality = createMockPersonality();
-      // Non-undefined so the `context.requestId` → vision-auth-bundle hop is
-      // observable here: it is the idempotency anchor the guest piggyback vision
-      // tier meters admission by, and this is the only test that runs the real
-      // `resolveRagVisionAuth` between the service and the mocked resolver.
-      const context = createMockContext({ requestId: 'req-sentinel-rag-service' });
+      // Non-undefined so the `context.requestId` hop is observable: it is the
+      // idempotency anchor the guest piggyback vision tier meters admission by.
+      const context = createMockContext({
+        requestId: 'req-sentinel-rag-service',
+        attachments: imageAttachments,
+      });
 
       await serviceWithResolver.generateResponse(personality, 'Hi', context, {
-        userApiKey: 'main-model-key', // z.ai main key — must NOT leak to the OpenRouter vision call
+        userApiKey: 'main-model-key', // z.ai main key, must NOT ride beside the bundle
         providerRoutingOptOut: false,
         keyProvenance: 'user',
         effectiveTier: 'paid',
         effectiveProvider: AIProvider.ZaiCoding,
       });
 
-      expect(mockResolveVisionConfig).toHaveBeenCalledTimes(1);
-      expect(mockResolveVisionConfig).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockProcessAttachments).toHaveBeenCalledWith(imageAttachments, personality, {
+        isGuestMode: false,
+        sttDispatch: undefined,
+        loggingContext: { userId: context.userId },
+        visionAuth: {
           personality,
           mainProvider: AIProvider.ZaiCoding,
           mainApiKey: 'main-model-key',
+          isGuestMode: false,
           userId: context.userId,
           requestId: 'req-sentinel-rag-service',
-        })
-      );
+          apiKeyResolver,
+        },
+      });
     });
 
-    it('does not resolve vision config when no apiKeyResolver is wired (legacy/degrade path)', async () => {
+    it('hands the main key to the single-model path when no apiKeyResolver is wired', async () => {
       const personality = createMockPersonality();
-      const context = createMockContext();
+      const context = createMockContext({ attachments: imageAttachments });
 
       // `service` (from beforeEach) is constructed without an apiKeyResolver.
       await service.generateResponse(personality, 'Hi', context, {
@@ -298,7 +294,12 @@ describe('ConversationalRAGService', () => {
         effectiveProvider: AIProvider.ZaiCoding,
       });
 
-      expect(mockResolveVisionConfig).not.toHaveBeenCalled();
+      expect(mockProcessAttachments).toHaveBeenCalledWith(imageAttachments, personality, {
+        isGuestMode: false,
+        sttDispatch: undefined,
+        userApiKey: 'main-model-key',
+        loggingContext: { userId: context.userId, apiKeySource: 'user' },
+      });
     });
   });
 
@@ -2634,7 +2635,6 @@ describe('ConversationalRAGService', () => {
     });
 
     it("resolves a reroll's vision auth as the payer", async () => {
-      mockResolveVisionConfig.mockResolvedValue({ kind: 'unavailable' });
       const serviceWithResolver = new ConversationalRAGService(
         mockPrisma,
         undefined,
@@ -2643,6 +2643,14 @@ describe('ConversationalRAGService', () => {
       );
       const context = createMockContext({
         reroll: { rowId: 'row-1', attemptId: 'attempt-1', payerUserId: 'operator-999' },
+        attachments: [
+          {
+            url: 'https://example.com/image.png',
+            contentType: CONTENT_TYPES.IMAGE_PNG,
+            name: 'photo.png',
+            size: 1024,
+          },
+        ],
       });
 
       await serviceWithResolver.generateResponse(createMockPersonality(), 'Test', context, {
@@ -2653,8 +2661,12 @@ describe('ConversationalRAGService', () => {
         effectiveProvider: AIProvider.ZaiCoding,
       });
 
-      expect(mockResolveVisionConfig).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: 'operator-999' })
+      expect(mockProcessAttachments).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({
+          visionAuth: expect.objectContaining({ userId: 'operator-999' }),
+        })
       );
     });
 
