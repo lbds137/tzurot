@@ -14,6 +14,7 @@ import { msToSnowflake } from '@tzurot/common-types/utils/snowflakeTime';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
 
 const {
+  mockClearUnstoredQuotes,
   mockForgetDeletedMessages,
   mockLockHistoryRows,
   mockMergeMessageMetadata,
@@ -23,6 +24,7 @@ const {
   mockLoggerWarn,
   mockLoggerError,
 } = vi.hoisted(() => ({
+  mockClearUnstoredQuotes: vi.fn(),
   mockForgetDeletedMessages: vi.fn(),
   mockLockHistoryRows: vi.fn(),
   mockMergeMessageMetadata: vi.fn(),
@@ -31,6 +33,10 @@ const {
   mockLoggerInfo: vi.fn(),
   mockLoggerWarn: vi.fn(),
   mockLoggerError: vi.fn(),
+}));
+
+vi.mock('./clearUnstoredQuotes.js', () => ({
+  clearUnstoredQuotes: mockClearUnstoredQuotes,
 }));
 
 vi.mock('./forgetDeletedMessages.js', () => ({
@@ -110,6 +116,7 @@ describe('applyLiveDeletes (unit)', () => {
     mockForgetDeletedMessages.mockImplementation((_p, ids: string[]) =>
       Promise.resolve(ids.length)
     );
+    mockClearUnstoredQuotes.mockResolvedValue(0);
     mockLockHistoryRows.mockResolvedValue(undefined);
     mockMergeMessageMetadata.mockResolvedValue('updated');
     mockJudgeMissingUserRows.mockResolvedValue({ kept: [], deferred: [], gone: [] });
@@ -1312,6 +1319,75 @@ describe('applyLiveDeletes (unit)', () => {
       ]);
       await applyLiveDeletes(deps, { channelId: CHANNEL_ID, deletedMessageIds: [origId] });
       expect(mockLoggerInfo).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('clearUnstoredQuotes handoff', () => {
+    it('passes exactly the unmatched ids and editHooks after forgetting matched rows', async () => {
+      const matchedId = sf(10);
+      const unmatched1 = sf(11);
+      const unmatched2 = sf(12);
+      const editHooks = {
+        writeMemoryContent: vi.fn().mockResolvedValue(true),
+        enqueueFactExtraction: vi.fn().mockResolvedValue(undefined),
+      };
+      const depsWithHooks: ApplyLiveDeletesDeps = { ...deps, editHooks };
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-matched',
+          role: MessageRole.Assistant,
+          discordMessageId: [matchedId],
+          messageMetadata: null,
+        },
+      ]);
+
+      const result = await applyLiveDeletes(depsWithHooks, {
+        channelId: CHANNEL_ID,
+        deletedMessageIds: [matchedId, unmatched1, unmatched2],
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [unmatched1, unmatched2],
+      });
+      expect(mockClearUnstoredQuotes).toHaveBeenCalledTimes(1);
+      expect(mockClearUnstoredQuotes).toHaveBeenCalledWith(
+        depsWithHooks.prisma,
+        [unmatched1, unmatched2],
+        editHooks
+      );
+      expect(mockForgetDeletedMessages.mock.invocationCallOrder[0]).toBeLessThan(
+        mockClearUnstoredQuotes.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('propagates errors from clearUnstoredQuotes after matched rows are forgotten', async () => {
+      const matchedId = sf(10);
+      const unmatchedId = sf(11);
+      mocks.prisma.conversationHistory.findMany.mockResolvedValueOnce([
+        {
+          id: 'row-matched',
+          role: MessageRole.Assistant,
+          discordMessageId: [matchedId],
+          messageMetadata: null,
+        },
+      ]);
+      mockClearUnstoredQuotes.mockRejectedValueOnce(new Error('quote clear failed'));
+
+      await expect(
+        applyLiveDeletes(deps, {
+          channelId: CHANNEL_ID,
+          deletedMessageIds: [matchedId, unmatchedId],
+        })
+      ).rejects.toThrow('quote clear failed');
+      expect(mockForgetDeletedMessages).toHaveBeenCalledWith(
+        deps.prisma,
+        ['row-matched'],
+        [],
+        undefined
+      );
     });
   });
 });

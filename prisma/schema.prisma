@@ -896,7 +896,8 @@ model ConversationHistory {
   // (it's only ever SELECTed whole and property-accessed in app code), so the
   // index was pure write-overhead — its pending-list flushes stalled inserts
   // multi-second under load (the gateway query_timeout incident). The deletion
-  // pass scans it, bounded by created_at, only when a deletion was found.
+  // pass scans it, bounded by created_at, when a deletion is found and for
+  // each live delete report holding an id the live-row lookup did not return.
   // Re-add only if a real containment query (@>, Prisma `path`/`has`) is introduced.
   // NOTE: idx_conversation_history_proxy_repost_deferral is a PARTIAL index on
   // (COALESCE(message_metadata->'proxyRepostDeferral'->>'lastCheckedAt', ''),
