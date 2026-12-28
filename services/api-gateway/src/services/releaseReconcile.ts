@@ -22,7 +22,7 @@
  * - reopenTransientFailures — the bounded retry case (a failed_transient
  *   delivery row is a bot-client-side hiccup, not a recipient-side one, so it
  *   is re-opened to pending inside a bounded time window rather than left
- *   terminal).
+ *   terminal, skipped when a newer release has a delivery row for that user).
  * - reopenBotLevelFailures — the one-retry case (a failed_bot_level row means
  *   the bot itself was blocked, not the recipient; it is re-opened to pending
  *   once, at least BOT_LEVEL_RETRY_DELAY_MS after its attempt and inside the
@@ -57,6 +57,12 @@ import {
   eligibleThresholds,
   resolvePreviousDms,
 } from './releaseBroadcast.js';
+import {
+  reopenSupersededSafeDeliveries,
+  terminalizeSupersededRows,
+  type PendingRecipientRow,
+  type ReopenSummary,
+} from './releaseSupersession.js';
 
 const logger = createLogger('ReleaseReconcile');
 
@@ -268,9 +274,21 @@ export const TRANSIENT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const BOT_LEVEL_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
 
 /**
+ * Per-run ceiling on candidate releases the transient-failure pass considers,
+ * newest first. Mirrors MAX_BOT_LEVEL_REOPENS_PER_RUN. Candidate selection runs
+ * before per-candidate supersession filtering (Prisma cannot correlate a
+ * release's own createdAt inside one outer where), so a superseded-only
+ * release occupies a candidate slot until it ages out of the 24h window.
+ */
+export const MAX_TRANSIENT_REOPENS_PER_RUN = 10;
+
+/**
  * Per-run ceiling on candidate releases the bot-level pass considers, newest
  * first. The sweep heals at most MAX_RESWEEPS_PER_RUN per run, so reopening more
  * than that defers the rest to later runs and logs the sweep's cap error.
+ * Candidate selection runs before per-candidate supersession filtering (see
+ * MAX_TRANSIENT_REOPENS_PER_RUN), so a superseded-only release occupies a slot
+ * until it ages out of the 24h window.
  */
 export const MAX_BOT_LEVEL_REOPENS_PER_RUN = 10;
 
@@ -286,58 +304,40 @@ function retryWindow(now: number): { gte: Date; lt: Date } {
   };
 }
 
-export interface TransientReopenSummary {
-  announcementsReopened: number;
-  rowsReopened: number;
-}
-
 /**
  * Re-open failed_transient release deliveries so the incomplete-broadcast
  * sweep re-enqueues them: a failed_transient row is bot-client-side (rate
  * limit, network, 5xx), not a recipient-side terminal outcome, so it must
- * not stay permanently un-retried.
+ * not stay permanently un-retried. Rows whose user already has a delivery row
+ * for a newer release are skipped so an older retry never sends stale notes
+ * or deletes a newer standing DM.
  */
-export async function reopenTransientFailures(
-  prisma: PrismaClient
-): Promise<TransientReopenSummary> {
+export async function reopenTransientFailures(prisma: PrismaClient): Promise<ReopenSummary> {
   const createdAt = retryWindow(Date.now());
-  // Announcement FIRST. A crash between the two writes then leaves an
-  // incomplete announcement with no pending rows, which the wedge sweep
-  // re-stamps and the next run re-opens; the reverse order would strand
-  // pending rows under a completed announcement, which nothing re-heals.
-  const announcements = await prisma.releaseAnnouncement.updateMany({
-    where: {
-      createdAt,
-      completedAt: { not: null },
-      deliveries: { some: { status: 'failed_transient' } },
-    },
-    data: { completedAt: null },
-  });
+  const owed = { status: 'failed_transient' as const };
   // Back to pending so the heal path's eligibility re-check, previous-DM
   // resolution and re-enqueue apply unchanged, and the worker's pending
   // pre-filter and the /deliveries pending-only guard accept the retry.
   // errorCode cleared: the schema documents it as null unless status is
-  // failed_*.
-  const rows = await prisma.releaseDeliveryLog.updateMany({
-    where: { status: 'failed_transient', release: { createdAt } },
-    data: { status: 'pending', errorCode: null },
+  // failed_*. completedAt is omitted from candidateWhere so already-incomplete
+  // announcements still have their unsuperseded failed_transient rows reopened.
+  const result = await reopenSupersededSafeDeliveries(prisma, {
+    candidateWhere: { createdAt, deliveries: { some: owed } },
+    owed,
+    rowUpdateData: { status: 'pending', errorCode: null },
+    take: MAX_TRANSIENT_REOPENS_PER_RUN,
   });
-  if (rows.count > 0) {
+  if (result.rowsReopened > 0) {
     logger.info(
       {
-        announcementsReopened: announcements.count,
-        rowsReopened: rows.count,
+        announcementsReopened: result.announcementsReopened,
+        rowsReopened: result.rowsReopened,
         windowMs: TRANSIENT_RETRY_WINDOW_MS,
       },
       'Re-opened failed_transient release deliveries for retry'
     );
   }
-  return { announcementsReopened: announcements.count, rowsReopened: rows.count };
-}
-
-export interface BotLevelReopenSummary {
-  announcementsReopened: number;
-  rowsReopened: number;
+  return result;
 }
 
 /**
@@ -353,59 +353,29 @@ export interface BotLevelReopenSummary {
  * reopening are one write. A second bot-level failure stays terminal because
  * the marker is already non-null and the where-clause no longer matches it.
  */
-export async function reopenBotLevelFailures(prisma: PrismaClient): Promise<BotLevelReopenSummary> {
+export async function reopenBotLevelFailures(prisma: PrismaClient): Promise<ReopenSummary> {
   const now = Date.now();
   const createdAt = retryWindow(now);
   const attemptedAt = { lt: new Date(now - BOT_LEVEL_RETRY_DELAY_MS) };
   const owed = { status: 'failed_bot_level' as const, botLevelRetriedAt: null, attemptedAt };
-  const candidates = await prisma.releaseAnnouncement.findMany({
-    where: { createdAt, completedAt: { not: null }, deliveries: { some: owed } },
-    select: { id: true, createdAt: true },
-    orderBy: { createdAt: 'desc' },
+  const result = await reopenSupersededSafeDeliveries(prisma, {
+    candidateWhere: { createdAt, completedAt: { not: null }, deliveries: { some: owed } },
+    owed,
+    rowUpdateData: { status: 'pending', errorCode: null, botLevelRetriedAt: new Date(now) },
     take: MAX_BOT_LEVEL_REOPENS_PER_RUN,
   });
-
-  let announcementsReopened = 0;
-  let rowsReopened = 0;
-  for (const candidate of candidates) {
-    // Superseded rows are skipped: resolvePreviousDms picks the newest standing
-    // DM from any OTHER release, so an older release's late retry would delete
-    // the newer note. ANY delivery row for a newer release excludes the user,
-    // whatever its status.
-    const eligible = {
-      ...owed,
-      user: {
-        releaseDeliveries: { none: { release: { createdAt: { gt: candidate.createdAt } } } },
-      },
-    };
-    // Announcement FIRST, for the same crash-ordering reason as
-    // reopenTransientFailures: a crash between the writes leaves an incomplete
-    // announcement with no pending rows (healed by the wedge sweep and
-    // re-opened next run), where the reverse order would strand pending rows
-    // under a completed announcement that nothing re-heals.
-    const announcements = await prisma.releaseAnnouncement.updateMany({
-      where: { id: candidate.id, completedAt: { not: null }, deliveries: { some: eligible } },
-      data: { completedAt: null },
-    });
-    const rows = await prisma.releaseDeliveryLog.updateMany({
-      where: { releaseId: candidate.id, ...eligible },
-      data: { status: 'pending', errorCode: null, botLevelRetriedAt: new Date(now) },
-    });
-    announcementsReopened += announcements.count;
-    rowsReopened += rows.count;
-  }
-  if (rowsReopened > 0) {
+  if (result.rowsReopened > 0) {
     logger.info(
       {
-        announcementsReopened,
-        rowsReopened,
+        announcementsReopened: result.announcementsReopened,
+        rowsReopened: result.rowsReopened,
         windowMs: TRANSIENT_RETRY_WINDOW_MS,
         delayMs: BOT_LEVEL_RETRY_DELAY_MS,
       },
       'Re-opened failed_bot_level release deliveries for their one retry'
     );
   }
-  return { announcementsReopened, rowsReopened };
+  return result;
 }
 
 export interface ResweepSummary {
@@ -416,20 +386,14 @@ export interface ResweepSummary {
   capped: boolean;
 }
 
-interface PendingRecipientRow {
-  id: string;
-  userId: string;
-  user: { discordId: string };
-}
-
 /**
  * Heal announcements a crash left incomplete. Three branches per wedge:
  * zero ledger rows → stamp complete + error-log (never auto-re-blast; the
  * manual path is /admin broadcast); zero pending rows → stamp complete (the
  * transition loop and the completion stamp are separate writes, so a crash
  * between them orphans the release); pending rows → terminalize rows whose user is
- * no longer eligible (opted out or raised their level), then re-enqueue
- * the rest as fresh batches.
+ * no longer eligible (opted out or raised their level) or already has a row
+ * for a newer release, then re-enqueue the rest as fresh batches.
  *
  * Delivery semantics: this converts "report permanently lost → row silently
  * under-delivered forever" into at-least-once — a rare duplicate DM is the
@@ -446,7 +410,7 @@ export async function sweepIncompleteBroadcasts(
 
   const wedged = await prisma.releaseAnnouncement.findMany({
     where: { completedAt: null, createdAt: { lt: threshold } },
-    select: { id: true, version: true, body: true, level: true },
+    select: { id: true, version: true, body: true, level: true, createdAt: true },
     orderBy: { createdAt: 'asc' },
     take: MAX_RESWEEPS_PER_RUN + 1,
   });
@@ -528,7 +492,13 @@ async function terminalizeIneligibleRows(
 async function healAnnouncement(
   prisma: PrismaClient,
   queue: Queue,
-  announcement: { id: string; version: string; body: string; level: NotifyLevelValue }
+  announcement: {
+    id: string;
+    version: string;
+    body: string;
+    level: NotifyLevelValue;
+    createdAt: Date;
+  }
 ): Promise<{ kind: 'stamped' | 're-enqueued'; optedOut: number }> {
   const releaseId = announcement.id;
 
@@ -540,18 +510,26 @@ async function healAnnouncement(
     }),
   ]);
 
-  const { stillEligible, terminalizedCount } = await terminalizeIneligibleRows(
+  const { stillEligible: eligibleByPrefs, terminalizedCount } = await terminalizeIneligibleRows(
     prisma,
     announcement.level,
     pendingRows
+  );
+  // Terminalize rows superseded by a newer release so the announcement still
+  // completes without re-sending older notes or deleting a newer standing DM.
+  const { stillEligible, supersededCount } = await terminalizeSupersededRows(
+    prisma,
+    announcement.createdAt,
+    eligibleByPrefs
   );
 
   if (stillEligible.length === 0) {
     // Either a zombie (crash between the last transition and the completion
     // stamp), a zero-row orphan (crash before the ledger createMany), or
-    // every remaining row just terminalized as opted-out. Flip-guarded like
-    // stampCompletionIfFinal: a concurrent /deliveries report may have won —
-    // the loser logs nothing (the winner's path carries the record).
+    // every remaining row just terminalized as opted-out or superseded.
+    // Flip-guarded like stampCompletionIfFinal: a concurrent /deliveries
+    // report may have won — the loser logs nothing (the winner's path carries
+    // the record).
     const flip = await prisma.releaseAnnouncement.updateMany({
       where: { id: releaseId, completedAt: null },
       data: { completedAt: new Date() },
@@ -568,7 +546,7 @@ async function healAnnouncement(
       // gateway log is the durable record for resweep-healed completions.
       const summary = await computeCompletionSummary(prisma, releaseId);
       logger.warn(
-        { releaseId, ...summary },
+        { releaseId, ...summary, superseded: supersededCount },
         'Resweep stamped completion on a wedged announcement — full tally (no ops embed for resweep-healed blasts; the log is the record)'
       );
     }
@@ -578,6 +556,7 @@ async function healAnnouncement(
   const previousDms = await resolvePreviousDms(
     prisma,
     releaseId,
+    announcement.createdAt,
     stillEligible.map(row => row.userId)
   );
 
@@ -625,6 +604,7 @@ async function healAnnouncement(
       reEnqueued: stillEligible.length,
       batches,
       optedOut: terminalizedCount,
+      superseded: supersededCount,
     },
     'Re-enqueued pending deliveries for a wedged announcement'
   );
