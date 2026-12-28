@@ -1,11 +1,10 @@
 ---
 id: TASK-1520
 title: release:finalize and release:publish break on ordinary checkout states
-status: In Progress
-assignee:
-  - '@tzurot-b'
+status: Done
+assignee: []
 created_date: '2026-11-24T01:29:00Z'
-updated_date: '2026-12-28T04:50:10Z'
+updated_date: '2026-12-28T06:39:41Z'
 labels:
   - area:tooling
   - size:M
