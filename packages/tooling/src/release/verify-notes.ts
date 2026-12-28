@@ -11,8 +11,10 @@
  * all merged PRs exactly once — suitable for CI / pre-publish gating.
  */
 
+import { RELEASE_LEVEL_SECTIONS } from '@tzurot/common-types/constants/releaseNotes';
 import chalk from 'chalk';
 import { discoverPrevTag, tagTimestamp, listMergedPrsSince } from './github-prs.js';
+import { hasNonEmptyMajorSection } from './notes-format.js';
 
 export interface VerifyNotesOptions {
   from?: string;
@@ -78,6 +80,17 @@ export async function verifyNotes(options: VerifyNotesOptions): Promise<void> {
       process.stderr.write(`  #${n}\n`);
     }
     hasIssues = true;
+  }
+
+  if (hasNonEmptyMajorSection(input)) {
+    process.stderr.write(
+      chalk.yellow(
+        `\nWarning: notes contain a non-empty "${RELEASE_LEVEL_SECTIONS.major}" section. ` +
+          `${RELEASE_LEVEL_SECTIONS.major} is for USER-FACING breaks only — it classifies the release as major, ` +
+          `DMs every default-level user, and requires --broadcast-all on release:publish. ` +
+          `Move internal breaks under "Database Migrations" or deploy notes if they are not user-facing.\n`
+      )
+    );
   }
 
   if (!hasIssues) {

@@ -11,15 +11,17 @@ import { RELEASE_GIT_TIMEOUT_MS } from './constants.js';
 import type { MergedPr } from './notes-format.js';
 
 /**
- * Return the most recent tag reachable from HEAD. Typical output:
- * `v3.0.0-beta.103`.
+ * Return the most recent version tag (`v[0-9]*`) reachable from HEAD. Typical
+ * output: `v3.0.0-beta.103`. Scoping with `--match 'v[0-9]*'` excludes
+ * non-version tags reachable from HEAD.
  *
- * Throws a user-facing error if the repo has no tags — `git describe`'s
- * raw stderr is unhelpful for a first-time user of this command.
+ * Throws a user-facing error if no matching version tag exists —
+ * `git describe`'s raw stderr is unhelpful for a first-time user of this
+ * command.
  */
 export function discoverPrevTag(): string {
   try {
-    return execFileSync('git', ['describe', '--tags', '--abbrev=0'], {
+    return execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*'], {
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: RELEASE_GIT_TIMEOUT_MS,
@@ -29,6 +31,15 @@ export function discoverPrevTag(): string {
       'Could not discover a previous tag. Create a release tag first, or pass --from <tag> explicitly.'
     );
   }
+}
+
+/**
+ * Parse NUL-delimited path output from `git ... -z`. Filters empty trailing
+ * segments without calling `.trim()`, preserving leading/trailing whitespace
+ * and non-ASCII characters in filenames.
+ */
+function parseNulPathList(out: string): string[] {
+  return out === '' ? [] : out.split('\0').filter(p => p.length > 0);
 }
 
 /**
@@ -256,15 +267,12 @@ export function listRangeChangedFiles(fromTag: string, base: string): string[] |
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: RELEASE_GIT_TIMEOUT_MS,
     });
-    const out = execFileSync('git', ['diff', '--name-only', `${fromTag}..origin/${base}`], {
+    const out = execFileSync('git', ['diff', '--name-only', '-z', `${fromTag}..origin/${base}`], {
       timeout: RELEASE_GIT_TIMEOUT_MS,
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const trimmed = out.trim();
-    // An empty diff is a legitimate empty list, not a failure — `split` on ''
-    // would otherwise return [''].
-    return trimmed === '' ? [] : trimmed.split(/\r?\n/);
+    return parseNulPathList(out);
   } catch {
     return undefined;
   }
@@ -295,13 +303,12 @@ export function listTrackedVersionedPackageJsonPaths(base: string): string[] | u
   }
 
   try {
-    const out = execFileSync('git', ['ls-tree', '-r', '--name-only', `origin/${base}`], {
+    const out = execFileSync('git', ['ls-tree', '-r', '-z', '--name-only', `origin/${base}`], {
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: RELEASE_GIT_TIMEOUT_MS,
     });
-    const trimmed = out.trim();
-    const paths = trimmed === '' ? [] : trimmed.split(/\r?\n/);
+    const paths = parseNulPathList(out);
     const candidates = paths.filter(
       path =>
         (path === 'package.json' || path.endsWith('/package.json')) && !isBumpExcludedPath(path)

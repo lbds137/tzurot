@@ -79,6 +79,55 @@ export const SECTION_ORDER = [
   'Tests',
 ] as const;
 
+/**
+ * Inline HTML warning emitted under `### Breaking Changes` in drafted notes so
+ * the user-facing-only rule and `--broadcast-all` requirement surface before
+ * `release:publish`.
+ */
+export const BREAKING_CHANGES_DRAFT_COMMENT =
+  `<!-- WARNING: ${RELEASE_LEVEL_SECTIONS.major} is for USER-FACING breaks only ` +
+  `(classifies the release as major, DMs every default-level user, and requires --broadcast-all on release:publish). ` +
+  `Move internal breaks (schema renames, destructive migrations, deploy ordering) under "Database Migrations" or deploy notes, ` +
+  `and delete this comment (and the empty heading if nothing remains) before publishing. -->`;
+
+/** H3 category heading in Conventional-Changelog release notes. */
+const H3_HEADING_RE = /^###[ \t]+(\S.*)$/;
+/** The compare-link trailer line, excluded from every section by the classifier. */
+const TRAILER_RE = /^\*\*full changelog\*\*:/i;
+
+/**
+ * Return whether `notes` contains a non-empty H3 `Breaking Changes` section
+ * (trimmed, case-insensitive match on `RELEASE_LEVEL_SECTIONS.major`, ignoring
+ * blank lines and the `**Full Changelog**:` trailer).
+ *
+ * Mirrors `parseReleaseSections`/`hasSection` in
+ * `services/api-gateway/src/services/releaseNotes.ts` (keep in sync until
+ * TASK-1524 shares one parser). Counts any non-blank, non-trailer line —
+ * including HTML comments — as content so an unremoved draft comment fails
+ * safe at `release:publish` rather than leaking raw `<!-- ... -->` into
+ * Discord DMs.
+ */
+export function hasNonEmptyMajorSection(notes: string): boolean {
+  const majorHeading = RELEASE_LEVEL_SECTIONS.major.toLowerCase();
+  let inMajorSection = false;
+
+  for (const line of notes.split(/\r?\n/)) {
+    if (TRAILER_RE.test(line.trim())) {
+      continue;
+    }
+    const heading = H3_HEADING_RE.exec(line);
+    if (heading !== null) {
+      inMajorSection = heading[1].trim().toLowerCase() === majorHeading;
+      continue;
+    }
+    if (inMajorSection && line.trim() !== '') {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function parseConventional(title: string): ConventionalParts | null {
   const match = CONVENTIONAL_RE.exec(title);
   if (match === null) {
@@ -178,6 +227,10 @@ export function renderMarkdown(grouped: GroupedSections, options: RenderOptions)
     }
     lines.push(`### ${section}`);
     lines.push('');
+    if (section === RELEASE_LEVEL_SECTIONS.major) {
+      lines.push(BREAKING_CHANGES_DRAFT_COMMENT);
+      lines.push('');
+    }
     for (const item of items) {
       lines.push(item);
     }

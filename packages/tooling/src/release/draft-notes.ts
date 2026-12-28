@@ -10,6 +10,7 @@
  *   pnpm ops release:draft-notes > /tmp/notes.md
  */
 
+import { RELEASE_LEVEL_SECTIONS } from '@tzurot/common-types/constants/releaseNotes';
 import chalk from 'chalk';
 import { discoverPrevTag, tagTimestamp, listMergedPrsSince } from './github-prs.js';
 import { groupBySections, renderMarkdown } from './notes-format.js';
@@ -56,4 +57,17 @@ export function draftNotes(options: DraftNotesOptions): void {
         '.\n'
     )
   );
+
+  const breakingCount = grouped.sections.get(RELEASE_LEVEL_SECTIONS.major)?.length ?? 0;
+  if (breakingCount > 0) {
+    const prLabel = breakingCount === 1 ? 'PR' : 'PRs';
+    process.stderr.write(
+      chalk.yellow(
+        `Warning: ${breakingCount} ${prLabel} routed under "${RELEASE_LEVEL_SECTIONS.major}". ` +
+          `${RELEASE_LEVEL_SECTIONS.major} is for USER-FACING breaks only — it classifies the release as major, ` +
+          `DMs every default-level user, and requires --broadcast-all on release:publish. ` +
+          `Move internal breaks under "Database Migrations" or deploy notes before publishing.\n`
+      )
+    );
+  }
 }
