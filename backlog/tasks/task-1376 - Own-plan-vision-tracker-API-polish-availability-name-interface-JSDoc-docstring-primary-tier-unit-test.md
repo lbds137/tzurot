@@ -3,9 +3,10 @@ id: TASK-1376
 title: >-
   Own-plan vision tracker API polish: availability name, interface JSDoc,
   docstring, primary-tier unit test
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-09T22:32:00Z'
+updated_date: '2026-12-28T17:32:14Z'
 labels:
   - area:ai-worker
   - size:S

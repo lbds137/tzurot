@@ -3,9 +3,10 @@ id: TASK-1669
 title: >-
   RAG path resolves vision auth on every generateResponse, burning the daily
   VisionFallbackQuota on text-only turns
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T17:07:47Z'
+updated_date: '2026-12-28T17:31:58Z'
 labels:
   - area:ai-worker
   - size:M

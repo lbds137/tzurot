@@ -26,4 +26,6 @@ What: give the vision phase a per-message deadline (for example an AbortSignal s
 Acceptance: a test with every tier stalling shows the vision phase finishing under its budget with placeholders for the unfinished images; the job is not killed by the runtime clamp.
 
 Related (PR 2809 review): withParallelRetry waits for a whole attempt before retrying any failed item, so with the bound at 4 an attempt takes about ceil(N/4) walk-durations and a fast-failing audio or document item waits that long before its retry. A deadline design here should cover that path too.
+
+Wider since PR 3170 (2026-12-28; from reading the code, not observed): history, quoted and inline images in the reply path now walk the same tiers, one group after another, inside the reply's own LLM time budget. Stalled vision tiers there use up time the reply needs for its own model fallbacks. The deadline should cover that path as well (ragVisionAuth.ts, ConversationInputProcessor.ts, ReferencedMessageFormatter.ts), not only ImageDescriptionJob.
 <!-- SECTION:DESCRIPTION:END -->
