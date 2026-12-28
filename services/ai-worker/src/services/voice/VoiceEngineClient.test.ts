@@ -30,6 +30,47 @@ describe('VoiceEngineClient', () => {
     vi.restoreAllMocks();
   });
 
+  describe('deleteVoices', () => {
+    const ok = { ok: true, status: 200, json: vi.fn() };
+    const status = (code: number) => ({
+      ok: false,
+      status: code,
+      json: vi.fn().mockResolvedValue({ detail: 'boom' }),
+    });
+
+    it('sends DELETE with the encoded slug and resolves true on 2xx', async () => {
+      mockFetch.mockResolvedValue(ok);
+
+      await expect(client.deleteVoices('a b')).resolves.toBe(true);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://voice-engine:8000/v1/voices/a%20b',
+        expect.objectContaining({ method: 'DELETE' })
+      );
+    });
+
+    it('appends the encoded keep id as a query parameter', async () => {
+      mockFetch.mockResolvedValue(ok);
+
+      await client.deleteVoices('alpha', 'alpha_ab/cd');
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://voice-engine:8000/v1/voices/alpha?keep=alpha_ab%2Fcd',
+        expect.objectContaining({ method: 'DELETE' })
+      );
+    });
+
+    it.each([404, 405])('resolves false when the engine answers %i', async code => {
+      mockFetch.mockResolvedValue(status(code));
+
+      await expect(client.deleteVoices('alpha')).resolves.toBe(false);
+    });
+
+    it('throws VoiceEngineError on a 500', async () => {
+      mockFetch.mockResolvedValue(status(500));
+
+      await expect(client.deleteVoices('alpha')).rejects.toBeInstanceOf(VoiceEngineError);
+    });
+  });
+
   describe('transcribe', () => {
     it('should return parsed transcription on success', async () => {
       mockFetch.mockResolvedValue({

@@ -18,6 +18,7 @@
  */
 
 import type { Redis } from 'ioredis';
+import type { Queue } from 'bullmq';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
@@ -26,6 +27,7 @@ import {
   type UserCacheInvalidationService,
 } from '@tzurot/cache-invalidation';
 import { deleteAllAvatarVersions } from '../utils/avatarPaths.js';
+import { enqueueVoiceCleanup } from '../utils/voiceCleanupQueue.js';
 import { getOrCreateUserService } from './AuthMiddleware.js';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
 import { clearAllModeEndedMarkers } from './modeEndedStore.js';
@@ -49,6 +51,8 @@ export interface AccountEraserDeps {
   readonly userCacheInvalidation?: UserCacheInvalidationService;
   /** Channel-activation cache pub/sub — evicted when self-serve re-home clears departing user activations. */
   readonly channelActivationInvalidation?: ChannelActivationCacheInvalidationService;
+  /** AI queue the voice-cleanup job is enqueued on (deletes the erased characters' stored voices). */
+  readonly aiQueue?: Queue;
 }
 
 export interface AccountEraseOptions {
@@ -160,7 +164,7 @@ export class AccountEraserService {
    * the erase returned.
    */
   async cleanupOffDb(discordUserId: string, summary: OffDbCleanupTargets): Promise<boolean> {
-    const { redis, cacheInvalidationService, channelActivationInvalidation } = this.deps;
+    const { redis, cacheInvalidationService, channelActivationInvalidation, aiQueue } = this.deps;
     // Every task resolves to whether it succeeded; none reject. Failing loudly
     // here would abort the sibling tasks, and the account is already gone — the
     // right response to a failure is to record it, not to stop cleaning up.
@@ -214,8 +218,6 @@ export class AccountEraserService {
       // Avatars are served filesystem-first; without the unlink, deleted
       // characters' avatars stay publicly downloadable forever. (Re-homed
       // survivors aren't in `characterSlugs`, so their avatars stay.)
-      // This is the ONLY off-DB step with no self-healing fallback, which is
-      // why the audit ledger persists these slugs for the retry sweep.
       ...summary.characterSlugs.map(async slug => {
         try {
           await deleteAllAvatarVersions(slug, 'Account delete');
@@ -225,6 +227,10 @@ export class AccountEraserService {
           return false;
         }
       }),
+      // The avatar unlink and the voice cleanup are the off-DB steps with no
+      // self-healing fallback, which is why the audit ledger persists these
+      // slugs: the retry sweep replays both when either fails.
+      enqueueVoiceCleanup(aiQueue, summary.characterSlugs),
     ];
     const outcomes = await Promise.all(tasks);
     return outcomes.every(ok => ok);

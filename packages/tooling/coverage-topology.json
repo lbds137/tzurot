@@ -72,6 +72,20 @@
       ]
     },
     {
+      "id": "api-gateway:ai-worker:voice-cleanup",
+      "kind": "bullmq-job",
+      "producer": "api-gateway",
+      "consumer": "ai-worker",
+      "schemaRef": "voiceCleanupJobDataSchema",
+      "mechanism": "bullmq-contract",
+      "requiredTiers": [
+        "contract"
+      ],
+      "actualTiers": [
+        "contract"
+      ]
+    },
+    {
       "id": "api-gateway:bot-client:catalog-drift-alert",
       "kind": "bullmq-job",
       "producer": "api-gateway",

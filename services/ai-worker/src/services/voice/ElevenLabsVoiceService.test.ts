@@ -397,9 +397,11 @@ describe('ElevenLabsVoiceService', () => {
         ['v-old', testApiKey],
         ['v-unversioned', testApiKey],
       ]);
-      expect(mockDeleteVoice.mock.invocationCallOrder[1]).toBeLessThan(
-        mockCloneVoice.mock.invocationCallOrder[0]
-      );
+      const cloneOrder = mockCloneVoice.mock.invocationCallOrder[0];
+      expect(cloneOrder).toBeDefined();
+      mockDeleteVoice.mock.invocationCallOrder.forEach(order => {
+        expect(order).toBeLessThan(cloneOrder ?? 0);
+      });
       expect(mockListVoices).toHaveBeenCalledTimes(1);
     });
 

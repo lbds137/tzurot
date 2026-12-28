@@ -33,7 +33,7 @@ describe('generateCoverageTopology', () => {
     expect(routeSurfaces.every(s => s.consumer === 'api-gateway')).toBe(true);
   });
 
-  it('enumerates the eight payload-bearing BullMQ jobs (bullmq-contract)', () => {
+  it('enumerates the nine payload-bearing BullMQ jobs (bullmq-contract)', () => {
     const jobSurfaces = topology.surfaces.filter(s => s.kind === 'bullmq-job');
     // Build expected ids from the enum so a JobType value rename is caught.
     const expected = [
@@ -44,6 +44,7 @@ describe('generateCoverageTopology', () => {
       `api-gateway:bot-client:${JobType.RetentionNotifyDm}`,
       `api-gateway:bot-client:${JobType.CatalogDriftAlert}`,
       `api-gateway:ai-worker:${JobType.TtsRegenerate}`,
+      `api-gateway:ai-worker:${JobType.VoiceCleanup}`,
       `ai-worker:bot-client:${JobType.OwnerAlert}`,
     ].sort();
     expect(jobSurfaces.map(s => s.id).sort()).toEqual(expected);
@@ -124,7 +125,8 @@ describe('generateCoverageTopology', () => {
           'retentionNotifyDmJobDataSchema.safeParse(x);\n' +
           'catalogDriftAlertJobDataSchema.safeParse(x);\n' +
           'ownerAlertJobDataSchema.safeParse(x);\n' +
-          'ttsRegenerateJobDataSchema.safeParse(x);\n'
+          'ttsRegenerateJobDataSchema.safeParse(x);\n' +
+          'voiceCleanupJobDataSchema.safeParse(x);\n'
       );
       mkdirSync(dirname(producerPath), { recursive: true });
       // The broadcast surface keys off ITS OWN producer test — keep it REAL in
@@ -211,6 +213,29 @@ describe('generateCoverageTopology', () => {
       writeFileSync(
         ttsProducerPath,
         "import { handleTtsRegenerate } from './ttsRegenerate.js';\nhandleTtsRegenerate();\n"
+      );
+
+      // The voice-cleanup surface keys off its own producer test (the real enqueue helper).
+      const voiceCleanupProducerPath = join(
+        tmpRoot,
+        'services/api-gateway/src/utils/VoiceCleanupContract.producer.test.ts'
+      );
+      mkdirSync(dirname(voiceCleanupProducerPath), { recursive: true });
+      const voiceCleanupSurface = (root: string) =>
+        bullmqJobs(root).find(s => s.schemaRef === 'voiceCleanupJobDataSchema');
+      writeFileSync(
+        voiceCleanupProducerPath,
+        "import { enqueueVoiceCleanup } from './voiceCleanupQueue.js';\nenqueueVoiceCleanup();\n"
+      );
+      clearFileImportCache();
+      expect(voiceCleanupSurface(tmpRoot)?.actualTiers).toHaveLength(1);
+      clearFileImportCache();
+      writeFileSync(voiceCleanupProducerPath, "import { x } from './somethingElse.js';\n");
+      expect(voiceCleanupSurface(tmpRoot)?.actualTiers).toHaveLength(0);
+      clearFileImportCache();
+      writeFileSync(
+        voiceCleanupProducerPath,
+        "import { enqueueVoiceCleanup } from './voiceCleanupQueue.js';\nenqueueVoiceCleanup();\n"
       );
 
       // The owner-alert surface likewise gaps on its OWN circular producer.
