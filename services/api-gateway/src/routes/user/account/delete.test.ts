@@ -87,7 +87,10 @@ import { stubRouteResolvers } from '../../../test/shared-route-test-utils.js';
 import type { RouteDeps } from '../../routeDeps.js';
 
 const mockPrisma = {
-  user: { findUnique: vi.fn().mockResolvedValue({ isSuperuser: false }) },
+  user: {
+    findUnique: vi.fn().mockResolvedValue({ isSuperuser: false }),
+    findFirst: vi.fn(),
+  },
 };
 
 function makeDeps(overrides: Partial<RouteDeps> = {}): RouteDeps {
@@ -149,6 +152,8 @@ describe('Account Deletion Routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPrisma.user.findUnique.mockResolvedValue({ isSuperuser: false });
+    // The provider-key read before erase: a user with no audio keys, so the purge is 'done'.
+    mockPrisma.user.findFirst.mockResolvedValue({ id: 'user-uuid-123', apiKeys: [] });
     tokenServiceMock.peekAccountDeleteToken.mockResolvedValue(true);
     tokenServiceMock.consumeAccountDeleteToken.mockResolvedValue(true);
     tokenServiceMock.issueAccountDeleteToken.mockResolvedValue('acctdel_test-token-value');
@@ -270,6 +275,23 @@ describe('Account Deletion Routes', () => {
       expect(payload.summary.characterIds).toBeUndefined();
       expect(payload.summary.reHomedCharacterIds).toBeUndefined();
       expect(payload.summary.clearedChannelIds).toBeUndefined();
+      expect(payload.summary.providerVoicesIncomplete).toBe(false);
+      expect(payload.summary).not.toHaveProperty('providerVoicesCleanup');
+    });
+
+    it('reports providerVoicesIncomplete when a stored provider key cannot be decrypted', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'user-uuid-123',
+        apiKeys: [{ provider: 'elevenlabs', iv: 'zz', content: 'zz', tag: 'zz' }],
+      });
+      const deps = makeDeps();
+      const { req, res } = createMockReqRes(VALID_BODY);
+      await handleDeleteAccount(deps)(req, res, vi.fn());
+
+      const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(payload.success).toBe(true);
+      expect(payload.summary.providerVoicesIncomplete).toBe(true);
+      expect(payload.summary).not.toHaveProperty('providerVoicesCleanup');
     });
 
     it('best-effort cleanup failures never fail the response', async () => {

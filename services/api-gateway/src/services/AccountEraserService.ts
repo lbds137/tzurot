@@ -26,7 +26,10 @@ import {
   type ChannelActivationCacheInvalidationService,
   type UserCacheInvalidationService,
 } from '@tzurot/cache-invalidation';
+import { type AudioProviderId } from '@tzurot/common-types/types/audio-provider';
 import { deleteAllAvatarVersions } from '../utils/avatarPaths.js';
+import { resolveAudioProviderKeys } from '../utils/audioProviderKeyResolver.js';
+import { purgeProviderVoices } from '../utils/tzurotVoices.js';
 import { enqueueVoiceCleanup } from '../utils/voiceCleanupQueue.js';
 import { getOrCreateUserService } from './AuthMiddleware.js';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
@@ -73,6 +76,20 @@ export interface OffDbCleanupTargets {
   readonly clearedChannelIds?: string[];
 }
 
+/** Whether the provider-voice purge removed everything it could reach. */
+export type ProviderVoicesCleanup = 'done' | 'incomplete';
+
+/** Keys read before the user row goes; `unreadable` lists stored keys that failed to decrypt. */
+interface ReadProviderKeys {
+  readonly keys: Map<AudioProviderId, string>;
+  readonly unreadable: AudioProviderId[];
+}
+
+/** The deletion summary plus the provider-voice purge outcome. */
+export type AccountEraseResult = AccountDeletionSummary & {
+  readonly providerVoicesCleanup: ProviderVoicesCleanup;
+};
+
 export class AccountEraserService {
   constructor(private readonly deps: AccountEraserDeps) {}
 
@@ -82,6 +99,12 @@ export class AccountEraserService {
    * maps it to a 403). Off-DB steps are best-effort and never fail the erase —
    * the DB rows are already gone, and every off-DB effect self-heals or
    * TTL-expires.
+   *
+   * The bot-made provider voices are deleted from the user's own ElevenLabs and
+   * Mistral accounts after the DB erase. Their keys are read first, because the
+   * user row (and with it the keys) is gone once `deleteAccount` returns. The
+   * purge outcome is `providerVoicesCleanup` on the result; it is not folded into
+   * the reconciliation ledger, because that sweep has no keys to replay with.
    *
    * Returns **null** when a retention target failed the in-transaction
    * eligibility re-check (D4): they became active since the cohort was
@@ -93,12 +116,14 @@ export class AccountEraserService {
   // predicate to fail, because the user themselves asked. The overloads keep
   // that out of the delete route rather than making it null-check an outcome it
   // can never receive.
-  async erase(opts: AccountEraseOptions & { mode: 'self-serve' }): Promise<AccountDeletionSummary>;
+  async erase(opts: AccountEraseOptions & { mode: 'self-serve' }): Promise<AccountEraseResult>;
   async erase(
     opts: AccountEraseOptions & { mode: 'retention' }
-  ): Promise<AccountDeletionSummary | null>;
-  async erase(opts: AccountEraseOptions): Promise<AccountDeletionSummary | null> {
+  ): Promise<AccountEraseResult | null>;
+  async erase(opts: AccountEraseOptions): Promise<AccountEraseResult | null> {
     const { userId, discordUserId, mode, runContext = null } = opts;
+    // Read before deleteAccount removes the user row. The keys stay in memory only.
+    const providerKeys = await this.readProviderKeys(discordUserId);
     let summary: AccountDeletionSummary;
     try {
       summary = await new AccountDeletionService(this.deps.prisma).deleteAccount(
@@ -135,7 +160,16 @@ export class AccountEraserService {
       }
     }
 
-    const offDbOk = await this.cleanupOffDb(discordUserId, summary);
+    // The purge runs only after deleteAccount returned a summary. Its result stays
+    // out of offDbOk: the reconciliation sweep has no keys to replay it with.
+    const purge: Promise<ProviderVoicesCleanup> =
+      providerKeys === null
+        ? Promise.resolve('incomplete')
+        : purgeProviderVoices(providerKeys.keys);
+    const [offDbOk, providerVoicesCleanup] = await Promise.all([
+      this.cleanupOffDb(discordUserId, summary, mode),
+      purge,
+    ]);
 
     // Settle the audit row's reconciliation status (D15). A `failed` row is the
     // retry queue the reconciliation sweep drains — the erase itself still
@@ -149,7 +183,38 @@ export class AccountEraserService {
         logger.warn({ err: error }, 'Failed to settle purge-audit off-DB status');
       }
     }
-    return summary;
+    // A stored key that could not be decrypted is a provider the purge never reached,
+    // so the erase cannot report it done, whatever the readable keys' purge returned.
+    const unreadableKeys = providerKeys !== null && providerKeys.unreadable.length > 0;
+    return {
+      ...summary,
+      providerVoicesCleanup: unreadableKeys ? 'incomplete' : providerVoicesCleanup,
+    };
+  }
+
+  /**
+   * The user's provider keys for the post-erase purge, or null when they could
+   * not be read (the purge is then reported 'incomplete'). Logs the error name
+   * only, never a key. Never throws.
+   */
+  private async readProviderKeys(discordUserId: string): Promise<ReadProviderKeys | null> {
+    try {
+      const result = await resolveAudioProviderKeys(this.deps.prisma, discordUserId);
+      if ('errorResponse' in result) {
+        logger.warn(
+          { discordUserId, errorCode: result.errorResponse.error },
+          'Provider keys unreadable; provider voices not purged'
+        );
+        return null;
+      }
+      return { keys: result.keys, unreadable: result.unreadable };
+    } catch (error) {
+      logger.warn(
+        { discordUserId, errorName: error instanceof Error ? error.name : 'unknown' },
+        'Provider keys unreadable; provider voices not purged'
+      );
+      return null;
+    }
   }
 
   /**
@@ -162,8 +227,16 @@ export class AccountEraserService {
    * ledger records and what the reconciliation sweep re-runs against. Public
    * because that sweep replays exactly this work from a ledger row long after
    * the erase returned.
+   *
+   * `mode` is passed only by `erase`: the self-serve erase has no audit row, so
+   * its voice-cleanup enqueue gets retries. The replay passes nothing and keeps
+   * the single try.
    */
-  async cleanupOffDb(discordUserId: string, summary: OffDbCleanupTargets): Promise<boolean> {
+  async cleanupOffDb(
+    discordUserId: string,
+    summary: OffDbCleanupTargets,
+    mode?: AccountDeletionMode
+  ): Promise<boolean> {
     const { redis, cacheInvalidationService, channelActivationInvalidation, aiQueue } = this.deps;
     // Every task resolves to whether it succeeded; none reject. Failing loudly
     // here would abort the sibling tasks, and the account is already gone — the
@@ -229,8 +302,10 @@ export class AccountEraserService {
       }),
       // The avatar unlink and the voice cleanup are the off-DB steps with no
       // self-healing fallback, which is why the audit ledger persists these
-      // slugs: the retry sweep replays both when either fails.
-      enqueueVoiceCleanup(aiQueue, summary.characterSlugs),
+      // slugs: the retry sweep replays both when either fails. With no queue,
+      // enqueueVoiceCleanup returns false, which deliberately counts as a failed
+      // step: nothing was scheduled, so the audit row stays open for the sweep.
+      enqueueVoiceCleanup(aiQueue, summary.characterSlugs, { retry: mode === 'self-serve' }),
     ];
     const outcomes = await Promise.all(tasks);
     return outcomes.every(ok => ok);

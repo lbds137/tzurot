@@ -142,5 +142,7 @@ export const DeleteAccountResponseSchema = z.object({
     keptCharacterNames: z.array(z.string()).default([]),
     /** Number of owned shared characters re-homed to the holding account. */
     charactersReHomed: z.number().int().nonnegative().default(0),
+    /** True when some bot-made voice copies in the user's own ElevenLabs or Mistral account could not be removed. */
+    providerVoicesIncomplete: z.boolean().default(false),
   }),
 });

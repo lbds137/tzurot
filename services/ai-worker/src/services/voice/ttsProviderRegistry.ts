@@ -92,6 +92,11 @@ export const ttsProviderRegistry: TtsProviderRegistry = {
 /**
  * Drop the self-hosted provider's cached registrations for one slug, so the next
  * synthesis re-checks the engine. A no-op when no voice engine is configured.
+ *
+ * Clears only the cache of the process that runs it. With more than one ai-worker
+ * replica, another replica can keep a deleted copy cached until its own entry
+ * expires, which is `REGISTRATION_CACHE_TTL_MS` (30 minutes) in
+ * VoiceRegistrationService.ts, this provider's own registration cache.
  */
 export function forgetRegisteredVoices(slug: string): void {
   ensureInstances();

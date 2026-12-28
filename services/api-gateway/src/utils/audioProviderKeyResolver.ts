@@ -40,13 +40,19 @@ const AUDIO_PROVIDER_TO_AIPROVIDER: ReadonlyMap<AudioProviderId, AIProvider> = n
  * voice list — depends on the endpoint).
  *
  * Decryption failures for individual providers are logged and skipped (the
- * working keys still get returned). A user-not-found returns an
- * ErrorResponse, distinct from "user exists but has no keys."
+ * working keys still get returned), and each skipped provider is listed in
+ * `unreadable` so a caller that must know about every stored key (account
+ * erase) can tell "no key stored" from "stored but unreadable." A
+ * user-not-found returns an ErrorResponse, distinct from "user exists but has
+ * no keys."
  */
 export async function resolveAudioProviderKeys(
   prisma: PrismaClient,
   discordUserId: string
-): Promise<{ keys: Map<AudioProviderId, string> } | { errorResponse: ErrorResponse }> {
+): Promise<
+  | { keys: Map<AudioProviderId, string>; unreadable: AudioProviderId[] }
+  | { errorResponse: ErrorResponse }
+> {
   const aiProviders = Array.from(AUDIO_PROVIDER_TO_AIPROVIDER.values());
 
   const user = await prisma.user.findFirst({
@@ -65,6 +71,7 @@ export async function resolveAudioProviderKeys(
   }
 
   const keys = new Map<AudioProviderId, string>();
+  const unreadable: AudioProviderId[] = [];
   for (const [audioProviderId, aiProvider] of AUDIO_PROVIDER_TO_AIPROVIDER.entries()) {
     // Compare the Prisma-emitted provider string against the AIProvider enum
     // value's underlying string. Casting only the enum side; k.provider is
@@ -86,8 +93,9 @@ export async function resolveAudioProviderKeys(
         { err: error, discordUserId, provider: audioProviderId },
         'Failed to decrypt key — skipping this provider'
       );
+      unreadable.push(audioProviderId);
     }
   }
 
-  return { keys };
+  return { keys, unreadable };
 }

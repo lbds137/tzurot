@@ -32,9 +32,11 @@ import { ActionTokenService } from '../../../services/ActionTokenService.js';
 import {
   AccountDeletionService,
   SuperuserDeletionError,
-  type AccountDeletionSummary,
 } from '../../../services/AccountDeletionService.js';
-import { AccountEraserService } from '../../../services/AccountEraserService.js';
+import {
+  AccountEraserService,
+  type AccountEraseResult,
+} from '../../../services/AccountEraserService.js';
 
 const logger = createLogger('account-delete');
 
@@ -156,7 +158,7 @@ export const handleDeleteAccount = (deps: RouteDeps): RequestHandler =>
       return;
     }
 
-    let summary: AccountDeletionSummary;
+    let summary: AccountEraseResult;
     try {
       // self-serve mode: re-homes shared characters to the holding account
       // (closed to new users, no Discord ID retained) and deletes unused
@@ -181,7 +183,18 @@ export const handleDeleteAccount = (deps: RouteDeps): RequestHandler =>
       characterIds: _ids,
       reHomedCharacterIds: _reHomedIds,
       clearedChannelIds: _clearedChannelIds,
+      providerVoicesCleanup,
       ...clientSummary
     } = summary;
-    sendCustomSuccess(res, { success: true, summary: clientSummary }, StatusCodes.OK);
+    sendCustomSuccess(
+      res,
+      {
+        success: true,
+        summary: {
+          ...clientSummary,
+          providerVoicesIncomplete: providerVoicesCleanup === 'incomplete',
+        },
+      },
+      StatusCodes.OK
+    );
   });
