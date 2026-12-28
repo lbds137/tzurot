@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-28T10:23:20Z'
-updated_date: '2026-12-28T13:19:25Z'
+updated_date: '2026-12-28T14:42:19Z'
 labels:
   - area:api-gateway
   - area:voice
@@ -41,6 +41,15 @@ created: 2026-12-28T13:19:25Z
 ---
 
 Owner rulings 2026-12-28: (1) no upload notice line. The Terms already say people are responsible for the voice audio they upload, so that part of this task is dropped and its acceptance clause no longer applies. (2) At erase, delete the voices the bot made in the user own ElevenLabs or Mistral account, for self-serve deletions and inactivity removals alike, and say so in the reply when some could not be removed. (3) The one-time re-clone per character after the next release is fine; it needs one line in the release notes.
+
+---
+
+author: tzurot
+created: 2026-12-28T14:42:19Z
+
+---
+
+Part B is PR 3167; its review passed with six lows. One needs an answer in part D: on a self-serve account deletion a failed enqueue of the voice cleanup is only logged, because only retention purges have an audit row for the reconciliation sweep to retry, so those voice files would stay on the voice engine.
 
 ---
 <!-- COMMENTS:END -->
