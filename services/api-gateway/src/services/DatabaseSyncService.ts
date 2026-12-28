@@ -427,7 +427,7 @@ export class DatabaseSyncService {
       devBoundDeletes: PendingDelete[];
       prodBoundDeletes: PendingDelete[];
       syncTombstones: Map<string, Date>;
-      skewSchemas?: Awaited<ReturnType<typeof loadSkewSchemas>>;
+      skewSchemas: Awaited<ReturnType<typeof loadSkewSchemas>>;
       warnings: string[];
     }
   ): Promise<{ devToProd: number; prodToDev: number; conflicts: number; deleted: number }> {
