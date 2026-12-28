@@ -1,10 +1,10 @@
 ---
 id: TASK-1633
 title: Exit code 4 for unmeasured file count (release:range)
-status: To Do
+status: Ruled Out
 assignee: []
 created_date: '2026-12-03T00:46:17Z'
-updated_date: '2026-12-03T02:58:30Z'
+updated_date: '2026-12-28T08:47:31Z'
 labels:
   - area:tooling
   - size:M
@@ -23,3 +23,9 @@ Acceptance: release:range exits 4 when the diff is unmeasurable and runtime is u
 Promote when: a machine consumer actually needs to distinguish the unmeasured case, or the next release hits a hot unmeasured range.
 Source: TASK-1411 PR #2869 residue (review rounds 3-5). Declined for the terminal batch: a behavior change, wrong place for a soft-cap-exceeded PR.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Ruled out: no machine consumer reads exit code 4 from release:range; the unmeasured diff check already prints a stderr warning, and the exit-0 contract is documented in rangeCutSignal, the release skill, and OPS_CLI_REFERENCE.md.
+<!-- SECTION:NOTES:END -->
