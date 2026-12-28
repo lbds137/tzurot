@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T13:32:19Z'
-updated_date: '2026-12-28T13:19:31Z'
+updated_date: '2026-12-28T13:34:00Z'
 labels:
   - area:docs
   - size:S
@@ -44,6 +44,15 @@ created: 2026-12-28T13:19:31Z
 ---
 
 Owner ruling 2026-12-28: all three wordings approved: both directions as written above; the Memory bullet says forgotten memories stop being used at once and are erased after about 30 days; the nearby-people paragraph as drafted. Check each sentence against the code before publishing. The block-outlives-deletion sentence was not part of the question and still needs its wording approved.
+
+---
+
+author: tzurot
+created: 2026-12-28T13:33:59Z
+
+---
+
+Code check 2026-12-28 (reads on develop, not run). Both directions: holds; retrieval filters persona and character, not channel (PgvectorQueryBuilder). Forgotten memories: holds for memories (30 days in constants/timing.ts, daily job, on in production per planning/now.md); say it of memories only, because facts are hidden and their rows kept. Two sentences need more than was approved: (a) People nearby: in an activated channel a plain message makes the character reply, which does create an account (PersonalityTriggerProcessor resolves the activated character with no mention); the messages also go to the AI provider; and voice messages from anyone in a readable channel are transcribed when the voice setting is on (VoiceMessageProcessor asks for no character). Revised wording is with the owner. (b) A fact drawn from a forgotten memory is hidden along with it: not true of locked or corrected facts. Same PR: the last line of EXPORT_NOTES in AccountExportAssembler.ts still says a forgotten memory stays stored until its persona, character or account is deleted; it is now erased after about 30 days, and only the fact half is still right.
 
 ---
 <!-- COMMENTS:END -->
