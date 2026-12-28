@@ -1,14 +1,13 @@
 ---
 id: TASK-358
 title: Redaction allowlist is coupled to the codegen header set
-status: To Do
+status: Deferred
 assignee: []
-created_date: '2026-07-30 14:26'
-updated_date: '2026-08-04 13:56'
+created_date: '2026-07-30T14:26:00Z'
+updated_date: '2026-12-28T12:43:58Z'
 labels:
-  - 'size:S'
-  - 'area:clients'
-  - 'state:dependent'
+  - size:S
+  - area:clients
 dependencies: []
 priority: medium
 ordinal: 358000
@@ -47,3 +46,9 @@ appears (grep: callers of `callGateway` not in `_generated/` or
 
 Surfaced 2026-07-30 by #1871 rounds 4+5 review (non-blocking in both).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Deferred trigger: after:2027-03-15 - review date; the event line (a callGateway caller outside the generated clients, or a new header in the codegen template) rides alongside. Checked 2026-12-28: no such caller exists in services or packages.
+<!-- SECTION:NOTES:END -->
