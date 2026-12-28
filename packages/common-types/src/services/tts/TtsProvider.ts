@@ -99,10 +99,17 @@ export interface TtsCapabilities {
  */
 export interface TtsContext {
   /**
-   * Personality slug — always required. Acts as cache key (in-memory provider
-   * caches) AND as the lookup handle for the gateway's voice-references endpoint.
+   * Personality slug — always required. The lookup handle for the gateway's
+   * voice-references endpoint, and with `voiceVersion` the key of provider
+   * voice copies and caches.
    */
   slug: string;
+  /**
+   * Version of the voice sample this call must speak with
+   * (`computeVoiceVersion` of its bytes). Required so that a missing version is
+   * a compile error rather than a fallback to the slug alone.
+   */
+  voiceVersion: string;
   /**
    * BYOK API key if the provider needs it (ElevenLabs, Mistral). Undefined
    * for self-hosted (which uses VOICE_ENGINE_URL infra config instead).

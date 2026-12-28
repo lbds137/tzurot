@@ -6,8 +6,9 @@
  * in-memory TTL cache, negative cache, and in-flight dedup.
  *
  * Voice lifecycle:
- * 1. First TTS for personality slug: fetch reference audio from gateway,
- *    clone via ElevenLabs /v1/voices/add → cache voice_id
+ * 1. First TTS for a slug + sample version: fetch reference audio from gateway,
+ *    delete the account's superseded copies of the slug, clone via ElevenLabs
+ *    /v1/voices/add → cache voice_id
  * 2. Subsequent TTS: return cached voice_id (30-min TTL)
  * 3. Cache miss after expiry: list user's voices → find by name → re-cache
  *    (no re-clone — cloned voices persist in ElevenLabs account)
@@ -17,12 +18,13 @@
  *
  * `findExistingVoice` is the lookup-only entry point: step 2 or 3, never step 1.
  *
- * Voice naming: "tzurot-{slug}" — identifiable in ElevenLabs dashboard.
+ * Voice naming: "tzurot-{slug}_{version}" — identifiable in ElevenLabs dashboard.
  */
 
 import { TTS_VOICE_NAME_PREFIX } from '@tzurot/common-types/constants/ai';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
+import { buildTtsVoiceName, buildVoiceKey } from '@tzurot/common-types/utils/ttsVoiceKey';
 import { withRetry, RetryError } from '../../utils/retry.js';
 import { CloneCacheKernel } from './CloneCacheKernel.js';
 import {
@@ -34,6 +36,7 @@ import {
   type ElevenLabsVoiceInfo,
 } from './ElevenLabsClient.js';
 import { isDeterministicFailure } from './deterministicFailure.js';
+import { deleteSupersededVoices } from './supersededVoices.js';
 import { fetchVoiceReference } from './voiceReferenceHelper.js';
 
 const logger = createLogger('ElevenLabsVoiceService');
@@ -47,7 +50,8 @@ const CACHE_MAX_SIZE = 200;
 /**
  * Global budget for the voice-list retries. The check runs only before an
  * attempt starts, and one list call can take up to 15 s, so the worst case is
- * about 30 s. Not pinned by a test.
+ * about 30 s. The retries run inside ElevenLabsTtsProvider's `evictionLock`,
+ * so every other key's prepare waits that long too. Not pinned by a test.
  */
 const LIST_GLOBAL_TIMEOUT_MS = 20_000;
 
@@ -69,19 +73,19 @@ export class ElevenLabsVoiceService {
   });
 
   /**
-   * Ensure a voice is cloned for the given personality slug.
+   * Ensure a voice is cloned for the given personality slug and sample version.
    *
    * @returns The ElevenLabs voice_id to use for TTS
    * @throws ElevenLabsVoiceListUnavailableError if the account list cannot be read (no clone attempted)
    * @throws Error if reference audio cannot be fetched or clone fails
    */
-  async ensureVoiceCloned(slug: string, apiKey: string): Promise<string> {
-    const cacheKey = this.buildCacheKey(slug, apiKey);
+  async ensureVoiceCloned(slug: string, version: string, apiKey: string): Promise<string> {
+    const cacheKey = this.buildCacheKey(buildVoiceKey(slug, version), apiKey);
 
     return this.cloneCache.resolve({
       cacheKey,
       describe: `ElevenLabs voice clone for "${slug}"`,
-      work: () => this.doEnsureCloned(slug, apiKey),
+      work: () => this.doEnsureCloned(slug, version, apiKey),
       classifyFailure: (error, reason) => {
         // Rate limit (429) is transient — don't negatively cache
         if (error instanceof ElevenLabsApiError && error.isRateLimited) {
@@ -90,7 +94,8 @@ export class ElevenLabsVoiceService {
         }
         if (error instanceof ElevenLabsVoiceListUnavailableError) {
           // No clone was attempted. Cache for the usual 5 min so an outage does
-          // not repeat the list retries on every reply.
+          // not repeat the list retries on every reply. Includes a list 429,
+          // which arrives wrapped; only a clone 429 goes uncached above.
           logger.warn(
             { slug, reason },
             'ElevenLabs voice list unavailable — no clone attempted, cached for 5 min'
@@ -122,13 +127,15 @@ export class ElevenLabsVoiceService {
    *
    * @throws Error when the account holds no such voice; list errors propagate
    */
-  async findExistingVoice(slug: string, apiKey: string): Promise<string> {
-    const cached = this.cloneCache.getCached(this.buildCacheKey(slug, apiKey));
+  async findExistingVoice(slug: string, version: string, apiKey: string): Promise<string> {
+    const cached = this.cloneCache.getCached(
+      this.buildCacheKey(buildVoiceKey(slug, version), apiKey)
+    );
     if (cached !== null) {
       return cached;
     }
 
-    const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
+    const voiceName = buildTtsVoiceName(slug, version);
     const voices = await elevenLabsListVoices(apiKey);
     const existing = voices.find(v => v.name === voiceName);
     if (existing === undefined) {
@@ -138,12 +145,12 @@ export class ElevenLabsVoiceService {
     return existing.voiceId;
   }
 
-  private async doEnsureCloned(slug: string, apiKey: string): Promise<string> {
-    const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
+  private async doEnsureCloned(slug: string, version: string, apiKey: string): Promise<string> {
+    const voiceName = buildTtsVoiceName(slug, version);
 
     // 1. List voices → find existing → cache & return. A failed list throws
     // ElevenLabsVoiceListUnavailableError: no clone is attempted without the list.
-    // Captured here for eviction fallback if clone hits voice limit (step 3)
+    // Also used to find superseded copies (step 3) and eviction candidates (step 4)
     const voices = await this.listVoicesWithRetry(slug, apiKey);
     const existing = voices.find(v => v.name === voiceName);
     if (existing !== undefined) {
@@ -152,10 +159,18 @@ export class ElevenLabsVoiceService {
     }
 
     // 2. Fetch reference audio from api-gateway
-    const { audioBuffer, contentType } = await fetchVoiceReference(slug);
+    const { audioBuffer, contentType } = await fetchVoiceReference(slug, version);
     const description = `Auto-cloned by Tzurot for personality "${slug}"`;
 
-    // 3. Clone — with eviction fallback on voice limit error
+    // 3. Delete superseded copies of this slug first, so the clone takes no extra slot
+    const remaining = await deleteSupersededVoices({
+      voices,
+      slug,
+      currentName: voiceName,
+      deleteVoice: voice => elevenLabsDeleteVoice(voice.voiceId, apiKey),
+    });
+
+    // 4. Clone — with eviction fallback on voice limit error
     try {
       logger.info({ slug, audioSize: audioBuffer.length }, 'Cloning voice via ElevenLabs');
       const { voiceId } = await elevenLabsCloneVoice({
@@ -174,7 +189,7 @@ export class ElevenLabsVoiceService {
         return this.evictAndClone({
           slug,
           apiKey,
-          voices,
+          voices: remaining,
           voiceName,
           audioBuffer,
           contentType,
@@ -210,8 +225,8 @@ export class ElevenLabsVoiceService {
       if (v.name === voiceName) {
         return false;
       }
-      const candidateSlug = v.name.slice(TTS_VOICE_NAME_PREFIX.length);
-      const candidateKey = `${candidateSlug}:${keyDigest}`;
+      const candidateVoiceKey = v.name.slice(TTS_VOICE_NAME_PREFIX.length);
+      const candidateKey = `${candidateVoiceKey}:${keyDigest}`;
       return !this.cloneCache.has(candidateKey) && !this.cloneCache.hasInflight(candidateKey);
     });
 
@@ -247,10 +262,10 @@ export class ElevenLabsVoiceService {
       }
     }
 
-    // Clear any stale negative cache for the evicted voice's slug so it can be
+    // Clear any stale negative cache for the evicted voice's key so it can be
     // re-cloned immediately if requested (rather than waiting for 5-min expiry)
-    const victimSlug = victim.name.slice(TTS_VOICE_NAME_PREFIX.length);
-    this.cloneCache.deleteNegative(`${victimSlug}:${keyDigest}`);
+    const victimVoiceKey = victim.name.slice(TTS_VOICE_NAME_PREFIX.length);
+    this.cloneCache.deleteNegative(`${victimVoiceKey}:${keyDigest}`);
 
     // Retry clone
     const { voiceId } = await elevenLabsCloneVoice({
@@ -294,9 +309,9 @@ export class ElevenLabsVoiceService {
     }
   }
 
-  /** Build a cache key that includes the API key digest (different users = different entries) */
-  private buildCacheKey(slug: string, apiKey: string): string {
-    return `${slug}:${this.getKeyDigest(apiKey)}`;
+  /** Cache key: voice key + API key digest (different users = different entries) */
+  private buildCacheKey(voiceKey: string, apiKey: string): string {
+    return `${voiceKey}:${this.getKeyDigest(apiKey)}`;
   }
 
   /**
@@ -308,12 +323,12 @@ export class ElevenLabsVoiceService {
   }
 
   /**
-   * Invalidate cached voice for a specific slug + API key.
+   * Invalidate cached voice for a specific slug + sample version + API key.
    * Used by TTSStep when ElevenLabs returns 404 (voice deleted externally)
    * to force re-cloning on the next ensureVoiceCloned() call.
    */
-  invalidateVoice(slug: string, apiKey: string): void {
-    this.cloneCache.invalidate(this.buildCacheKey(slug, apiKey));
+  invalidateVoice(slug: string, version: string, apiKey: string): void {
+    this.cloneCache.invalidate(this.buildCacheKey(buildVoiceKey(slug, version), apiKey));
   }
 
   /** @internal Clear all caches (for testing only). */

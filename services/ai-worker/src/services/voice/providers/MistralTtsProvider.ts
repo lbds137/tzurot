@@ -7,11 +7,12 @@
  * directly on this class.
  *
  * Lifecycle (mirrors ElevenLabsVoiceService.ensureVoiceCloned semantics):
- *   1. Check positive cache (slug + apiKey digest → voiceId, 30-min TTL)
+ *   1. Check positive cache (voice key + apiKey digest → voiceId, 30-min TTL)
  *   2. Check negative cache (5-min TTL on failures, prevents retry storms)
- *   3. Inflight dedup — concurrent prepare() calls for same slug share one promise
- *   4. List voices via `GET /v1/audio/voices`, find by name `tzurot-${slug}`
- *   5. If not found, fetch reference audio from gateway, clone via
+ *   3. Inflight dedup — concurrent prepare() calls for same voice key share one promise
+ *   4. List voices via `GET /v1/audio/voices`, find by name `tzurot-{slug}_{version}`
+ *   5. If not found, fetch reference audio from gateway, delete the account's
+ *      superseded copies of the slug, clone via
  *      `POST /v1/audio/voices`, cache the returned voice_id
  *   6. **Eviction mutex** serializes the list-then-clone critical section to
  *      prevent the concurrent-clone-double-write race (per three-council
@@ -26,7 +27,6 @@
  * straightforward to add (mirror ElevenLabsVoiceService.evictAndClone).
  */
 
-import { TTS_VOICE_NAME_PREFIX } from '@tzurot/common-types/constants/ai';
 import {
   buildPreparedVoiceId,
   type PreparedTts,
@@ -38,10 +38,12 @@ import {
 } from '@tzurot/common-types/services/tts/TtsProvider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { sha256Hex } from '@tzurot/common-types/utils/sha256Hex';
+import { buildTtsVoiceName, buildVoiceKey } from '@tzurot/common-types/utils/ttsVoiceKey';
 import { CloneCacheKernel } from '../CloneCacheKernel.js';
 import { isDeterministicFailure } from '../deterministicFailure.js';
 import {
   mistralCloneVoice,
+  mistralDeleteVoice,
   mistralListVoices,
   mistralTTS,
   MistralApiError,
@@ -50,6 +52,7 @@ import {
   MistralVoiceListUnavailableError,
   MISTRAL_MAX_REFERENCE_AUDIO_SEC,
 } from '../MistralTtsClient.js';
+import { deleteSupersededVoices } from '../supersededVoices.js';
 import { fetchVoiceReference } from '../voiceReferenceHelper.js';
 import { withRetry, RetryError } from '../../../utils/retry.js';
 
@@ -113,12 +116,12 @@ export class MistralTtsProvider implements TtsProvider {
   }
 
   /**
-   * Lazy-clone the voice for the given slug + API key. The eviction mutex
+   * Lazy-clone the voice for the given slug + sample version + API key. The eviction mutex
    * serializes this work per-instance. In existing-voice-only mode, look the
    * voice up without cloning.
    */
   async prepare(ctx: TtsContext): Promise<PreparedTts> {
-    const { byokKey, slug } = ctx;
+    const { byokKey, slug, voiceVersion } = ctx;
     if (byokKey === undefined || byokKey.length === 0) {
       throw new Error('MistralTtsProvider.prepare requires ctx.byokKey to be set');
     }
@@ -126,8 +129,8 @@ export class MistralTtsProvider implements TtsProvider {
 
     const next = this.evictionLock.then(() =>
       ctx.existingVoiceOnly === true
-        ? this.findExistingVoice(slug, apiKey)
-        : this.ensureVoiceCloned(slug, apiKey)
+        ? this.findExistingVoice(slug, voiceVersion, apiKey)
+        : this.ensureVoiceCloned(slug, voiceVersion, apiKey)
     );
     // Don't poison the chain on failure — subsequent prepare() calls should
     // still get a fresh shot.
@@ -166,7 +169,7 @@ export class MistralTtsProvider implements TtsProvider {
       // positive cache entry so the next prepare() call re-clones rather
       // than feeding the same dead id back through synthesize().
       if (error instanceof MistralApiError && error.status === 404) {
-        this.invalidateVoice(ctx.slug, ctx.byokKey);
+        this.invalidateVoice(ctx.slug, ctx.voiceVersion, ctx.byokKey);
         logger.info(
           { slug: ctx.slug, voiceId: handle.id },
           'Mistral voice 404 — invalidated cache for re-clone on next prepare'
@@ -192,9 +195,9 @@ export class MistralTtsProvider implements TtsProvider {
     return result.audioBuffer;
   }
 
-  /** Invalidate cached voice for slug+key (e.g., on 404 from synthesize). */
-  invalidateVoice(slug: string, apiKey: string): void {
-    this.cloneCache.invalidate(this.buildCacheKey(slug, apiKey));
+  /** Invalidate cached voice for slug+version+key (e.g., on 404 from synthesize). */
+  invalidateVoice(slug: string, version: string, apiKey: string): void {
+    this.cloneCache.invalidate(this.buildCacheKey(buildVoiceKey(slug, version), apiKey));
   }
 
   /** @internal Test-only cache reset. */
@@ -204,8 +207,8 @@ export class MistralTtsProvider implements TtsProvider {
 
   // ===== Internal lifecycle ===============================================
 
-  private async ensureVoiceCloned(slug: string, apiKey: string): Promise<string> {
-    const cacheKey = this.buildCacheKey(slug, apiKey);
+  private async ensureVoiceCloned(slug: string, version: string, apiKey: string): Promise<string> {
+    const cacheKey = this.buildCacheKey(buildVoiceKey(slug, version), apiKey);
 
     // The kernel's inflight dedup is a defensive backstop only here: the
     // eviction mutex in `prepare()` already serializes concurrent calls, so
@@ -214,7 +217,7 @@ export class MistralTtsProvider implements TtsProvider {
     return this.cloneCache.resolve({
       cacheKey,
       describe: `Mistral voice clone for "${slug}"`,
-      work: () => this.doEnsureCloned(slug, apiKey),
+      work: () => this.doEnsureCloned(slug, version, apiKey),
       classifyFailure: (error, reason) => {
         // Branch ordering matters: MistralReferenceAudioTooLongError has
         // `isTransient = false`, so `isDeterministicFailure` would match it
@@ -288,16 +291,19 @@ export class MistralTtsProvider implements TtsProvider {
    * `cloneCache.resolve` on purpose: the key is shared with the account
    * holder's own normal use, so a miss must not be negatively cached and an
    * in-flight lookup must not be joined by a caller that wants a clone. Writes
-   * no cache and does not read the negative one. Matches the ElevenLabs
-   * lookup; there is no eviction here. Pinned by MistralTtsProvider.test.ts.
+   * no cache and does not read the negative one. Same cache rules as the
+   * ElevenLabs lookup, but this one retries a failed list; there is no
+   * eviction here. Pinned by MistralTtsProvider.test.ts.
    */
-  private async findExistingVoice(slug: string, apiKey: string): Promise<string> {
-    const cached = this.cloneCache.getCached(this.buildCacheKey(slug, apiKey));
+  private async findExistingVoice(slug: string, version: string, apiKey: string): Promise<string> {
+    const cached = this.cloneCache.getCached(
+      this.buildCacheKey(buildVoiceKey(slug, version), apiKey)
+    );
     if (cached !== null) {
       return cached;
     }
 
-    const voiceId = await this.findVoiceIdByName(slug, apiKey);
+    const { voiceId } = await this.findVoiceByName(slug, buildTtsVoiceName(slug, version), apiKey);
     if (voiceId === undefined) {
       throw new Error(`No existing Mistral voice for "${slug}"`);
     }
@@ -305,31 +311,32 @@ export class MistralTtsProvider implements TtsProvider {
   }
 
   /**
-   * List the account and find this slug's voice by name. Returns its id, or
+   * List the account and find this slug version's voice by name. `voiceId` is
    * `undefined` when an exhaustive list has no match (safe to clone). Throws
    * `MistralVoiceListUnavailableError('truncated')` when the pagination cap was
    * hit without a match: later pages could still hold the voice, so cloning
    * would risk a duplicate.
    */
-  private async findVoiceIdByName(slug: string, apiKey: string): Promise<string | undefined> {
-    const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
+  private async findVoiceByName(
+    slug: string,
+    voiceName: string,
+    apiKey: string
+  ): Promise<{ voiceId: string | undefined; voices: ListResult['voices'] }> {
     const listResult = await this.listVoicesWithRetry(slug, apiKey);
-    const existing = listResult.voices.find(v => v.name === voiceName);
+    const { voices } = listResult;
+    const existing = voices.find(v => v.name === voiceName);
     if (existing !== undefined) {
       logger.info({ slug, voiceId: existing.id }, 'Found existing Mistral voice');
-      return existing.id;
+      return { voiceId: existing.id, voices };
     }
     if (listResult.truncated) {
-      throw new MistralVoiceListUnavailableError(
-        'truncated',
-        `${listResult.voices.length} voices listed`
-      );
+      throw new MistralVoiceListUnavailableError('truncated', `${voices.length} voices listed`);
     }
-    return undefined;
+    return { voiceId: undefined, voices };
   }
 
-  private async doEnsureCloned(slug: string, apiKey: string): Promise<string> {
-    const voiceName = `${TTS_VOICE_NAME_PREFIX}${slug}`;
+  private async doEnsureCloned(slug: string, version: string, apiKey: string): Promise<string> {
+    const voiceName = buildTtsVoiceName(slug, version);
 
     // Step 1: list voices, find by name. `mistralListVoices` walks pages up
     // to VOICE_LIST_MAX_PAGES (20 / 1000 voices) and returns a discriminated
@@ -339,7 +346,7 @@ export class MistralTtsProvider implements TtsProvider {
     //
     // 1. Retry transient list failures with exponential backoff. Without the
     //    retry, a single network blip → catch-and-clone → silent duplicate
-    //    accumulation, every prepare call adds another `tzurot-${slug}` in
+    //    accumulation, every prepare call adds another same-named voice in
     //    the user's Mistral account.
     //
     // 2. After all retries exhaust OR the list returns truncated AND no match
@@ -347,14 +354,14 @@ export class MistralTtsProvider implements TtsProvider {
     //    falling through to clone. The user sees an explicit error (cached
     //    by the negative cache for 5 min via the transient classifier) rather
     //    than a silent duplicate clone.
-    const existingId = await this.findVoiceIdByName(slug, apiKey);
+    const { voiceId: existingId, voices } = await this.findVoiceByName(slug, voiceName, apiKey);
     if (existingId !== undefined) {
       return existingId;
     }
     // Exhaustive list confirmed no match → safe to clone fresh.
 
     // Step 2: fetch reference audio from api-gateway
-    const { audioBuffer, contentType, durationSec } = await fetchVoiceReference(slug);
+    const { audioBuffer, contentType, durationSec } = await fetchVoiceReference(slug, version);
 
     // Step 2.5: pre-flight Mistral's 30s reference-audio limit. Cheaper to
     // reject here than to round-trip the full base64 payload to Mistral and
@@ -366,7 +373,16 @@ export class MistralTtsProvider implements TtsProvider {
       throw new MistralReferenceAudioTooLongError(durationSec);
     }
 
-    // Step 3: clone
+    // Step 3: delete superseded copies of this slug first, so the clone takes no
+    // extra slot
+    await deleteSupersededVoices({
+      voices,
+      slug,
+      currentName: voiceName,
+      deleteVoice: voice => mistralDeleteVoice(voice.id, apiKey),
+    });
+
+    // Step 4: clone
     logger.info({ slug, audioSize: audioBuffer.length }, 'Cloning voice via Mistral');
     const cloned = await mistralCloneVoice({
       name: voiceName,
@@ -430,9 +446,9 @@ export class MistralTtsProvider implements TtsProvider {
     }
   }
 
-  /** Cache key: slug + key digest (different users = different entries). */
-  private buildCacheKey(slug: string, apiKey: string): string {
-    return `${slug}:${this.getKeyDigest(apiKey)}`;
+  /** Cache key: voice key + key digest (different users = different entries). */
+  private buildCacheKey(voiceKey: string, apiKey: string): string {
+    return `${voiceKey}:${this.getKeyDigest(apiKey)}`;
   }
 
   /**

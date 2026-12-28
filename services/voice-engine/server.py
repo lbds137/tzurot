@@ -202,11 +202,11 @@ _DEFAULT_AUDIO_EXT: str = ".wav"
 MAX_VOICE_CACHE_SIZE: int = 100
 
 # Maximum voice ID length — prevents ENAMETOOLONG when used as filename
-MAX_VOICE_ID_LENGTH: int = 64
+MAX_VOICE_ID_LENGTH: int = 80
 
 
 def _is_valid_voice_id(voice_id: str) -> bool:
-    """Check voice ID format: 1-64 alphanumeric chars, hyphens, or underscores."""
+    """Check voice ID format: 1-80 alphanumeric chars, hyphens, or underscores."""
     return len(voice_id) <= MAX_VOICE_ID_LENGTH and bool(_VOICE_ID_RE.match(voice_id))
 
 
@@ -749,7 +749,7 @@ async def text_to_speech(
     if not _is_valid_voice_id(voice_id):
         raise HTTPException(
             status_code=400,
-            detail="voice_id must be 1-64 alphanumeric characters, hyphens, or underscores",
+            detail="voice_id must be 1-80 alphanumeric characters, hyphens, or underscores",
         )
 
     tts_model = models.get("tts")
@@ -912,7 +912,7 @@ async def register_voice(
     if not _is_valid_voice_id(voice_id):
         raise HTTPException(
             status_code=400,
-            detail="voice_id must be 1-64 alphanumeric characters, hyphens, or underscores",
+            detail="voice_id must be 1-80 alphanumeric characters, hyphens, or underscores",
         )
 
     tts_model = models.get("tts")

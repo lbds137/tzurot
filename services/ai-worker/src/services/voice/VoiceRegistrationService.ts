@@ -5,6 +5,8 @@
  * On first TTS request for a personality, fetches the reference audio from
  * api-gateway and registers it with the voice engine. Caches registration
  * status in-memory (TTLCache, 30 min) to avoid redundant registration calls.
+ * The engine voice id and every cache key are the versioned voice key
+ * (`{slug}_{version}`), so a replaced sample registers as a new voice.
  */
 
 import { ZodError } from 'zod';
@@ -12,6 +14,7 @@ import { ZodError } from 'zod';
 import { isTransientNetworkError } from '@tzurot/common-types/constants/error';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
+import { buildVoiceKey } from '@tzurot/common-types/utils/ttsVoiceKey';
 import { VoiceEngineError, type VoiceEngineClient } from './VoiceEngineClient.js';
 import { fetchVoiceReference } from './voiceReferenceHelper.js';
 
@@ -28,7 +31,7 @@ const REGISTRATION_CACHE_MAX_SIZE = 200;
 
 export class VoiceRegistrationService {
   private readonly registrationCache: TTLCache<boolean>;
-  /** Negative cache — suppresses retries for slugs with known failures (404, timeout) */
+  /** Negative cache — suppresses retries for voice keys with known failures (404, timeout) */
   private readonly negativeCache: TTLCache<string>;
   /** In-flight registration promises to prevent concurrent duplicate registrations */
   private readonly inflight = new Map<string, Promise<void>>();
@@ -50,30 +53,32 @@ export class VoiceRegistrationService {
 
   /**
    * Ensure a voice is registered with the voice-engine service.
-   * Checks cache first, deduplicates concurrent calls for the same slug,
+   * Checks cache first, deduplicates concurrent calls for the same voice key,
    * then queries voice-engine and registers if needed.
    *
    * @throws Error if voice reference cannot be fetched or registration fails
    */
-  async ensureVoiceRegistered(slug: string): Promise<void> {
+  async ensureVoiceRegistered(slug: string, version: string): Promise<void> {
+    const voiceKey = buildVoiceKey(slug, version);
+
     // Check positive cache
-    if (this.registrationCache.get(slug) === true) {
+    if (this.registrationCache.get(voiceKey) === true) {
       return;
     }
 
     // Check negative cache — avoid retrying known failures
-    const failReason = this.negativeCache.get(slug);
+    const failReason = this.negativeCache.get(voiceKey);
     if (failReason !== null) {
       throw new Error(`Voice registration for "${slug}" recently failed: ${failReason}`);
     }
 
-    // Deduplicate concurrent registration attempts for the same slug
-    const existing = this.inflight.get(slug);
+    // Deduplicate concurrent registration attempts for the same voice key
+    const existing = this.inflight.get(voiceKey);
     if (existing !== undefined) {
       return existing;
     }
 
-    const promise = this.doRegister(slug)
+    const promise = this.doRegister(slug, version)
       .catch(error => {
         const reason = error instanceof Error ? error.message : String(error);
 
@@ -82,23 +87,25 @@ export class VoiceRegistrationService {
         if (isTransientNetworkError(error) || isTransientServiceError(error)) {
           logger.warn({ slug, reason }, 'Voice registration failed (transient error — not cached)');
         } else {
-          this.negativeCache.set(slug, reason);
+          this.negativeCache.set(voiceKey, reason);
           logger.warn({ slug, reason }, 'Voice registration failed — cached for 5 min');
         }
 
         throw error; // Re-throw so TTSStep sees the error
       })
-      .finally(() => this.inflight.delete(slug));
-    this.inflight.set(slug, promise);
+      .finally(() => this.inflight.delete(voiceKey));
+    this.inflight.set(voiceKey, promise);
     return promise;
   }
 
-  private async doRegister(slug: string): Promise<void> {
+  private async doRegister(slug: string, version: string): Promise<void> {
+    const voiceKey = buildVoiceKey(slug, version);
+
     // Check if already registered on the voice-engine
     try {
       const voices = await this.client.listVoices();
-      if (voices.includes(slug)) {
-        this.registrationCache.set(slug, true);
+      if (voices.includes(voiceKey)) {
+        this.registrationCache.set(voiceKey, true);
         return;
       }
     } catch (error) {
@@ -117,13 +124,13 @@ export class VoiceRegistrationService {
     }
 
     // Fetch reference audio from api-gateway
-    const { audioBuffer, contentType } = await fetchVoiceReference(slug);
+    const { audioBuffer, contentType } = await fetchVoiceReference(slug, version);
 
     // Register with voice-engine
     logger.info({ slug, audioSize: audioBuffer.length }, 'Registering voice with voice-engine');
-    await this.client.registerVoice(slug, audioBuffer, contentType);
+    await this.client.registerVoice(voiceKey, audioBuffer, contentType);
 
-    this.registrationCache.set(slug, true);
+    this.registrationCache.set(voiceKey, true);
     logger.info({ slug }, 'Voice registered successfully');
   }
 

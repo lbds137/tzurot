@@ -102,6 +102,10 @@ TTL = the length of the window being deduplicated.
 | --------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------ |
 | ElevenLabs / Mistral clone caches | 30min | Voice-clone identity stability window for the provider; an eviction-mutex prevents concurrent double-writes. |
 
+The cache key and the provider voice name include a version derived from the
+voice sample, read from the gateway on each synthesis, so a replaced sample does
+not wait for the TTL. The self-hosted registration cache is keyed the same way.
+
 ## Deliberately unbounded (and why that's acceptable)
 
 A handful of in-memory caches have **no `maxSize`** by design. Each is bounded by

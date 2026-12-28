@@ -119,7 +119,9 @@ money and the clone outlives any conversation, so it is unambiguously tier 3 —
 and there is no `voiceId` column anywhere in the schema. The tier still holds,
 because the resolution path lists voices at the provider before cloning. The
 provider IS the system of record; our cache is a legitimate L1 over a remote
-one.
+one. The voice name carries a version derived from the sample
+(`tzurot-{slug}_{version}`), so a replaced sample resolves to a new clone and
+the copies it supersedes are deleted before that clone is made.
 
 The consequence to keep in view is that this makes our correctness depend on
 someone else's list endpoint. A provider list that under-reports produces a

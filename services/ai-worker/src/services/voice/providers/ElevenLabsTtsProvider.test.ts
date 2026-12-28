@@ -32,6 +32,9 @@ function makeService(): MockVoiceService {
   };
 }
 
+/** Sample version; the voice service is mocked, so any value works. */
+const V = 'abcdef12';
+
 describe('ElevenLabsTtsProvider', () => {
   let voiceService: MockVoiceService;
   let provider: ElevenLabsTtsProvider;
@@ -58,12 +61,12 @@ describe('ElevenLabsTtsProvider', () => {
 
   describe('isAvailable', () => {
     it('returns true when byokKey is set and non-empty', () => {
-      expect(provider.isAvailable({ slug: 's', byokKey: 'sk-real' })).toBe(true);
+      expect(provider.isAvailable({ voiceVersion: V, slug: 's', byokKey: 'sk-real' })).toBe(true);
     });
 
     it('returns false when byokKey is missing or empty', () => {
-      expect(provider.isAvailable({ slug: 's' })).toBe(false);
-      expect(provider.isAvailable({ slug: 's', byokKey: '' })).toBe(false);
+      expect(provider.isAvailable({ voiceVersion: V, slug: 's' })).toBe(false);
+      expect(provider.isAvailable({ voiceVersion: V, slug: 's', byokKey: '' })).toBe(false);
     });
   });
 
@@ -77,7 +80,7 @@ describe('ElevenLabsTtsProvider', () => {
             advancedParameters: {},
             source: 'user-default',
           },
-          { slug: 's' }
+          { voiceVersion: V, slug: 's' }
         )
       ).toBe(true);
     });
@@ -91,16 +94,16 @@ describe('ElevenLabsTtsProvider', () => {
             advancedParameters: {},
             source: 'free-default',
           },
-          { slug: 's' }
+          { voiceVersion: V, slug: 's' }
         )
       ).toBe(false);
     });
   });
 
   describe('prepare', () => {
-    it('calls ensureVoiceCloned with slug + byokKey, returns voiceId handle', async () => {
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-real' });
-      expect(voiceService.ensureVoiceCloned).toHaveBeenCalledWith('emily', 'sk-real');
+    it('calls ensureVoiceCloned with slug, version and byokKey, returns voiceId handle', async () => {
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-real' });
+      expect(voiceService.ensureVoiceCloned).toHaveBeenCalledWith('emily', V, 'sk-real');
       expect(handle).toMatchObject({
         kind: 'voiceId',
         id: 'voice-uuid-abc',
@@ -109,25 +112,31 @@ describe('ElevenLabsTtsProvider', () => {
     });
 
     it('throws when byokKey is missing', async () => {
-      await expect(provider.prepare({ slug: 'emily' })).rejects.toThrow(/byokKey/);
+      await expect(provider.prepare({ voiceVersion: V, slug: 'emily' })).rejects.toThrow(/byokKey/);
     });
 
     it('looks up and never clones when existingVoiceOnly is set', async () => {
       const handle = await provider.prepare({
         slug: 'emily',
+        voiceVersion: V,
         byokKey: 'sk-real',
         existingVoiceOnly: true,
       });
 
-      expect(voiceService.findExistingVoice).toHaveBeenCalledWith('emily', 'sk-real');
+      expect(voiceService.findExistingVoice).toHaveBeenCalledWith('emily', V, 'sk-real');
       expect(voiceService.ensureVoiceCloned).not.toHaveBeenCalled();
       expect(handle).toMatchObject({ id: 'voice-uuid-found' });
     });
 
     it('clones and does not use the lookup when existingVoiceOnly is false', async () => {
-      await provider.prepare({ slug: 'emily', byokKey: 'sk-real', existingVoiceOnly: false });
+      await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'sk-real',
+        existingVoiceOnly: false,
+      });
 
-      expect(voiceService.ensureVoiceCloned).toHaveBeenCalledWith('emily', 'sk-real');
+      expect(voiceService.ensureVoiceCloned).toHaveBeenCalledWith('emily', V, 'sk-real');
       expect(voiceService.findExistingVoice).not.toHaveBeenCalled();
     });
 
@@ -149,8 +158,8 @@ describe('ElevenLabsTtsProvider', () => {
             })
         );
 
-      const p1 = provider.prepare({ slug: 'a', byokKey: 'k' });
-      const p2 = provider.prepare({ slug: 'b', byokKey: 'k' });
+      const p1 = provider.prepare({ voiceVersion: V, slug: 'a', byokKey: 'k' });
+      const p2 = provider.prepare({ voiceVersion: V, slug: 'b', byokKey: 'k' });
 
       // The mutex serializes — only the first should be in flight initially.
       // Yield once so the .then() chain on the resolved initial mutex runs.
@@ -174,21 +183,22 @@ describe('ElevenLabsTtsProvider', () => {
         .mockRejectedValueOnce(new Error('first failed'))
         .mockResolvedValueOnce('voice-recovery');
 
-      await expect(provider.prepare({ slug: 'fail', byokKey: 'k' })).rejects.toThrow(
-        'first failed'
-      );
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'fail', byokKey: 'k' })
+      ).rejects.toThrow('first failed');
 
       // Second call should still be able to clone successfully.
-      const handle = await provider.prepare({ slug: 'recover', byokKey: 'k' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'recover', byokKey: 'k' });
       expect(handle).toMatchObject({ kind: 'voiceId', id: 'voice-recovery' });
     });
   });
 
   describe('synthesize', () => {
     it('calls elevenLabsTTS with handle id + ctx.byokKey + ctx.modelId', async () => {
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-real' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-real' });
       const buf = await provider.synthesize('hello', handle, {
         slug: 'emily',
+        voiceVersion: V,
         byokKey: 'sk-real',
         modelId: 'eleven_v3',
       });
@@ -202,10 +212,10 @@ describe('ElevenLabsTtsProvider', () => {
     });
 
     it('throws when ctx.byokKey is missing', async () => {
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-real' });
-      await expect(provider.synthesize('hello', handle, { slug: 'emily' })).rejects.toThrow(
-        /byokKey/
-      );
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-real' });
+      await expect(
+        provider.synthesize('hello', handle, { voiceVersion: V, slug: 'emily' })
+      ).rejects.toThrow(/byokKey/);
     });
 
     it('rejects inlineAudio handles', async () => {
@@ -217,29 +227,29 @@ describe('ElevenLabsTtsProvider', () => {
         provider: 'elevenlabs',
       };
       await expect(
-        provider.synthesize('x', stateless, { slug: 's', byokKey: 'k' })
+        provider.synthesize('x', stateless, { voiceVersion: V, slug: 's', byokKey: 'k' })
       ).rejects.toThrow(/inlineAudio/);
     });
 
     it('invalidates voice cache when synthesize throws 404', async () => {
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-real' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-real' });
 
       mockedElevenLabsTTS.mockRejectedValueOnce(new ElevenLabsApiError(404, 'voice not found'));
 
       await expect(
-        provider.synthesize('x', handle, { slug: 'emily', byokKey: 'sk-real' })
+        provider.synthesize('x', handle, { voiceVersion: V, slug: 'emily', byokKey: 'sk-real' })
       ).rejects.toBeInstanceOf(ElevenLabsApiError);
 
-      expect(voiceService.invalidateVoice).toHaveBeenCalledWith('emily', 'sk-real');
+      expect(voiceService.invalidateVoice).toHaveBeenCalledWith('emily', V, 'sk-real');
     });
 
     it('does NOT invalidate voice cache on non-404 errors', async () => {
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-real' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-real' });
 
       mockedElevenLabsTTS.mockRejectedValueOnce(new ElevenLabsApiError(429, 'rate limit'));
 
       await expect(
-        provider.synthesize('x', handle, { slug: 'emily', byokKey: 'sk-real' })
+        provider.synthesize('x', handle, { voiceVersion: V, slug: 'emily', byokKey: 'sk-real' })
       ).rejects.toBeInstanceOf(ElevenLabsApiError);
 
       expect(voiceService.invalidateVoice).not.toHaveBeenCalled();

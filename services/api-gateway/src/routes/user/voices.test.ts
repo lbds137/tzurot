@@ -208,6 +208,20 @@ describe('Voice Management Routes', () => {
       expect(res.body.totalVoices).toBe(4);
     });
 
+    it('reports the plain slug for a versioned name and keeps the full name', async () => {
+      userWithKeys(['elevenlabs']);
+      setProviderFetchMocks({
+        elevenlabsList: () =>
+          jsonOk({
+            voices: [{ voice_id: 'el-v', name: 'tzurot-alice_0123abcd', category: 'cloned' }],
+          }),
+      });
+
+      const res = await request(app).get('/voices');
+
+      expect(res.body.voices[0]).toMatchObject({ name: 'tzurot-alice_0123abcd', slug: 'alice' });
+    });
+
     it('aggregates voices across both providers when both keys are configured', async () => {
       userWithKeys(['elevenlabs', 'mistral']);
 
@@ -331,6 +345,20 @@ describe('Voice Management Routes', () => {
         voiceId: 'mi-voice-1',
         slug: 'charlie',
       });
+    });
+
+    it('reports the plain slug when deleting a versioned voice', async () => {
+      userWithKeys(['mistral']);
+      setProviderFetchMocks({
+        mistralGetVoice: () =>
+          jsonOk({ id: 'mi-voice-1', name: 'tzurot-charlie_0123abcd', user_id: 'u' }),
+        mistralDelete: () => ({ ok: true, status: 200 }) as unknown as Response,
+      });
+
+      const res = await request(app).delete('/voices/mistral/mi-voice-1');
+
+      expect(res.status).toBe(200);
+      expect(res.body.slug).toBe('charlie');
     });
 
     it('rejects unknown provider segment', async () => {
