@@ -294,7 +294,7 @@ describe('assembleAccountExport', () => {
 
     const notes = payload.meta.notes.join(' ');
     expect(notes).toContain(
-      'Forgotten memories and facts, deleted messages and rerolled replies are not included. A deleted message or rerolled reply is erased by a daily cleanup at most about 30 days after it was deleted. A forgotten memory or fact stays stored until its persona or character is deleted, or the account is erased.'
+      'Forgotten memories and facts, deleted messages and rerolled replies are not included. A deleted message or rerolled reply is erased by a daily cleanup at most about 30 days after it was deleted. A forgotten memory is erased by a daily cleanup about 30 days after it was forgotten. A forgotten fact stays stored, hidden, until its persona or character is deleted, or the account is erased.'
     );
     expect(notes).toContain('memories you have not forgotten are included');
   });
