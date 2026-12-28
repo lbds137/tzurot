@@ -55,7 +55,7 @@ export interface RawExtendedContextSnapshot {
  * called BEFORE resolveExtendedContextPersonaIds, which mutates the fetched
  * messages in place (placeholder personaIds → UUIDs) AND remaps the
  * participantGuildInfo keys — the worker-side assembler needs the
- * pre-resolution shape to re-run its own batch upsert + persona resolution.
+ * pre-resolution shape to run its own user lookup + persona resolution.
  */
 export function captureRawExtendedContext(
   fetchResult: Pick<
