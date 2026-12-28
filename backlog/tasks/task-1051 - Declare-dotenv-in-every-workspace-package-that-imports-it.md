@@ -1,13 +1,14 @@
 ---
 id: TASK-1051
 title: Declare dotenv in every workspace package that imports it
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-09-22 23:40'
+created_date: '2026-09-22T23:40:00Z'
+updated_date: '2026-12-28T13:08:13Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: low
 ordinal: 1045000
@@ -22,3 +23,9 @@ Fix shape: add dotenv (same range as root, ^18.0.0) to packages/tooling and serv
 
 Acceptance: each package that imports dotenv declares it; knip reports no unlisted dotenv; pnpm install --frozen-lockfile passes in CI.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Fixed in PR #3166 (aef4c6b7c, 604c2500b): declared dotenv ^18.0.10 in tooling (dep), ai-worker (devDep), api-gateway (devDep); removed unused root dotenv hoist; registered src/test/setup.ts entries in knip.json; knip --dependencies reports zero issues.
+<!-- SECTION:NOTES:END -->
