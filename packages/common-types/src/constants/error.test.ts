@@ -454,6 +454,18 @@ describe('isTransientNetworkError', () => {
     // The transient code is buried 10 levels deep — beyond the depth guard
     expect(isTransientNetworkError(error)).toBe(false);
   });
+
+  it('should return true for TypeError("terminated") with cause code UND_ERR_SOCKET', () => {
+    const cause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+    const error = new TypeError('terminated', { cause });
+    expect(isTransientNetworkError(error)).toBe(true);
+  });
+
+  it('should return false for TypeError("terminated") with an unrelated cause code', () => {
+    const cause = Object.assign(new Error('other side closed'), { code: 'ENOENT' });
+    const error = new TypeError('terminated', { cause });
+    expect(isTransientNetworkError(error)).toBe(false);
+  });
 });
 
 describe('ROUTING_EXHAUSTED classification', () => {
