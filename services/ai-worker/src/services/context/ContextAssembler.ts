@@ -29,11 +29,7 @@ import {
 import { type CrossChannelHistoryGroupEntry } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { type RawAssemblyInputs } from '@tzurot/common-types/types/schemas/rawEnvelope';
-import {
-  recordActiveGuildInfo,
-  recordParticipantGuildInfo,
-  type GuildMemberInfoRecorder,
-} from './guildInfoWriteThrough.js';
+import { recordActiveGuildInfo, type GuildMemberInfoRecorder } from './guildInfoWriteThrough.js';
 import {
   resolveSummonAnonymity,
   type SummonAnonymity,
@@ -347,8 +343,6 @@ export class ContextAssembler {
       history,
       activePersona: { id: active.personaId, name: active.personaName },
       deps: {
-        getOrCreateUser: (discordId, username, displayName, bio, isBot) =>
-          this.deps.userService.getOrCreateUser(discordId, username, displayName, bio, isBot),
         resolvePersona: async (discordUserId, pid) => {
           const result = await this.deps.personaResolver.resolve(discordUserId, pid);
           return {
@@ -521,34 +515,20 @@ export class ContextAssembler {
         ? structuredClone(raw.rawParticipantGuildInfo)
         : undefined;
 
+    // Existing accounts only. Nobody in the window is provisioned: a person
+    // with no account keeps the display name their message carries, and no
+    // persona or activity clock is touched for them. A failed lookup degrades
+    // to no account for anyone, so names survive and the turn goes on.
     let userMap = new Map<string, string>();
-    if (usersToResolve.length > 0) {
-      userMap = await this.deps.userService.getOrCreateUsersInBatch(usersToResolve);
-      // BEFORE the resolver remaps the map's keys in place: the raw map is
-      // keyed by `discord:<snowflake>`, and `userMap` turns exactly those into
-      // internal user ids. Doing it after the remap would mean persona ids,
-      // which are the wrong key for a fact about a HUMAN in a guild — and
-      // recovering the human from a persona would cost a query this ordering
-      // avoids entirely.
-      //
-      // Dispatched rather than awaited, like the active write above — and
-      // handed its own shallow copy of the key space rather than
-      // `raw.rawParticipantGuildInfo` itself. Passing the original would be
-      // safe today, because the remap below rewrites the structuredClone and
-      // never the raw map; copying makes it safe BY CONSTRUCTION instead, so a
-      // future edit that starts remapping in place cannot silently race a
-      // write still in flight. Values stay shared by reference, which is
-      // correct — the remap moves keys, never the GuildMemberInfo objects.
-      void recordParticipantGuildInfo(
-        this.deps.guildInfoRecorder,
-        raw.rawParticipantGuildInfo === undefined ? undefined : { ...raw.rawParticipantGuildInfo },
-        location.guildId,
-        userMap
-      ).catch((err: unknown) => {
-        logger.warn({ err }, 'Participant guild-info write-through failed');
-      });
+    const lookupIds = usersToResolve.filter(u => !u.isBot).map(u => u.discordId);
+    if (lookupIds.length > 0) {
+      try {
+        userMap = await this.deps.dataSource.findUserIdsByDiscordIds(lookupIds);
+      } catch (err: unknown) {
+        logger.warn({ err }, 'Extended-context user lookup failed; continuing without personas');
+      }
     }
-    // Runs even with nobody to provision: it also strips `discord:` placeholders,
+    // Runs even with nobody to resolve: it also strips `discord:` placeholders,
     // which a join line or a bot-authored message carries with no user to resolve.
     await resolveExtendedContextPersonaIds(
       messages,

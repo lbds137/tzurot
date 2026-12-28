@@ -34,13 +34,13 @@ const deps = {
     getContextEpoch: vi.fn().mockResolvedValue(undefined),
     getMessageByDiscordId: vi.fn().mockResolvedValue(null),
     findUserByDiscordId: vi.fn().mockResolvedValue(null),
+    findUserIdsByDiscordIds: vi.fn().mockResolvedValue(new Map()),
     getPersonalityNamesByIds: vi.fn().mockResolvedValue(new Map()),
     getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
     getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
   },
   userService: {
     getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
-    getOrCreateUsersInBatch: vi.fn().mockResolvedValue(new Map()),
   },
   personaResolver: {
     resolve: vi.fn().mockResolvedValue({ source: 'user-default', config: {} }),

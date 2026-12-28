@@ -62,7 +62,6 @@ vi.mock('@tzurot/common-types/services/SystemSettingsService', () => ({
 vi.mock('@tzurot/identity', () => ({
   getOrCreateUserService: () => ({
     getOrCreateUser: async () => ({ userId: 'internal-user', defaultPersonaId: 'persona-default' }),
-    getOrCreateUsersInBatch: async () => new Map<string, string>(),
   }),
   getOrCreatePersonaResolver: () => ({
     resolve: async () => ({ config: { personaId: 'persona-1', preferredName: 'Ana' } }),
@@ -84,6 +83,7 @@ const HARMLESS: Record<keyof ContextDataSource, () => unknown> = {
   getCrossChannelHistory: () => [],
   getMessageByDiscordId: () => null,
   findUserByDiscordId: () => null,
+  findUserIdsByDiscordIds: async () => new Map<string, string>(),
   getPersonaIdsOwnedByDiscordIds: () => [],
   getDeniedMessageIdsForLiveCopies: () => [],
   getUserTimezone: () => 'UTC',

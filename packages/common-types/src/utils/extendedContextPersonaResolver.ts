@@ -61,8 +61,8 @@ interface PersonaResolutionResult {
    */
   strippedMessageCount: number;
   /**
-   * Number of reactors dropped from the reactor list (unregistered users).
-   * Reactors are lightweight identity metadata; unresolved ones add no value.
+   * Number of reactors whose personaId was blanked to '' (unregistered users).
+   * The reactor stays in the list with its display name.
    */
   strippedReactorCount: number;
 }
@@ -111,7 +111,7 @@ function collectReactorDiscordIds(
  * Includes both message authors AND reaction reactors.
  *
  * @param messages - Messages to scan
- * @param userMap - Map of discordId -> userId from batch user creation
+ * @param userMap - Map of discordId -> userId for accounts that exist
  * @returns Set of discordIds that need persona resolution
  */
 export function collectAllDiscordIdsNeedingResolution(
@@ -284,12 +284,13 @@ export function remapParticipantGuildInfoKeys(
 
 /**
  * Strip any remaining discord: placeholder personaIds after the resolve pass.
- * Unregistered users don't have UUIDs; their discord: placeholders must NOT
- * leave bot-client. Message authors get their personaId set to '' (empty
- * sentinel — matches the codebase convention of 'assistant' for non-user
- * messages; preserves the ConversationMessage.personaId: string non-null
- * contract). Display name stays for attribution. Reactors are dropped from
- * the list entirely because unresolved reactor identity adds no value.
+ * Unregistered users have no UUID, so their discord: placeholder is blanked
+ * to the empty-string sentinel before it can leave this resolver. Message
+ * authors and reactors are handled the same way: personaId becomes '' and the
+ * display name stays for attribution. The entries themselves are kept (a
+ * reactor with no account still appears on its reaction). This matches the
+ * codebase convention of 'assistant' for non-user messages and keeps the
+ * personaId: string non-null contract.
  */
 function stripUnresolvedPlaceholders(messages: ConversationMessage[]): {
   strippedMessageCount: number;
@@ -309,11 +310,12 @@ function stripUnresolvedPlaceholders(messages: ConversationMessage[]): {
       continue;
     }
     for (const reaction of reactions) {
-      const before = reaction.reactors.length;
-      reaction.reactors = reaction.reactors.filter(
-        r => !r.personaId.startsWith(INTERNAL_DISCORD_ID_PREFIX)
-      );
-      strippedReactorCount += before - reaction.reactors.length;
+      for (const reactor of reaction.reactors) {
+        if (reactor.personaId.startsWith(INTERNAL_DISCORD_ID_PREFIX)) {
+          reactor.personaId = '';
+          strippedReactorCount++;
+        }
+      }
     }
   }
 
@@ -327,12 +329,13 @@ function stripUnresolvedPlaceholders(messages: ConversationMessage[]): {
  * participantGuildInfo keys to use the new UUIDs.
  *
  * **Postcondition**: no message or reactor exits with a `discord:XXXX`
- * personaId. ai-worker therefore only ever sees UUIDs (or the empty-string
- * sentinel for unresolved message authors). The `discord:XXXX` format is
- * strictly internal to this module and the fetch sites that produce it.
+ * personaId. ai-worker therefore only ever sees UUIDs or the empty-string
+ * sentinel (unresolved messages and reactors alike, with display names kept).
+ * The `discord:XXXX` format is strictly internal to this module and the fetch
+ * sites that produce it.
  *
  * @param messages - Messages to update (modified in place)
- * @param userMap - Map of discordId -> userId from batch creation
+ * @param userMap - Map of discordId -> userId for accounts that exist
  * @param personalityId - Personality ID for persona resolution
  * @param personaResolver - Persona resolver instance
  * @param participantGuildInfo - Guild info map to remap (modified in place)
@@ -373,7 +376,7 @@ export async function resolveExtendedContextPersonaIds(
   }
 
   // Strip any remaining discord: placeholders (unregistered users).
-  // Runs unconditionally so users not in userMap (provisioning failed or
+  // Runs unconditionally so users not in userMap (no account, or
   // userMap was empty) still get cleaned up.
   const { strippedMessageCount, strippedReactorCount } = stripUnresolvedPlaceholders(messages);
 

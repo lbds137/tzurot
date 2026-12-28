@@ -28,9 +28,8 @@ function target(partial: Partial<MentionTargetUser> = {}): MentionTargetUser {
 
 function makeDeps(overrides: Partial<UserMentionDeps> = {}): UserMentionDeps {
   return {
-    getOrCreateUser: vi.fn().mockResolvedValue({ userId: 'internal-1' }),
     resolvePersona: vi.fn().mockResolvedValue({ personaId: 'persona-1', preferredName: 'Vee' }),
-    findUserByDiscordId: vi.fn().mockResolvedValue(null),
+    findUserByDiscordId: vi.fn().mockResolvedValue({ id: 'internal-1', username: 'someone' }),
     ...overrides,
   };
 }
@@ -46,7 +45,7 @@ describe('resolveUserMentions', () => {
       participants('persona-1')
     );
     expect(result.processedContent).toBe('plain text');
-    expect(deps.getOrCreateUser).not.toHaveBeenCalled();
+    expect(deps.findUserByDiscordId).not.toHaveBeenCalled();
   });
 
   it('replaces both mention formats for an in-map target with the persona name', async () => {
@@ -59,13 +58,7 @@ describe('resolveUserMentions', () => {
       participants('persona-1')
     );
     expect(result.processedContent).toBe('hey @Vee and again @Vee');
-    expect(deps.getOrCreateUser).toHaveBeenCalledWith(
-      USER_ID,
-      'someone',
-      'Someone',
-      undefined,
-      false
-    );
+    expect(deps.findUserByDiscordId).toHaveBeenCalledWith(USER_ID);
   });
 
   it('falls back to the display name when the persona has no preferred name', async () => {
@@ -82,8 +75,8 @@ describe('resolveUserMentions', () => {
     expect(result.processedContent).toBe('@Someone');
   });
 
-  it('leaves bot mentions untouched (getOrCreateUser returns null)', async () => {
-    const deps = makeDeps({ getOrCreateUser: vi.fn().mockResolvedValue(null) });
+  it('leaves bot mentions untouched and never looks them up', async () => {
+    const deps = makeDeps();
     const content = `<@${USER_ID}>`;
     const result = await resolveUserMentions(
       content,
@@ -93,6 +86,21 @@ describe('resolveUserMentions', () => {
       participants('persona-1')
     );
     expect(result.processedContent).toBe(content);
+    expect(deps.findUserByDiscordId).not.toHaveBeenCalled();
+    expect(deps.resolvePersona).not.toHaveBeenCalled();
+  });
+
+  it('names a mentioned person with no account by display name and never calls the persona resolver', async () => {
+    const deps = makeDeps({ findUserByDiscordId: vi.fn().mockResolvedValue(null) });
+    const result = await resolveUserMentions(
+      `<@${USER_ID}>`,
+      new Map([[USER_ID, target()]]),
+      'pers-1',
+      deps,
+      participants('persona-1')
+    );
+    expect(result.processedContent).toBe('@Someone');
+    expect(deps.resolvePersona).not.toHaveBeenCalled();
   });
 
   it('resolves out-of-map ids via the DB fallback', async () => {
@@ -113,7 +121,9 @@ describe('resolveUserMentions', () => {
 
   it('leaves unresolvable mentions raw and continues with the rest', async () => {
     const deps = makeDeps({
-      findUserByDiscordId: vi.fn().mockResolvedValue(null),
+      findUserByDiscordId: vi.fn(async (id: string) =>
+        id === USER_ID ? { id: 'internal-1', username: 'someone' } : null
+      ),
     });
     const result = await resolveUserMentions(
       `<@${USER_ID}> and <@${OTHER_ID}>`,
@@ -142,7 +152,7 @@ describe('resolveUserMentions', () => {
       participants('persona-1')
     );
 
-    expect(deps.getOrCreateUser).toHaveBeenCalledTimes(DISCORD_MENTIONS.MAX_PER_MESSAGE);
+    expect(deps.findUserByDiscordId).toHaveBeenCalledTimes(DISCORD_MENTIONS.MAX_PER_MESSAGE);
     // Beyond-cap ids stay as raw tags.
     expect(result.processedContent).toContain(`<@${ids[ids.length - 1]}>`);
   });
@@ -166,7 +176,7 @@ describe('resolveUserMentions', () => {
 
   it('swallows per-target resolution errors without failing the batch', async () => {
     const deps = makeDeps({
-      getOrCreateUser: vi.fn().mockRejectedValue(new Error('db down')),
+      findUserByDiscordId: vi.fn().mockRejectedValue(new Error('db down')),
     });
     const content = `<@${USER_ID}>`;
     const result = await resolveUserMentions(
