@@ -3,10 +3,11 @@ id: TASK-1975
 title: >-
   Quoted messages: store them in memory by the same visibility rules as the
   reply
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T16:36:47Z'
-updated_date: '2026-12-28T00:33:19Z'
+updated_date: '2026-12-28T04:52:36Z'
 labels:
   - area:ai-worker
   - size:M
