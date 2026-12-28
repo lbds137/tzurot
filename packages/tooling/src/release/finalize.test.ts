@@ -1,22 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 
 vi.mock('node:child_process', () => ({
   execFileSync: vi.fn(),
 }));
 
 vi.mock('node:fs', () => ({
+  existsSync: vi.fn(() => false),
   mkdtempSync: vi.fn(() => '/tmp/tzurot-finalize-abc123'),
+  readFileSync: vi.fn(() => ''),
   rmSync: vi.fn(),
 }));
 
 const mockedExec = vi.mocked(execFileSync);
+const mockedExists = vi.mocked(existsSync);
 const mockedMkdtemp = vi.mocked(mkdtempSync);
+const mockedRead = vi.mocked(readFileSync);
 const mockedRm = vi.mocked(rmSync);
 
 // Import AFTER the mocks so the module bindings capture the vi.mock versions.
-import { finalizeRelease, findDevelopWorktree } from './finalize.js';
+import { finalizeRelease, findDevelopRebaseWorktree, findDevelopWorktree } from './finalize.js';
 
 const DEFAULT_DEVELOP_WT = '/repo/wt-develop';
 const DEFAULT_WORKTREE_LIST = `worktree ${DEFAULT_DEVELOP_WT}\nHEAD 1111111111111111111111111111111111111111\nbranch refs/heads/develop\n`;
@@ -39,6 +43,10 @@ function mockGit(
   overrides: Record<string, string | ((args: readonly string[]) => string)> = {}
 ): void {
   mockedExec.mockImplementation(((cmd: string, args: readonly string[]) => {
+    // The first arg after 'git'/'gh' identifies the subcommand (e.g.
+    // 'status', 'rev-list', 'release'); the second arg disambiguates for
+    // subcommands that share a name across cases. gh keys are prefixed
+    // ('gh release list') so they can't collide with git subcommands.
     const normalized = stripDashC(args);
     const key = (cmd === 'gh' ? 'gh ' : '') + normalized.slice(0, 2).join(' ');
     const subKey = normalized[0];
@@ -50,15 +58,21 @@ function mockGit(
       const v = overrides[subKey];
       return typeof v === 'function' ? v(args) : v;
     }
+    // Defaults: worktree holding refs/heads/develop, clean tree, zero-commit rev-list, empty release list.
     if (key === 'worktree list') return DEFAULT_WORKTREE_LIST;
     if (subKey === 'status') return '';
     if (key === 'rev-list --count') return '0\n';
     if (key === 'gh release list') return '[]';
     if (key === 'rev-parse origin/develop') return 'old-origin-dev-sha\n';
     if (key === 'rev-parse HEAD') return 'new-rebased-sha\n';
+    if (key === 'rev-parse --git-dir') return '.git\n';
     if (key === 'rev-parse --verify') {
       throw new Error('fatal: Needed a single revision');
     }
+    // isAlreadyRebasedOntoMain defaults to "not resumable" (not an ancestor
+    // of main), so every test that doesn't care about the resumed-finalize
+    // path keeps taking the ordinary `pull --ff-only origin develop` branch
+    // it took before that check existed.
     if (key === 'merge-base --is-ancestor') {
       throw new Error("fatal: Not a valid commit name 'origin/main'");
     }
@@ -141,12 +155,53 @@ describe('findDevelopWorktree', () => {
     ].join('\n');
     expect(findDevelopWorktree(out)).toBeNull();
   });
+
+  it('handles bare and detached entries before a trailing develop block with no blank line', () => {
+    const out = [
+      'worktree /repo/bare.git',
+      'bare',
+      'worktree /repo/detached-wt',
+      'HEAD 2222222222222222222222222222222222222222',
+      'detached',
+      'worktree /repo/trailing-dev',
+      'HEAD 1111111111111111111111111111111111111111',
+      'branch refs/heads/develop',
+    ].join('\n');
+    expect(findDevelopWorktree(out)).toBe('/repo/trailing-dev');
+  });
+});
+
+describe('findDevelopRebaseWorktree', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedExists.mockReturnValue(false);
+    mockedRead.mockReturnValue('' as never);
+    mockGit();
+  });
+
+  it.each(['rebase-merge', 'rebase-apply'])(
+    'detects a detached worktree rebasing develop via %s/head-name',
+    subdir => {
+      const out = [
+        'worktree /repo/rebasing-dev',
+        'HEAD 2222222222222222222222222222222222222222',
+        'detached',
+      ].join('\n');
+      mockedExists.mockImplementation(p => String(p).endsWith(`${subdir}/head-name`));
+      mockedRead.mockReturnValue('refs/heads/develop\n' as never);
+
+      expect(findDevelopRebaseWorktree(out)).toBe('/repo/rebasing-dev');
+    }
+  );
 });
 
 describe('finalizeRelease', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedExists.mockReturnValue(false);
     mockedMkdtemp.mockReturnValue(TMP_WT);
+    mockedRead.mockReturnValue('' as never);
+    // Silence console output unless a test explicitly checks it.
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -158,6 +213,7 @@ describe('finalizeRelease', () => {
       await finalizeRelease({ yes: true });
 
       const invocations = gitInvocations();
+      // Should fetch and check ahead-count, but NOT checkout, pull, rebase, push.
       expect(invocations).toContain('fetch --all');
       expect(invocations).toContain('rev-list --count origin/develop..origin/main');
       expect(invocations.some(cmd => cmd.includes('checkout'))).toBe(false);
@@ -192,6 +248,16 @@ describe('finalizeRelease', () => {
       expect(pushIdx).toBeGreaterThan(rebaseIdx);
       expect(mockedMkdtemp).not.toHaveBeenCalled();
     });
+
+    it('succeeds when the invoking checkout is dirty and the develop worktree is clean', async () => {
+      mockGit({
+        'rev-list --count': '3\n',
+        status: args => (args[0] === '-C' && args[1] === DEFAULT_DEVELOP_WT ? '' : 'M dirty.ts\n'),
+      });
+
+      await expect(finalizeRelease({ yes: true })).resolves.toBeUndefined();
+      expect(gitInvocations()).toContain('push --force-with-lease origin develop');
+    });
   });
 
   describe('resumed finalize (ff-only pull skip)', () => {
@@ -214,6 +280,9 @@ describe('finalizeRelease', () => {
     });
 
     it('still runs the develop pull, and its failure still propagates, when origin/develop holds commits HEAD lacks', async () => {
+      // merge-base succeeds (HEAD already CONTAINS origin/main) but cherry is
+      // non-empty (origin/develop has commits HEAD doesn't) — the predicate
+      // must require BOTH, so this alone must NOT skip the pull.
       let pullCallCount = 0;
       mockGit({
         'rev-list --count': '3\n',
@@ -361,6 +430,26 @@ describe('finalizeRelease', () => {
       await expect(finalizeRelease({ yes: true })).resolves.toBeUndefined();
       expect(gitInvocations().some(cmd => cmd.includes('status'))).toBe(false);
     });
+
+    it.each(['rebase-merge', 'rebase-apply'])(
+      'refuses before fetch when a detached worktree has %s/head-name equal to refs/heads/develop',
+      async subdir => {
+        mockGit({
+          'worktree list': [
+            'worktree /repo/rebasing-dev',
+            'HEAD 2222222222222222222222222222222222222222',
+            'detached',
+          ].join('\n'),
+        });
+        mockedExists.mockImplementation(p => String(p).endsWith(`${subdir}/head-name`));
+        mockedRead.mockReturnValue('refs/heads/develop\n' as never);
+
+        await expect(finalizeRelease({ yes: true })).rejects.toThrow(
+          /Worktree '\/repo\/rebasing-dev' has a rebase of develop in progress/
+        );
+        expect(gitInvocations()).not.toContain('fetch --all');
+      }
+    );
   });
 
   describe('prerelease sweep', () => {
@@ -382,6 +471,8 @@ describe('finalizeRelease', () => {
     });
 
     it('never flips a STABLE release, even when older and unmarked', async () => {
+      // Owner rule: the flip is scoped to alpha/beta/rc streams only —
+      // regular releases keep full-release status regardless of age.
       mockGit({
         'gh release list': JSON.stringify([
           { tagName: 'v3.1.0', isPrerelease: false, isLatest: true },
@@ -396,6 +487,7 @@ describe('finalizeRelease', () => {
       const ghEdits = mockedExec.mock.calls
         .filter(c => c[0] === 'gh' && (c[1] as string[])[1] === 'edit')
         .map(c => (c[1] as string[])[2]);
+      // rc + alpha flip; the stable v3.0.0 does NOT
       expect(ghEdits.sort()).toEqual(['v3.0.0-alpha.1', 'v3.0.0-rc.2']);
     });
 
@@ -477,6 +569,10 @@ describe('finalizeRelease', () => {
     });
 
     it('uses -C <wt> and --untracked-files=no so stray untracked files do not block', async () => {
+      // The default mock returns '' from `status`, so this test locks in the
+      // flag shape rather than the behavior. `git status --porcelain
+      // --untracked-files=no` excludes ??-prefixed lines, meaning a stray
+      // notes.txt or .env.local is ignored — matches the actual risk surface.
       mockGit({ status: '' });
 
       await finalizeRelease({ yes: true });
@@ -524,6 +620,9 @@ describe('finalizeRelease', () => {
     });
 
     it('swallows a secondary --abort failure to surface the original error', async () => {
+      // Scenario: the initial rebase throws a CONFLICT, and the subsequent
+      // `rebase --abort` cleanup ALSO throws. The primary CONFLICT is what the
+      // user needs to see — the secondary abort failure should not shadow it.
       let rebaseCallCount = 0;
       mockGit({
         'rev-list --count': '3\n',
@@ -557,6 +656,10 @@ describe('finalizeRelease', () => {
     });
 
     it('fetches BEFORE reading the ahead-count so the preview is not stale', async () => {
+      // The bug this pins: dry-run skipped `git fetch --all`, so the
+      // ahead-count `rev-list` read stale remote-tracking refs and could
+      // falsely report "nothing to finalize" on a genuinely-diverged
+      // develop/main. fetch is read-only, so it's safe in preview mode.
       mockGit({ 'rev-list --count': '3\n' });
 
       await finalizeRelease({ dryRun: true, yes: true });
@@ -571,6 +674,9 @@ describe('finalizeRelease', () => {
 
   describe('non-TTY safety', () => {
     it('throws when stdin is non-TTY and --yes is omitted', async () => {
+      // A CI pipeline that forgets --yes must fail LOUDLY (non-zero exit)
+      // rather than silently "abort" and exit 0 — otherwise a missing flag
+      // looks indistinguishable from a successful run.
       const originalIsTTY = process.stdin.isTTY;
       Object.defineProperty(process.stdin, 'isTTY', {
         value: false,
@@ -594,14 +700,24 @@ describe('finalizeRelease', () => {
     });
   });
 
+  // Interactive-abort path (TTY + user types 'n') is not directly tested:
+  // mocking readline reliably requires either module-level `vi.mock` or
+  // `vi.resetModules` + dynamic import. The two endpoints of the confirmation
+  // gate ARE pinned — `--yes` (happy path) and non-TTY no-yes (throw).
+
   describe('edge cases', () => {
     it('throws a descriptive error on malformed rev-list output', async () => {
+      // If git's rev-list returns something un-parseable as an integer, a
+      // helpful error beats a silent NaN propagating through the rest of the flow.
       mockGit({ 'rev-list --count': 'not-a-number\n' });
 
       await expect(finalizeRelease({ yes: true })).rejects.toThrow(/Unexpected rev-list output/);
     });
 
     it('propagates pull errors without attempting recovery (intentional)', async () => {
+      // If `pull --ff-only origin develop` fails (e.g., local develop diverged
+      // from origin/develop), the error surfaces as-is rather than adding
+      // speculative rollback logic where git's own message is already clear.
       mockGit({
         'rev-list --count': '3\n',
         pull: () => {

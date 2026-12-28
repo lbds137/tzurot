@@ -108,12 +108,21 @@ export const BREAKING_CHANGES_DRAFT_COMMENT =
   `Delete this comment (and the empty heading if nothing remains) before publishing. -->`;
 
 /**
+ * Regexes matching the opening prefix and closing tail of the inline HTML
+ * warning emitted under `### Breaking Changes`. Tolerates whitespace/line-wraps
+ * inside the prefix and catches partial deletions that leave the closing tail
+ * behind.
+ */
+const DRAFT_COMMENT_PREFIX_RE = /<!--\s*WARNING:\s*Breaking\s+Changes\b/;
+const DRAFT_COMMENT_TAIL_RE = /before\s+publishing\.\s*-->/;
+
+/**
  * Return whether `notes` still contains the draft `Breaking Changes` HTML
- * warning comment prefix (catches exact, partially edited, or line-wrapped
- * copies).
+ * warning comment prefix (allowing line wraps/whitespace) or its closing tail
+ * (catches exact, partially edited, or line-wrapped copies).
  */
 export function hasBreakingChangesDraftComment(notes: string): boolean {
-  return notes.includes(BREAKING_CHANGES_DRAFT_COMMENT_PREFIX);
+  return DRAFT_COMMENT_PREFIX_RE.test(notes) || DRAFT_COMMENT_TAIL_RE.test(notes);
 }
 
 /** H3 category heading in Conventional-Changelog release notes. */

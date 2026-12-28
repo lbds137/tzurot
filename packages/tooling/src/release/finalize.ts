@@ -6,9 +6,9 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import chalk from 'chalk';
 import { isPrereleaseVersion } from './publish.js';
@@ -66,39 +66,38 @@ async function confirmInteractively(prompt: string): Promise<boolean> {
   }
 }
 
+interface WorktreeEntry {
+  path: string;
+  branch: string | null;
+  prunable: boolean;
+}
+
 /**
- * Locate a non-prunable worktree currently holding `refs/heads/develop` from
- * `git worktree list --porcelain` output. Returns `null` if no worktree has
- * `develop` checked out. Locked worktrees are still included because git
- * refuses to check out `develop` elsewhere regardless of lock state.
+ * Parse `git worktree list --porcelain` output into structured entries.
  */
-export function findDevelopWorktree(porcelainOutput: string): string | null {
+function parseWorktrees(porcelainOutput: string): WorktreeEntry[] {
+  const entries: WorktreeEntry[] = [];
   let currentPath: string | null = null;
   let currentBranch: string | null = null;
   let isPrunable = false;
 
-  const flush = (): string | null => {
-    if (currentPath !== null && currentBranch === DEVELOP_REF && !isPrunable) {
-      return currentPath;
+  const flush = (): void => {
+    if (currentPath !== null) {
+      entries.push({ path: currentPath, branch: currentBranch, prunable: isPrunable });
     }
-    return null;
+    currentPath = null;
+    currentBranch = null;
+    isPrunable = false;
   };
 
   for (const line of porcelainOutput.split(/\r?\n/)) {
     if (line === '') {
-      const match = flush();
-      if (match !== null) return match;
-      currentPath = null;
-      currentBranch = null;
-      isPrunable = false;
+      flush();
       continue;
     }
     if (line.startsWith('worktree ')) {
-      const match = flush();
-      if (match !== null) return match;
+      flush();
       currentPath = line.slice('worktree '.length);
-      currentBranch = null;
-      isPrunable = false;
     } else if (line.startsWith('branch ')) {
       currentBranch = line.slice('branch '.length);
     } else if (line === 'prunable' || line.startsWith('prunable ')) {
@@ -106,7 +105,57 @@ export function findDevelopWorktree(porcelainOutput: string): string | null {
     }
   }
 
-  return flush();
+  flush();
+  return entries;
+}
+
+/**
+ * Locate a non-prunable worktree currently holding `refs/heads/develop` from
+ * `git worktree list --porcelain` output. Returns `null` if no worktree has
+ * `develop` checked out. Locked worktrees are still included because git
+ * refuses to check out `develop` elsewhere regardless of lock state.
+ */
+export function findDevelopWorktree(porcelainOutput: string): string | null {
+  const match = parseWorktrees(porcelainOutput).find(
+    wt => !wt.prunable && wt.branch === DEVELOP_REF
+  );
+  return match?.path ?? null;
+}
+
+function isRebasingDevelop(worktreePath: string): boolean {
+  let gitDir: string;
+  try {
+    gitDir = git(['-C', worktreePath, 'rev-parse', '--git-dir']);
+  } catch {
+    return false;
+  }
+  const absGitDir = resolve(worktreePath, gitDir);
+  for (const subdir of ['rebase-merge', 'rebase-apply']) {
+    const headNamePath = join(absGitDir, subdir, 'head-name');
+    if (!existsSync(headNamePath)) {
+      continue;
+    }
+    try {
+      if (readFileSync(headNamePath, 'utf-8').trim() === DEVELOP_REF) {
+        return true;
+      }
+    } catch {
+      // Ignore unreadable rebase metadata and continue checking.
+    }
+  }
+  return false;
+}
+
+/**
+ * Locate a non-prunable detached worktree that is actively rebasing
+ * `refs/heads/develop` (git reports detached HEAD mid-rebase). Updating
+ * `refs/heads/develop` underneath an active rebase would corrupt its state.
+ */
+export function findDevelopRebaseWorktree(porcelainOutput: string): string | null {
+  const match = parseWorktrees(porcelainOutput).find(
+    wt => !wt.prunable && wt.branch === null && isRebasingDevelop(wt.path)
+  );
+  return match?.path ?? null;
 }
 
 /**
@@ -411,7 +460,17 @@ function sweepPrereleaseFlags(dryRun: boolean): void {
 export async function finalizeRelease(options: FinalizeOptions): Promise<void> {
   const { dryRun = false, yes = false } = options;
 
-  const developWorktree = findDevelopWorktree(git(['worktree', 'list', '--porcelain']));
+  const porcelain = git(['worktree', 'list', '--porcelain']);
+  const developWorktree = findDevelopWorktree(porcelain);
+
+  if (developWorktree === null && !dryRun) {
+    const rebasingWorktree = findDevelopRebaseWorktree(porcelain);
+    if (rebasingWorktree !== null) {
+      throw new Error(
+        `Worktree '${rebasingWorktree}' has a rebase of develop in progress. Finish or abort that rebase before running release:finalize.`
+      );
+    }
+  }
 
   if (!dryRun && developWorktree !== null) {
     assertCleanWorkingTree(developWorktree);

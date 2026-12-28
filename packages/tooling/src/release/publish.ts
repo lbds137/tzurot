@@ -29,9 +29,10 @@ import {
 } from './notes-format.js';
 
 /**
- * The prerelease identifiers where the "newest holds latest, demote the
- * previous" convention applies. Matches a trailing `-alpha` / `-beta` / `-rc`
- * (with or without a numeric suffix). A stable `X.Y.Z` tag has no match.
+ * The prerelease identifiers whose older releases must be demoted to
+ * `--prerelease` once superseded by a newer release. Matches a trailing
+ * `-alpha` / `-beta` / `-rc` (with or without a numeric suffix). A stable
+ * `X.Y.Z` tag has no match and is never demoted.
  */
 const PRERELEASE_CHANNEL_RE = /-(?:alpha|beta|rc)(?:[.-]?\d+)?$/i;
 
@@ -136,8 +137,9 @@ export function assertNoUnapprovedBroadcast(notes: string, broadcastAll: boolean
 }
 
 /**
- * True when the version is on the alpha/beta/rc prerelease channel — the only
- * case where the previous release is demoted to `--prerelease`.
+ * True when the version is on the alpha/beta/rc prerelease channel. Demotion
+ * checks the *previous* release with this predicate (regardless of the new
+ * version's channel) so a stable GA predecessor is never demoted.
  */
 export function isPrereleaseVersion(version: string): boolean {
   return PRERELEASE_CHANNEL_RE.test(version);
@@ -145,8 +147,9 @@ export function isPrereleaseVersion(version: string): boolean {
 
 /**
  * The most recent GitHub *release* tag that is NOT `currentTag`. This is the
- * release whose `latest` badge the new one supersedes and, on the prerelease
- * channel, the one that must be flipped to `--prerelease`.
+ * release whose `latest` badge the new one supersedes and, when that previous
+ * release is on the prerelease channel, the one that must be flipped to
+ * `--prerelease`.
  *
  * Deliberately queries `gh release list` (GitHub's release state — newest
  * first by creation) rather than local `git tag`: `gh release create` mints

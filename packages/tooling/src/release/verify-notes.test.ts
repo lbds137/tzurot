@@ -187,6 +187,22 @@ describe('verifyNotes (orchestrator)', () => {
     expect(stderr).not.toContain('✅');
   });
 
+  it.each([
+    ['line-wrapped prefix', '<!-- WARNING:\nBreaking\nChanges is for users only. -->'],
+    ['closing tail only', 'Delete this comment before\npublishing. -->'],
+  ])('exits 1 when the draft comment has a %s', async (_label, fragment) => {
+    mockStdin([`### Breaking Changes\n\n${fragment}\n\n- **api:** drop old route (#869)\n`]);
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(api)!: drop old route', mergedAt: '2026-04-22T11:00:00Z' },
+    ]);
+
+    await expect(verifyNotes({})).rejects.toThrow('PROCESS_EXIT:1');
+    expect(stderr).toContain('draft "Breaking Changes" HTML warning comment');
+    expect(stderr).not.toContain('✅');
+  });
+
   it('still emits the Breaking Changes advisory warning when a missing PR causes exit 1', async () => {
     mockStdin(['### Breaking Changes\n\n- **api:** drop old route (#869)\n']);
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
