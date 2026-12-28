@@ -3,11 +3,11 @@ id: TASK-497
 title: >-
   db-sync: generalize column intersection so allow-schema-skew covers additive
   columns on all tables
-status: In Progress
+status: Done
 assignee:
   - tzurot-b
 created_date: '2026-08-09T19:47:00Z'
-updated_date: '2026-12-28T16:53:17Z'
+updated_date: '2026-12-28T18:16:12Z'
 labels:
   - area:db
   - size:M
@@ -31,4 +31,6 @@ Acceptance: a unit/PGLite test simulating a target missing one column shows the 
 Checked 2026-12-28: still true, only the vector tables use the both-sides column list (resolveVectorSyncColumns). Queued in the tzurot role file for this week, after TASK-2010.
 
 Claimed for implementation.
+
+Shipped in PR #3171 (d2470b9292815a6356de191d354952eb3dadb498). R1: 1 medium (skewed updatedAt/createdAt check added) + 3 lows; R2: PASS with 3 lows logged to next-pr-lows.md.
 <!-- SECTION:NOTES:END -->
