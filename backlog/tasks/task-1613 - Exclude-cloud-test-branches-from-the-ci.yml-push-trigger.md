@@ -1,11 +1,10 @@
 ---
 id: TASK-1613
 title: Exclude cloud-test/** branches from the ci.yml push trigger
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-11-30T05:19:00Z'
-updated_date: '2026-12-28T08:44:09Z'
+updated_date: '2026-12-28T10:25:27Z'
 labels:
   - area:ci
   - size:S
@@ -24,3 +23,9 @@ What: add branches-ignore: ['cloud-test/**'] (or a negated entry) to the push tr
 
 Acceptance: a cloud-test run on develop starts zero CI runs for its two cloud-test/* pushes; feature-branch pushes still run CI.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3160.
+<!-- SECTION:NOTES:END -->

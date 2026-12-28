@@ -3,11 +3,10 @@ id: TASK-1889
 title: >-
   CI path filters: diff branch pushes and develop pushes against the pushed
   range
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-23T06:37:43Z'
-updated_date: '2026-12-28T08:44:17Z'
+updated_date: '2026-12-28T10:25:34Z'
 labels:
   - area:ci
   - size:M
@@ -31,3 +30,9 @@ What:
 
 Acceptance: every item above is done or declined with a reason.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3160 (develop pushes now gate Stryker on before..HEAD fail-open; main pushes, release PRs, and bare manual dispatches remain unconditional backstops).
+<!-- SECTION:NOTES:END -->
