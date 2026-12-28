@@ -3,10 +3,10 @@ id: TASK-1969
 title: >-
   Privacy policy: say that memories carry over in both directions, not only from
   DMs to servers
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-27T13:32:19Z'
-updated_date: '2026-12-28T14:31:48Z'
+updated_date: '2026-12-28T15:33:43Z'
 labels:
   - area:docs
   - size:S
@@ -62,6 +62,15 @@ created: 2026-12-28T14:31:48Z
 ---
 
 Owner ruling 2026-12-28 (second): publish this corrected paragraph instead of the first draft: "People nearby. If you have never used the bot, speaking in a channel it can read does not give you an account, unless a character replies to you (in some channels a character replies to every message). Characters can still see your recent messages and display name there as part of the conversation, which is sent to the AI provider that writes the reply. Voice messages posted in those channels may be transcribed. If you have an account but have not talked with a character in the conversation, characters get your messages, name and pronouns, but not your description, timezone or server details."
+
+---
+
+author: tzurot
+created: 2026-12-28T15:33:43Z
+
+---
+
+Shipped in PR 3168 (merged 2026-12-28 15:32 UTC). Lila approved the last three wordings on 2026-12-28: the corrected nearby paragraph with the Mistral and ElevenLabs line, the inactive accounts sentence, and the sentence that a block outlives account deletion. One phrase differs from the approved text: back when that alone created an account, instead of before December 2026, because TASK-1987 is not released yet and the date would have been false.
 
 ---
 <!-- COMMENTS:END -->
