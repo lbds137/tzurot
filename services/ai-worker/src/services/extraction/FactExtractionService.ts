@@ -84,8 +84,8 @@ const EXTRACTION_TIMEOUT_MS = 290_000;
 export const EXTRACTION_MAX_TOKENS = 32_768;
 
 /**
- * The extraction provider is BUSY (rate limit, server error, timeout — any
- * transient shape). Extraction's response is DELAY, never downgrade: facts are
+ * The extraction provider is BUSY (rate limit, server error, timeout, network —
+ * any transient shape). Extraction's response is DELAY, never downgrade: facts are
  * not time-sensitive, so unlike completions (which fall back to OpenRouter to
  * keep a waiting user responsive), the batch requeues until the provider
  * window recovers — extraction never bills a fallback provider. The worker
@@ -129,11 +129,14 @@ export class ExtractionProviderBusyError extends Error {
  * eligible set, so delaying costs nothing while skipping loses facts. A
  * config-induced exhaustion surfaces through the same SUSTAINED_BUSY_ERROR_THRESHOLD
  * escalation as the other categories.
+ *
+ * NETWORK is busy as well: a dropped connection says nothing about the batch, so it delays.
  */
 const BUSY_CATEGORIES = new Set<string>([
   ApiErrorCategory.RATE_LIMIT,
   ApiErrorCategory.SERVER_ERROR,
   ApiErrorCategory.TIMEOUT,
+  ApiErrorCategory.NETWORK,
   ApiErrorCategory.QUOTA_EXCEEDED,
   ApiErrorCategory.CREDIT_EXHAUSTION,
   ApiErrorCategory.ROUTING_EXHAUSTED,
@@ -288,7 +291,7 @@ export class FactExtractionService {
     try {
       modelResult = await this.invokeModel(prompt);
     } catch (error) {
-      // Transient provider failures (rate limit / 5xx / timeout / quota) mean
+      // Transient provider failures (rate limit / 5xx / timeout / network / quota) mean
       // BUSY, not broken: propagate so the worker delays the whole batch —
       // facts aren't time-sensitive, and extraction never downgrades to a
       // fallback provider (owner directive). Permanent shapes keep

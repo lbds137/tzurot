@@ -29,7 +29,7 @@ export enum TransientErrorCode {
 /**
  * POSIX and undici error codes that indicate transient network failures.
  * Superset of {@link TransientErrorCode} — includes all its members plus
- * undici-specific codes like `UND_ERR_CONNECT_TIMEOUT`.
+ * undici-specific codes like `UND_ERR_CONNECT_TIMEOUT` and `UND_ERR_SOCKET`.
  * Used by {@link isTransientNetworkError} for runtime error classification.
  */
 const TRANSIENT_NETWORK_CODES: ReadonlySet<string> = new Set([
@@ -38,6 +38,7 @@ const TRANSIENT_NETWORK_CODES: ReadonlySet<string> = new Set([
   TransientErrorCode.ETIMEDOUT,
   TransientErrorCode.ENOTFOUND,
   'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET',
 ]);
 
 /**
