@@ -20,7 +20,9 @@ let mockInstance: MockReferencedMessageFormatterInstance | null = null;
  *
  * **Default Behaviors:**
  * - `formatReferencedMessages()` → Resolves to
- *   `{ formatted: 'formatted references', searchText: 'reference text for search' }`
+ *   `{ formatted: 'formatted references', searchText: 'reference text for search',
+ *   storageText: 'reference text for storage' }`. The two texts differ on purpose:
+ *   a caller that passes the wrong field then fails instead of passing by accident.
  *
  * Override in tests: `getReferencedMessageFormatterMock().formatReferencedMessages.mockResolvedValue({...})`
  */
@@ -29,6 +31,7 @@ function createMockFunctions(): MockReferencedMessageFormatterInstance {
     formatReferencedMessages: vi.fn().mockResolvedValue({
       formatted: 'formatted references',
       searchText: 'reference text for search',
+      storageText: 'reference text for storage',
     }),
   };
 }
