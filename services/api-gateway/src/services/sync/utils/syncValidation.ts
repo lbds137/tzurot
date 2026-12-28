@@ -15,16 +15,21 @@ import {
 
 const logger = createLogger('db-sync');
 
+export interface SchemaVersionResult {
+  schemaVersion: string;
+  skewed: boolean;
+}
+
 /**
  * Check that dev and prod databases are on the same schema version
- * @throws Error if schema versions don't match or can't be determined
- * @returns The matching schema version
+ * @throws Error if schema versions don't match (unless allowSkew) or can't be determined
+ * @returns The schema version display string and whether the two sides differ
  */
 export async function checkSchemaVersions(
   devClient: PrismaClient,
   prodClient: PrismaClient,
   allowSkew = false
-): Promise<string> {
+): Promise<SchemaVersionResult> {
   const devMigrations = await devClient.$queryRaw<{ migration_name: string }[]>`
     SELECT migration_name FROM _prisma_migrations ORDER BY finished_at DESC LIMIT 1
   `;
@@ -50,18 +55,18 @@ export async function checkSchemaVersions(
           `If this is a known migration-soak window, re-run with allow-schema-skew.`
       );
     }
-    // Conscious override for migration-soak windows: proceed, loudly. The
-    // vector-table column intersection (resolveVectorSyncColumns) handles
-    // those tables' skew; any OTHER structurally-diverged table will fail its own
-    // fetch/upsert with a clear SQL error rather than corrupting silently.
+    // Conscious override for migration-soak windows: proceed, loudly. Column
+    // intersection covers both vector and non-vector tables — one-sided
+    // columns and one-sided tables are skipped with warnings, while a skewed
+    // primary-key column fails loudly before any writes flush.
     logger.warn(
       { devVersion, prodVersion },
       'Schema versions differ — proceeding under allow-schema-skew (migration-soak window)'
     );
-    return `${devVersion} <> ${prodVersion} (skew allowed)`;
+    return { schemaVersion: `${devVersion} <> ${prodVersion} (skew allowed)`, skewed: true };
   }
 
-  return devVersion;
+  return { schemaVersion: devVersion, skewed: false };
 }
 
 interface ValidationResult {

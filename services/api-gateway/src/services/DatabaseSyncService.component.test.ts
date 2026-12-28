@@ -959,4 +959,152 @@ describe('DatabaseSyncService Integration (Ouroboros pattern)', () => {
     const configuredDeferrable = [...SYNC_DEFERRED_CONSTRAINTS].sort();
     expect(schemaDeferrable).toEqual(configuredDeferrable);
   }, 30000);
+
+  describe('allowSchemaSkew on non-vector tables', () => {
+    it.each([
+      ['dev', 'prod'],
+      ['prod', 'dev'],
+    ] as const)(
+      'intersects columns when %s has an extra column, syncs both ways, and preserves existing extra value on conflict',
+      async (aheadSide, behindSide) => {
+        const ahead = aheadSide === 'dev' ? devPrisma : prodPrisma;
+        const behind = behindSide === 'dev' ? devPrisma : prodPrisma;
+        const promptNewId = '4f9b0f66-cccc-4000-8000-000000000011';
+        const promptConflictId = '4f9b0f66-cccc-4000-8000-000000000012';
+        const promptFromBehindId = '4f9b0f66-cccc-4000-8000-000000000013';
+
+        await ahead.$executeRawUnsafe(
+          `ALTER TABLE "system_prompts" ADD COLUMN "soak_extra" TEXT DEFAULT 'default-val'`
+        );
+        try {
+          await ahead.$executeRawUnsafe(
+            `UPDATE "_prisma_migrations" SET migration_name = '20269999000000_soak_extra'`
+          );
+          await ahead.$executeRawUnsafe(
+            `INSERT INTO system_prompts (id, name, content, soak_extra, updated_at)
+             VALUES ($1::uuid, 'Ahead Only', 'ahead-content', 'ahead-val', '2026-07-01T10:00:00Z')`,
+            promptNewId
+          );
+          await ahead.$executeRawUnsafe(
+            `INSERT INTO system_prompts (id, name, content, soak_extra, updated_at)
+             VALUES ($1::uuid, 'Conflict Old', 'old-content', 'keep-me', '2026-07-01T10:00:00Z')`,
+            promptConflictId
+          );
+          await behind.$executeRawUnsafe(
+            `INSERT INTO system_prompts (id, name, content, updated_at)
+             VALUES ($1::uuid, 'Conflict New', 'new-content', '2026-07-02T10:00:00Z')`,
+            promptConflictId
+          );
+          await behind.$executeRawUnsafe(
+            `INSERT INTO system_prompts (id, name, content, updated_at)
+             VALUES ($1::uuid, 'Behind Only', 'behind-content', '2026-07-01T10:00:00Z')`,
+            promptFromBehindId
+          );
+
+          const result = await service.sync({ dryRun: false, allowSchemaSkew: true });
+
+          const copiedToBehind = await behind.$queryRawUnsafe<{ name: string; content: string }[]>(
+            `SELECT name, content FROM "system_prompts" WHERE id = $1::uuid`,
+            promptNewId
+          );
+          expect(copiedToBehind).toEqual([{ name: 'Ahead Only', content: 'ahead-content' }]);
+
+          const updatedOnAhead = await ahead.$queryRawUnsafe<
+            { name: string; content: string; soak_extra: string }[]
+          >(
+            `SELECT name, content, soak_extra FROM "system_prompts" WHERE id = $1::uuid`,
+            promptConflictId
+          );
+          expect(updatedOnAhead).toEqual([
+            { name: 'Conflict New', content: 'new-content', soak_extra: 'keep-me' },
+          ]);
+
+          const insertedOnAhead = await ahead.$queryRawUnsafe<
+            { name: string; soak_extra: string }[]
+          >(
+            `SELECT name, soak_extra FROM "system_prompts" WHERE id = $1::uuid`,
+            promptFromBehindId
+          );
+          expect(insertedOnAhead).toEqual([{ name: 'Behind Only', soak_extra: 'default-val' }]);
+
+          expect(
+            result.warnings.some(
+              w =>
+                w.includes('system_prompts') &&
+                w.includes('soak_extra') &&
+                w.includes('not copied later by themselves')
+            )
+          ).toBe(true);
+        } finally {
+          await ahead.$executeRawUnsafe(
+            `ALTER TABLE "system_prompts" DROP COLUMN IF EXISTS "soak_extra"`
+          );
+        }
+      },
+      30000
+    );
+
+    it('skips a table present on one side only with a warning while other tables still sync', async () => {
+      const schema = loadPGliteSchema();
+      const alignTtsGlobalsMigration = loadAlignTtsGlobalsMigration();
+      const isoDevPglite = createTestPGlite();
+      const isoProdPglite = createTestPGlite();
+      const isoDevPrisma = new PrismaClient({
+        adapter: new PrismaPGlite(isoDevPglite),
+      }) as PrismaClient;
+      const isoProdPrisma = new PrismaClient({
+        adapter: new PrismaPGlite(isoProdPglite),
+      }) as PrismaClient;
+      try {
+        for (const pglite of [isoDevPglite, isoProdPglite]) {
+          await pglite.exec(schema);
+          await pglite.exec(alignTtsGlobalsMigration);
+          await pglite.exec(SETUP_PRISMA_MIGRATIONS_TABLE);
+          await pglite.exec(buildSeedMigrationRow());
+        }
+        await isoDevPrisma.$executeRawUnsafe(
+          `UPDATE "_prisma_migrations" SET migration_name = '20269999000000_one_sided_table'`
+        );
+        await isoProdPrisma.$executeRawUnsafe(`DROP TABLE "shapes_persona_mappings"`);
+
+        const promptId = '4f9b0f66-cccc-4000-8000-000000000021';
+        await isoDevPrisma.$executeRawUnsafe(
+          `INSERT INTO system_prompts (id, name, content, updated_at)
+           VALUES ($1::uuid, 'Still Syncs', 'body', NOW())`,
+          promptId
+        );
+        await isoDevPrisma.$executeRawUnsafe(
+          `INSERT INTO sync_tombstones (table_name, row_pk, deleted_at)
+           VALUES ('shapes_persona_mappings', '4f9b0f66-cccc-4000-8000-000000000099', NOW())`
+        );
+
+        const isoService = new DatabaseSyncService(isoDevPrisma, isoProdPrisma);
+        const result = await isoService.sync({ dryRun: false, allowSchemaSkew: true });
+
+        expect(result.stats.shapes_persona_mappings).toEqual({
+          devToProd: 0,
+          prodToDev: 0,
+          conflicts: 0,
+          deleted: 0,
+        });
+        expect(
+          result.warnings.some(
+            w => w.includes('shapes_persona_mappings') && w.includes('missing on prod')
+          )
+        ).toBe(true);
+        expect(result.deletions.filter(d => d.table === 'shapes_persona_mappings')).toHaveLength(0);
+
+        const syncedPrompt = await isoProdPrisma.$queryRawUnsafe<{ name: string }[]>(
+          `SELECT name FROM "system_prompts" WHERE id = $1::uuid`,
+          promptId
+        );
+        expect(syncedPrompt).toEqual([{ name: 'Still Syncs' }]);
+      } finally {
+        await isoDevPrisma.$disconnect();
+        await isoProdPrisma.$disconnect();
+        await isoDevPglite.close();
+        await isoProdPglite.close();
+      }
+    }, 60000);
+  });
 });
