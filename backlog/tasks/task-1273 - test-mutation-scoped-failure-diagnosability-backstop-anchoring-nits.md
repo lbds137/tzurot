@@ -1,13 +1,15 @@
 ---
 id: TASK-1273
-title: 'test:mutation-scoped failure diagnosability + backstop anchoring, nits'
-status: To Do
-assignee: []
-created_date: '2026-10-23 23:41'
+title: test:mutation-scoped failure diagnosability + backstop anchoring, nits
+status: In Progress
+assignee:
+  - tzurot-b
+created_date: '2026-10-23T23:41:00Z'
+updated_date: '2026-12-28T00:47:09Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:ready'
+  - area:tooling
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1261000
