@@ -3,9 +3,11 @@ id: TASK-1525
 title: >-
   release:draft-notes routes every type! commit into Breaking Changes; surface
   the user-facing-only rule at draft time
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-11-24T03:14:00Z'
+updated_date: '2026-12-28T03:09:06Z'
 labels:
   - area:tooling
   - size:S
