@@ -3,11 +3,10 @@ id: TASK-972
 title: >-
   Privacy policy and public docs are silent on /history clear being
   persona-wide, not channel-local
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-09-13T23:23:00Z'
-updated_date: '2026-12-28T18:27:31Z'
+updated_date: '2026-12-28T19:11:53Z'
 labels:
   - area:docs
   - size:S
@@ -29,4 +28,6 @@ Acceptance: the privacy-policy History bullet states the scope of a clear; the w
 
 <!-- SECTION:NOTES:BEGIN -->
 Owner decision 2026-10-04 (AskUserQuestion, chose the recommendation): add the persona-wide scope phrase to the privacy policy line (accuracy fix, no policy change; bump Last updated).
+
+Shipped in PR #3172 (b1c9c91b8). Added persona-wide everywhere scope phrase to /history clear in docs/legal/PRIVACY_POLICY.md.
 <!-- SECTION:NOTES:END -->

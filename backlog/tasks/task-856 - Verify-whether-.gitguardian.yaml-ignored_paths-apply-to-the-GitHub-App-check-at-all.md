@@ -3,11 +3,10 @@ id: TASK-856
 title: >-
   Verify whether .gitguardian.yaml ignored_paths apply to the GitHub App check
   at all
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-09-01T18:52:00Z'
-updated_date: '2026-12-28T18:27:21Z'
+updated_date: '2026-12-28T19:11:27Z'
 labels:
   - area:ci
   - size:S
@@ -45,6 +44,8 @@ TASK-807 (priority low) is the first occurrence of this same problem: GitGuardia
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-08: third occurrence (PR #2895, Generic High Entropy on a model-id fixture in ModelFactory.test.ts, false positive, owner-dismissed). Dashboard-side workspace path exclusions (*.test.ts etc.) now exist (owner added 2026-12-07), which is fix-shape step 2; the repo .gitguardian.yaml ignored_paths block can now be reworded to point at the dashboard, or this task closed with that cite.
+
+Shipped in PR #3172 (b1c9c91b8). Clarified .gitguardian.yaml applies to ggshield CLI only (citing docs.gitguardian.com/ggshield-docs/configuration) while GitHub App PR exclusions live in dashboard workspace settings.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
