@@ -88,13 +88,15 @@ describe('PUT /api/user/personality/:slug (update)', () => {
 
   /** The bare handler export — the shape routes/_generated/mounts.ts mounts. */
   const getUpdateHandler = (
-    cacheInvalidationService?: RouteDeps['cacheInvalidationService']
+    cacheInvalidationService?: RouteDeps['cacheInvalidationService'],
+    aiQueue?: RouteDeps['aiQueue']
   ): ReturnType<typeof asRouteHandler> =>
     asRouteHandler(
       handleUpdatePersonality({
         ...stubRouteResolvers(),
         prisma: mockPrisma as unknown as PrismaClient,
         cacheInvalidationService,
+        aiQueue,
       })
     );
 
@@ -1320,6 +1322,139 @@ describe('PUT /api/user/personality/:slug (update)', () => {
         })
       );
       expect(mockPrisma.personality.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('voice cleanup enqueue', () => {
+    const makeAiQueue = (add: ReturnType<typeof vi.fn>): NonNullable<RouteDeps['aiQueue']> =>
+      ({ add }) as unknown as NonNullable<RouteDeps['aiQueue']>;
+
+    /** Slugs that crossed to the queue, read from the one enqueued job. */
+    function enqueuedSlugs(add: ReturnType<typeof vi.fn>): unknown {
+      expect(add).toHaveBeenCalledTimes(1);
+      return (add.mock.calls[0]?.[1] as { slugs: unknown }).slugs;
+    }
+
+    beforeEach(() => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: 'personality-voice',
+        ownerId: MOCK_USER_ID,
+        name: 'Test',
+        avatarData: null,
+      });
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: 'personality-voice',
+          name: 'Test',
+          slug: 'test-char',
+          displayName: 'Test Display',
+        })
+      );
+    });
+
+    it('enqueues the current slug when the voice sample is replaced', async () => {
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getUpdateHandler(undefined, makeAiQueue(add));
+      const dataUri = `data:audio/wav;base64,${Buffer.from('fake-wav-audio').toString('base64')}`;
+      const { req, res } = createMockReqRes({ voiceReferenceData: dataUri }, { slug: 'test-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(enqueuedSlugs(add)).toEqual(['test-char']);
+    });
+
+    it('enqueues the current slug when the voice sample is removed', async () => {
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getUpdateHandler(undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({ voiceReferenceData: null }, { slug: 'test-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(enqueuedSlugs(add)).toEqual(['test-char']);
+    });
+
+    it('enqueues only the old slug on a rename that leaves the voice alone', async () => {
+      mockIsBotOwner.mockReturnValue(true);
+      mockPrisma.personality.findUnique
+        .mockResolvedValueOnce({
+          id: 'personality-voice',
+          ownerId: MOCK_USER_ID,
+          name: 'Test',
+          avatarData: null,
+        })
+        .mockResolvedValueOnce(null);
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: 'personality-voice',
+          name: 'Test',
+          slug: 'new-slug',
+          displayName: 'Test Display',
+        })
+      );
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getUpdateHandler(undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({ slug: 'new-slug' }, { slug: 'old-slug' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(enqueuedSlugs(add)).toEqual(['old-slug']);
+    });
+
+    it('enqueues the old slug and the new slug when a rename also replaces the voice', async () => {
+      mockIsBotOwner.mockReturnValue(true);
+      mockPrisma.personality.findUnique
+        .mockResolvedValueOnce({
+          id: 'personality-voice',
+          ownerId: MOCK_USER_ID,
+          name: 'Test',
+          avatarData: null,
+        })
+        .mockResolvedValueOnce(null);
+      mockPrisma.personality.update.mockResolvedValue(
+        createMockPersonality({
+          id: 'personality-voice',
+          name: 'Test',
+          slug: 'new-slug',
+          displayName: 'Test Display',
+        })
+      );
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getUpdateHandler(undefined, makeAiQueue(add));
+      const dataUri = `data:audio/wav;base64,${Buffer.from('fake-wav-audio').toString('base64')}`;
+      const { req, res } = createMockReqRes(
+        { slug: 'new-slug', voiceReferenceData: dataUri },
+        { slug: 'old-slug' }
+      );
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(enqueuedSlugs(add)).toEqual(['old-slug', 'new-slug']);
+    });
+
+    it('enqueues nothing for an unrelated edit', async () => {
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getUpdateHandler(undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({ name: 'Updated' }, { slug: 'test-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('keeps the response successful when the queue add rejects', async () => {
+      const add = vi.fn().mockRejectedValue(new Error('queue unavailable'));
+      const handler = getUpdateHandler(undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({ voiceReferenceData: null }, { slug: 'test-char' });
+
+      await handler(req, res);
+
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(res.status).toHaveBeenCalledWith(200);
     });
   });
 });

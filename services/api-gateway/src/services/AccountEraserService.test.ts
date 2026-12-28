@@ -76,13 +76,16 @@ function makeDeps({
   withRedis = true,
   withUserCacheInvalidation = true,
   withChannelActivationInvalidation = true,
+  withAiQueue = true,
 }: {
   withRedis?: boolean;
   withUserCacheInvalidation?: boolean;
   withChannelActivationInvalidation?: boolean;
+  withAiQueue?: boolean;
 } = {}) {
   const invalidatePersonality = vi.fn().mockResolvedValue(undefined);
   const invalidateChannel = vi.fn().mockResolvedValue(undefined);
+  const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
   const deps = {
     prisma: {} as PrismaClient,
     redis: withRedis ? ({} as Redis) : undefined,
@@ -93,8 +96,9 @@ function makeDeps({
     channelActivationInvalidation: withChannelActivationInvalidation
       ? ({ invalidateChannel } as never)
       : undefined,
+    aiQueue: withAiQueue ? ({ add: queueAdd } as never) : undefined,
   };
-  return { deps, invalidatePersonality, invalidateChannel };
+  return { deps, invalidatePersonality, invalidateChannel, queueAdd };
 }
 
 describe('AccountEraserService.erase', () => {
@@ -282,5 +286,43 @@ describe('AccountEraserService.erase', () => {
     expect(ok).toBe(false);
     expect(mockDisableAll).toHaveBeenCalledTimes(2);
     expect(mockClearModeEndedMarkers).toHaveBeenCalledWith(deps.redis, 'd1');
+  });
+
+  describe('voice cleanup', () => {
+    it('enqueues the erased characters slugs and keeps cleanupOffDb true on success', async () => {
+      const { deps, queueAdd } = makeDeps();
+      const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+        characterSlugs: ['erased-a', 'erased-b'],
+        characterIds: [],
+      });
+
+      expect(ok).toBe(true);
+      expect(queueAdd).toHaveBeenCalledTimes(1);
+      expect(queueAdd.mock.calls[0]?.[1]).toMatchObject({ slugs: ['erased-a', 'erased-b'] });
+    });
+
+    it('makes cleanupOffDb false when the voice-cleanup enqueue fails', async () => {
+      const { deps, queueAdd } = makeDeps();
+      queueAdd.mockRejectedValueOnce(new Error('redis down'));
+
+      const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+        characterSlugs: ['erased-a'],
+        characterIds: [],
+      });
+
+      expect(ok).toBe(false);
+      expect(queueAdd).toHaveBeenCalledTimes(1);
+    });
+
+    it('enqueues nothing and stays true when no characters were erased', async () => {
+      const { deps, queueAdd } = makeDeps();
+      const ok = await new AccountEraserService(deps).cleanupOffDb('d1', {
+        characterSlugs: [],
+        characterIds: [],
+      });
+
+      expect(ok).toBe(true);
+      expect(queueAdd).not.toHaveBeenCalled();
+    });
   });
 });

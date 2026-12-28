@@ -33,6 +33,7 @@ import { resolveProvisionedUserId } from '../../../utils/resolveProvisionedUserI
 import { sendCustomSuccess, sendError } from '../../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../../utils/errorResponses.js';
 import { deleteAllAvatarVersions } from '../../../utils/avatarPaths.js';
+import { enqueueVoiceCleanup } from '../../../utils/voiceCleanupQueue.js';
 import { DELETION_TX_TIMEOUT_MS } from '../../../services/AccountDeletionService.js';
 import { ensureOrphanSentinel } from '../../../services/OrphanSentinelBootstrap.js';
 import { countCrossUserReach } from '../../../services/retention/crossUserReach.js';
@@ -394,6 +395,7 @@ function createDeleteHandler(deps: RouteDeps) {
 
     if (!outcome.retained) {
       await deleteAllAvatarVersions(slug, 'Personality delete');
+      await enqueueVoiceCleanup(deps.aiQueue, [slug]);
     }
     await invalidateCacheSafely(cacheInvalidationService, personality.id);
     await invalidateChannelActivationsSafely(

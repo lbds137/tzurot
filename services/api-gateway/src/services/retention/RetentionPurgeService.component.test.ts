@@ -8,7 +8,8 @@
  * would eventually erase someone it shouldn't.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { type Queue } from 'bullmq';
 import { type PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -376,12 +377,16 @@ describe('RetentionPurgeService.purgeUser (component, PGLite)', () => {
   let pglite: PGlite;
   let prisma: PrismaClient;
   let service: RetentionPurgeService;
+  const queueAdd = vi.fn().mockResolvedValue({ id: 'job' });
 
   beforeAll(async () => {
     pglite = createTestPGlite();
     await pglite.exec(loadPGliteSchema());
     prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
-    service = new RetentionPurgeService({ prisma }, UNRESTRICTED);
+    service = new RetentionPurgeService(
+      { prisma, aiQueue: { add: queueAdd } as unknown as Queue },
+      UNRESTRICTED
+    );
 
     await seedUserWithPersona(prisma, {
       userId: DEPARTED,
@@ -530,6 +535,9 @@ describe('RetentionPurgeService.purgeUser (component, PGLite)', () => {
       offDbReconciled: 'done',
       offDbPending: null,
     });
+    // Only the deleted character's stored voice is queued; the re-homed ones keep theirs.
+    expect(queueAdd).toHaveBeenCalledTimes(1);
+    expect(queueAdd.mock.calls[0]?.[1]).toMatchObject({ slugs: ['solo-purge'] });
   });
 
   it('tombstones the cascaded conversation_history so a sync cannot resurrect it', async () => {

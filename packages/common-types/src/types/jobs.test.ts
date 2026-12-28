@@ -33,6 +33,7 @@ import {
   type ArchiveSummaryJobData,
   buildArchiveSummaryJobData,
   ttsRegenerateJobDataSchema,
+  voiceCleanupJobDataSchema,
   type TtsRegenerateJobData,
 } from './jobs.js';
 import { accountExportJobDataSchema } from './account-export.js';
@@ -1675,6 +1676,7 @@ describe('BullMQ Job Contract Tests', () => {
       [JobType.OwnerAlert]: ownerAlertJobDataSchema,
       [JobType.ArchiveSummary]: archiveSummaryJobDataSchema,
       [JobType.TtsRegenerate]: ttsRegenerateJobDataSchema,
+      [JobType.VoiceCleanup]: voiceCleanupJobDataSchema,
     };
 
     it('should have a Zod data schema for every JobType enum value', () => {

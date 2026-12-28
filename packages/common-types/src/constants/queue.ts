@@ -106,6 +106,8 @@ export const JOB_PREFIXES = {
   ACCOUNT_EXPORT: 'account-export-',
   /** Prefix for TTS audio-regeneration jobs (the voice reattach after Edit Response or reroll) */
   TTS_REGENERATE: 'tts-regenerate-',
+  /** Prefix for voice-cleanup jobs (delete stored voice copies of replaced or removed slugs) */
+  VOICE_CLEANUP: 'voice-cleanup-',
 } as const;
 
 /**
@@ -339,4 +341,6 @@ export enum JobType {
   ArchiveSummary = 'archive-summary',
   /** TTS audio regeneration for an edited or rerolled reply (the voice reattach after Edit Response or reroll) */
   TtsRegenerate = 'tts-regenerate',
+  /** Delete stored voice copies of replaced, removed or deleted character slugs (consumed by ai-worker) */
+  VoiceCleanup = 'voice-cleanup',
 }

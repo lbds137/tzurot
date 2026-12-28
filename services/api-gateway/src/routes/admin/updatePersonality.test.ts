@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { handleUpdateGlobalPersonality } from './updatePersonality.js';
+import type { RouteDeps } from '../routeDeps.js';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { CacheInvalidationService } from '@tzurot/cache-invalidation';
 import { optimizeAvatar } from '../../utils/imageProcessor.js';
@@ -699,6 +700,83 @@ describe('PATCH /api/admin/personality/:slug', () => {
 
       expect(response.status).toBe(200);
       // No errors even though cache service is undefined
+    });
+  });
+
+  describe('voice cleanup enqueue', () => {
+    let add: ReturnType<typeof vi.fn>;
+    let queueApp: Express;
+
+    beforeEach(() => {
+      add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      queueApp = express();
+      queueApp.use(express.json());
+      queueApp.patch(
+        '/admin/personality/:slug',
+        handleUpdateGlobalPersonality({
+          ...stubRouteResolvers(),
+          prisma: prisma as unknown as PrismaClient,
+          aiQueue: { add } as unknown as NonNullable<RouteDeps['aiQueue']>,
+        })
+      );
+      prisma.personality.update.mockResolvedValue({
+        id: 'personality-123',
+        name: 'Bot',
+        slug: 'new-bot',
+        displayName: null,
+        avatarData: null,
+      } as never);
+    });
+
+    it('enqueues the old slug when the slug is changed', async () => {
+      prisma.personality.findUnique
+        .mockResolvedValueOnce({
+          id: 'personality-123',
+          slug: 'test-bot',
+          isPublic: false,
+        } as never)
+        .mockResolvedValueOnce(null);
+
+      const response = await request(queueApp).patch('/admin/personality/test-bot').send({
+        slug: 'new-bot',
+      });
+
+      expect(response.status).toBe(200);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add.mock.calls[0]?.[1]).toMatchObject({ slugs: ['test-bot'] });
+    });
+
+    it('enqueues nothing for an edit that keeps the slug', async () => {
+      prisma.personality.findUnique.mockResolvedValueOnce({
+        id: 'personality-123',
+        slug: 'test-bot',
+        isPublic: false,
+      } as never);
+
+      const response = await request(queueApp).patch('/admin/personality/test-bot').send({
+        name: 'Renamed Bot',
+      });
+
+      expect(response.status).toBe(200);
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('keeps the response successful when the queue add rejects', async () => {
+      add.mockRejectedValue(new Error('queue unavailable'));
+      prisma.personality.findUnique
+        .mockResolvedValueOnce({
+          id: 'personality-123',
+          slug: 'test-bot',
+          isPublic: false,
+        } as never)
+        .mockResolvedValueOnce(null);
+
+      const response = await request(queueApp).patch('/admin/personality/test-bot').send({
+        slug: 'new-bot',
+      });
+
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(response.status).toBe(200);
     });
   });
 });

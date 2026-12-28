@@ -32,6 +32,7 @@ global.fetch = mockFetch;
 import { getConfig } from '@tzurot/common-types/config/config';
 import { computeVoiceVersion } from '@tzurot/common-types/utils/ttsVoiceKey';
 import {
+  findVoiceVersion,
   fetchVoiceReference,
   fetchVoiceVersion,
   parseAudioDurationSec,
@@ -377,6 +378,53 @@ describe('fetchVoiceVersion', () => {
     await expect(settle('s')).resolves.toBeInstanceOf(TimeoutError);
     expect(mockFetch).toHaveBeenCalledTimes(3);
     expect(Date.now() - started).toBeLessThanOrEqual(20_000);
+  });
+});
+
+describe('findVoiceVersion', () => {
+  const ok = (version: unknown) => ({ ok: true, json: () => Promise.resolve({ version }) });
+  const status = (code: number) => ({ ok: false, status: code, statusText: 'Nope' });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    mockedGetConfig.mockReturnValue({
+      GATEWAY_URL: 'http://localhost:3000',
+      INTERNAL_SERVICE_SECRET: 'test-secret',
+    } as ReturnType<typeof getConfig>);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Run to completion under fake timers, returning the value or the error. */
+  async function settle(slug: string): Promise<unknown> {
+    const pending = findVoiceVersion(slug).catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+    return pending;
+  }
+
+  it('returns the version when the gateway has a sample', async () => {
+    mockFetch.mockResolvedValue(ok('0123abcd'));
+
+    await expect(settle('alpha')).resolves.toBe('0123abcd');
+  });
+
+  it('returns null without retrying when the gateway has no sample (404)', async () => {
+    mockFetch.mockResolvedValue(status(404));
+
+    await expect(settle('alpha')).resolves.toBeNull();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a gateway server error instead of reporting no sample', async () => {
+    mockFetch.mockResolvedValue(status(500));
+
+    await expect(settle('alpha')).resolves.toMatchObject({
+      message: 'Failed to fetch voice reference version for "alpha": 500 Nope',
+    });
   });
 });
 

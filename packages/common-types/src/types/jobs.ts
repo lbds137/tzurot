@@ -261,7 +261,11 @@ export interface TtsRegenerateJobData extends BaseJobData {
 }
 
 export type AnyJobData =
-  AudioTranscriptionJobData | ImageDescriptionJobData | LLMGenerationJobData | TtsRegenerateJobData;
+  | AudioTranscriptionJobData
+  | ImageDescriptionJobData
+  | LLMGenerationJobData
+  | TtsRegenerateJobData
+  | VoiceCleanupJobData;
 
 /**
  * Why an audio transcription failed. Carried across the BullMQ/Redis job boundary
@@ -389,8 +393,26 @@ export interface TtsRegenerateResult {
   usedFallback?: boolean;
 }
 
+/**
+ * Voice-cleanup result. `cleaned` ran the deletes for every slug; `no-engine`
+ * and `endpoint-missing` complete without deleting (nothing to clean on this
+ * deployment, or an engine that predates the delete endpoint). A failure throws
+ * so BullMQ retries the whole job.
+ */
+export interface VoiceCleanupResult {
+  requestId: string;
+  success: true;
+  status: 'cleaned' | 'no-engine' | 'endpoint-missing';
+  /** Number of slugs in the job payload. */
+  slugCount: number;
+}
+
 export type AnyJobResult =
-  AudioTranscriptionResult | ImageDescriptionResult | LLMGenerationResult | TtsRegenerateResult;
+  | AudioTranscriptionResult
+  | ImageDescriptionResult
+  | LLMGenerationResult
+  | TtsRegenerateResult
+  | VoiceCleanupResult;
 
 // ============================================================================
 // ZOD SCHEMAS FOR CONTRACT TESTING
@@ -665,6 +687,22 @@ export const ttsRegenerateJobDataSchema = baseJobDataSchema.extend({
 });
 
 /**
+ * Voice Cleanup Job Data Schema
+ * SINGLE SOURCE OF TRUTH for voice-cleanup job payloads.
+ *
+ * Produced by api-gateway when a character's voice sample is replaced or
+ * removed, its slug changes, or it is deleted; consumed by ai-worker's
+ * VoiceCleanupJob. The payload carries slugs only: the worker resolves the
+ * version to keep from the gateway at run time.
+ */
+export const voiceCleanupJobDataSchema = baseJobDataSchema.extend({
+  jobType: z.literal(JobType.VoiceCleanup),
+  /** Character slugs whose stored voice copies should be cleaned up. */
+  slugs: z.array(z.string().min(1)).min(1),
+});
+export type VoiceCleanupJobData = z.infer<typeof voiceCleanupJobDataSchema>;
+
+/**
  * Build one archive-summary job payload.
  *
  * The single constructor for this payload: ai-worker's write/retrieval
@@ -835,4 +873,5 @@ export const anyJobDataSchema = z.discriminatedUnion('jobType', [
   ownerAlertJobDataSchema,
   archiveSummaryJobDataSchema,
   ttsRegenerateJobDataSchema,
+  voiceCleanupJobDataSchema,
 ]);
