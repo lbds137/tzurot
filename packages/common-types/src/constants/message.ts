@@ -216,7 +216,7 @@ export const REPLY_PAIRING_WINDOW_MS = 60_000;
 /**
  * Unknown User Constants
  * Used for forwarded messages where author information is unavailable
- * These must be used consistently to allow filtering during batch user creation
+ * These must be used consistently to allow filtering out of user lookups
  */
 
 /** Placeholder Discord user ID for messages with unknown authors (forwarded messages) */

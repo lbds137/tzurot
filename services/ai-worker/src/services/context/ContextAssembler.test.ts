@@ -305,7 +305,7 @@ describe('ContextAssembler.assembleCore', () => {
     );
   });
 
-  it('merges envelope extended context: batch upsert + REAL placeholder resolution + REAL merge', async () => {
+  it('merges envelope extended context: user lookup + REAL placeholder resolution + REAL merge', async () => {
     const dbRow = {
       id: 'db-1',
       role: MessageRole.User,
