@@ -156,7 +156,7 @@ export async function bumpVersion(
       const pkg = JSON.parse(content) as unknown;
 
       if (!hasVersionField(pkg)) {
-        console.log(chalk.dim(`  ${relativePath}: no version field (skipped)`));
+        console.log(chalk.dim(`  ${relativePath}: no string version field (skipped)`));
         results.push({ file: relativePath, oldVersion: '', newVersion, status: 'no-version' });
         continue;
       }

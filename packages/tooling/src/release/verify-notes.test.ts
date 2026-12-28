@@ -111,6 +111,58 @@ describe('verifyNotes (orchestrator)', () => {
     expect(mockedDiscoverPrevTag).not.toHaveBeenCalled();
     expect(mockedListMergedPrsSince).not.toHaveBeenCalled();
   });
+
+  it('emits a non-blocking stderr warning and exits 0 when notes contain a non-empty Breaking Changes section with valid PR refs', async () => {
+    mockStdin(['### Breaking Changes\n\n- **api:** drop old route (#869)\n']);
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(api)!: drop old route', mergedAt: '2026-04-22T11:00:00Z' },
+    ]);
+
+    await verifyNotes({});
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(stderr).toContain('Breaking Changes');
+    expect(stderr).toContain('USER-FACING');
+    expect(stderr).toContain('--broadcast-all');
+    expect(stderr).toContain('Database Migrations');
+    expect(stderr).toContain('✅');
+  });
+
+  it('emits no Breaking Changes warning when the section is absent, empty, or trailer-only', async () => {
+    mockStdin([
+      '### Breaking Changes\n\n**Full Changelog**: https://x/compare/v1...v2\n\n### Features\n- **ai:** X (#869)\n',
+    ]);
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(ai): X', mergedAt: '2026-04-22T11:00:00Z' },
+    ]);
+
+    await verifyNotes({});
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(stderr).not.toContain('Breaking Changes');
+    expect(stderr).not.toContain('--broadcast-all');
+    expect(stderr).toContain('✅');
+  });
+
+  it('still emits the Breaking Changes advisory warning when a missing PR causes exit 1', async () => {
+    mockStdin(['### Breaking Changes\n\n- **api:** drop old route (#869)\n']);
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(api)!: drop old route', mergedAt: '2026-04-22T11:00:00Z' },
+      { number: 870, title: 'fix(bot): Y', mergedAt: '2026-04-22T12:00:00Z' },
+    ]);
+
+    await expect(verifyNotes({})).rejects.toThrow('PROCESS_EXIT:1');
+    expect(stderr).toContain('Missing');
+    expect(stderr).toContain('#870');
+    expect(stderr).toContain('Breaking Changes');
+    expect(stderr).toContain('--broadcast-all');
+  });
 });
 
 describe('extractPrRefs', () => {

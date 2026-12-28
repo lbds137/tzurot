@@ -272,7 +272,7 @@ describe('bumpVersion', () => {
 
       expect(mockWriteFileSync).not.toHaveBeenCalled();
       const output = consoleLogSpy.mock.calls.flat().join(' ');
-      expect(output).toContain('no version field');
+      expect(output).toContain('no string version field');
     });
 
     it('should skip packages with non-string truthy version field without writing', async () => {
@@ -298,7 +298,7 @@ describe('bumpVersion', () => {
 
       expect(mockWriteFileSync).not.toHaveBeenCalled();
       const output = consoleLogSpy.mock.calls.flat().join(' ');
-      expect(output).toContain('no version field');
+      expect(output).toContain('no string version field');
     });
 
     it('should not write in dry-run mode', async () => {

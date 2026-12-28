@@ -19,12 +19,12 @@ import {
 describe('discoverPrevTag', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('invokes `git describe --tags --abbrev=0` and trims the result', () => {
+  it("invokes `git describe --tags --abbrev=0 --match 'v[0-9]*'` and trims the result", () => {
     mockedExec.mockReturnValueOnce('v3.0.0-beta.103\n');
     expect(discoverPrevTag()).toBe('v3.0.0-beta.103');
     expect(mockedExec).toHaveBeenCalledWith(
       'git',
-      ['describe', '--tags', '--abbrev=0'],
+      ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*'],
       expect.objectContaining({ encoding: 'utf-8' })
     );
   });
@@ -194,7 +194,7 @@ describe('listRangeChangedFiles', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('lists the changed files in the two-dot range diff', () => {
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\nb.ts\nc.ts\n');
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\0b.ts\0c.ts\0');
     expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['a.ts', 'b.ts', 'c.ts']);
     // Fetch first, then diff origin/<base> — NOT the local branch. A stale
     // local ref would resolve and under-report instead of degrading.
@@ -207,27 +207,27 @@ describe('listRangeChangedFiles', () => {
     expect(mockedExec).toHaveBeenNthCalledWith(
       2,
       'git',
-      ['diff', '--name-only', 'v3.0.0-beta.103..origin/develop'],
+      ['diff', '--name-only', '-z', 'v3.0.0-beta.103..origin/develop'],
       expect.objectContaining({ encoding: 'utf-8' })
     );
   });
 
   it('returns an empty array for an empty diff rather than a one-element empty string', () => {
-    // The whole point of the trimmed === '' guard: ''.split(/\r?\n/) is [''],
-    // length 1, so a range with no changes would report one file. Deleting
-    // that ternary must fail here.
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('\n');
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('');
     expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual([]);
   });
 
   it('returns a single-element array for a single-file diff — the guard must not over-reach', () => {
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('only.ts\n');
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('only.ts\0');
     expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['only.ts']);
   });
 
-  it('splits CRLF-delimited git diff output cleanly without trailing carriage returns', () => {
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\r\nb.ts\r\n');
-    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['a.ts', 'b.ts']);
+  it('parses NUL-delimited non-ASCII and space-bearing paths without quoting or trimming', () => {
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('docs/café notes.md\0a.ts\0');
+    expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual([
+      'docs/café notes.md',
+      'a.ts',
+    ]);
   });
 
   it('never diffs the bare local branch — a stale local ref under-reports silently', () => {
@@ -236,7 +236,7 @@ describe('listRangeChangedFiles', () => {
     // other failure mode here degrades to undefined and says so; this one
     // would read as a comfortable pass. Asserting the absence of the local
     // form is the only way to catch a revert to it.
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\0');
     listRangeChangedFiles('v3.0.0-beta.103', 'develop');
     const diffArgs = mockedExec.mock.calls
       .map(call => call[1])
@@ -251,7 +251,7 @@ describe('listRangeChangedFiles', () => {
     // STALL: without a timeout the fetch blocks forever and the operator
     // cannot tell "still fetching" from "hung" — the same indistinguishable
     // state the whole advisory exists to avoid.
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\0');
     listRangeChangedFiles('v3.0.0-beta.103', 'develop');
     for (const call of mockedExec.mock.calls) {
       expect(call[2]).toEqual(expect.objectContaining({ timeout: expect.any(Number) }));
@@ -304,7 +304,7 @@ describe('listRangeChangedFiles', () => {
     it('still returns changed file paths for ordinary, non-dash-prefixed values', () => {
       // Regression guard: the leading-dash check must not over-reach and
       // reject legitimate tag/base values.
-      mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\nb.ts\n');
+      mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\0b.ts\0');
       expect(listRangeChangedFiles('v3.0.0-beta.103', 'develop')).toEqual(['a.ts', 'b.ts']);
     });
   });
@@ -324,10 +324,10 @@ describe('listTrackedVersionedPackageJsonPaths', () => {
       '.claude/worktrees/agent-x/package.json',
       'packages/tooling/node_modules/foo/package.json',
       'dist/package.json',
-    ].join('\n');
+    ].join('\0');
 
     mockedExec
-      .mockReturnValueOnce(`${trackedTree}\n`)
+      .mockReturnValueOnce(`${trackedTree}\0`)
       .mockReturnValueOnce(JSON.stringify({ name: 'api-gateway', version: '3.0.0' }))
       .mockReturnValueOnce(JSON.stringify({ name: 'root', version: '3.0.0' }))
       .mockReturnValueOnce(JSON.stringify({ name: 'tooling', version: '3.0.0' }));
@@ -343,7 +343,7 @@ describe('listTrackedVersionedPackageJsonPaths', () => {
     expect(mockedExec).toHaveBeenNthCalledWith(
       1,
       'git',
-      ['ls-tree', '-r', '--name-only', 'origin/develop'],
+      ['ls-tree', '-r', '-z', '--name-only', 'origin/develop'],
       expect.objectContaining({ encoding: 'utf-8', timeout: expect.any(Number) })
     );
     expect(mockedExec).toHaveBeenNthCalledWith(
@@ -375,10 +375,10 @@ describe('listTrackedVersionedPackageJsonPaths', () => {
       'packages/null-root/package.json',
       'packages/malformed/package.json',
       'package.json',
-    ].join('\n');
+    ].join('\0');
 
     mockedExec
-      .mockReturnValueOnce(`${trackedTree}\n`)
+      .mockReturnValueOnce(`${trackedTree}\0`)
       .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }))
       .mockReturnValueOnce(JSON.stringify({ name: 'no-version' }))
       .mockReturnValueOnce(JSON.stringify({ version: '' }))
@@ -393,8 +393,18 @@ describe('listTrackedVersionedPackageJsonPaths', () => {
     ]);
   });
 
+  it('handles NUL-delimited non-ASCII and space-bearing package.json paths', () => {
+    mockedExec
+      .mockReturnValueOnce('docs/café notes.md\0packages/café pkg/package.json\0')
+      .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }));
+
+    expect(listTrackedVersionedPackageJsonPaths('develop')).toEqual([
+      'packages/café pkg/package.json',
+    ]);
+  });
+
   it('returns an empty array when git ls-tree output is empty', () => {
-    mockedExec.mockReturnValueOnce('\n');
+    mockedExec.mockReturnValueOnce('');
     expect(listTrackedVersionedPackageJsonPaths('develop')).toEqual([]);
     expect(mockedExec).toHaveBeenCalledTimes(1);
   });
@@ -415,7 +425,7 @@ describe('listTrackedVersionedPackageJsonPaths', () => {
   });
 
   it('returns undefined when git show throws', () => {
-    mockedExec.mockReturnValueOnce('package.json\n').mockImplementationOnce(() => {
+    mockedExec.mockReturnValueOnce('package.json\0').mockImplementationOnce(() => {
       throw new Error('fatal: git show timed out');
     });
     expect(listTrackedVersionedPackageJsonPaths('develop')).toBeUndefined();
@@ -424,7 +434,7 @@ describe('listTrackedVersionedPackageJsonPaths', () => {
 
   it('bounds every git ls-tree and git show call with a numeric timeout', () => {
     mockedExec
-      .mockReturnValueOnce('package.json\npackages/tooling/package.json\n')
+      .mockReturnValueOnce('package.json\0packages/tooling/package.json\0')
       .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }))
       .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }));
 
@@ -452,11 +462,11 @@ describe('every execFileSync call in this module carries a timeout', () => {
     mockedExec.mockReturnValueOnce('[]');
     listMergedPrsSince('2026-04-21T00:00:00Z');
 
-    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\n');
+    mockedExec.mockReturnValueOnce('').mockReturnValueOnce('a.ts\0');
     listRangeChangedFiles('v3.0.0-beta.103', 'develop');
 
     mockedExec
-      .mockReturnValueOnce('package.json\n')
+      .mockReturnValueOnce('package.json\0')
       .mockReturnValueOnce(JSON.stringify({ version: '1.0.0' }));
     listTrackedVersionedPackageJsonPaths('develop');
 
