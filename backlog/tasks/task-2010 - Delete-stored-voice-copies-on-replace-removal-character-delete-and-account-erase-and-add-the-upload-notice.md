@@ -25,7 +25,7 @@ What: (1) a delete endpoint in services/voice-engine/server.py that removes one 
 
 Leftovers to cover: a replacement also leaves the earlier `<slug>_<version>` registration on the engine, and copies made before PR #3163 are keyed by the bare `<slug>`. Deleting every key of a slug must remove both, except the version now in use.
 
-Fold in: (a) an m4a sample registers with the engine but `_VOICE_FILE_EXTENSIONS` lacks `.m4a`, so the disk lookup misses it once it leaves memory (code reading, not reproduced; add the extension and a test); (b) PR #3163 review: share the version pattern from `ttsVoiceKey.ts` with the worker schema in `voiceReferenceHelper.ts`, and make the "delete before clone" order test in `ElevenLabsVoiceService.test.ts` cover every delete.
+Fold in: (a) an m4a sample registers with the engine but `_VOICE_FILE_EXTENSIONS` lacks `.m4a`, so once it leaves memory a TTS request gets a 404 while the file is still on disk (reproduced 2026-12-28 with a mocked model, wav as control; by code reading, the worker registers it again when its 30-minute registration cache runs out; add the extension and a test); (b) PR #3163 review: share the version pattern from `ttsVoiceKey.ts` with the worker schema in `voiceReferenceHelper.ts`, and make the "delete before clone" order test in `ElevenLabsVoiceService.test.ts` cover every delete.
 
 Acceptance: tests show the engine file and memory entry gone after each of the four events, an erase deletes provider voices only after commit and still succeeds when a provider fails, and the approved wording is shown.
 <!-- SECTION:DESCRIPTION:END -->
