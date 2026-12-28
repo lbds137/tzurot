@@ -922,6 +922,12 @@ describe('delay-not-downgrade (provider busy)', () => {
     });
   }
 
+  function buildDroppedConnectionError(): Error {
+    const inner = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+    const middle = new TypeError('fetch failed', { cause: inner });
+    return new Error('Connection error.', { cause: middle });
+  }
+
   it('a 429 (rate limit) THROWS ExtractionProviderBusyError instead of skipping', async () => {
     const s = rejectingSetup(429, 'Too many requests');
     await expect(s.service.processBatch(job)).rejects.toThrow(ExtractionProviderBusyError);
@@ -1050,6 +1056,18 @@ describe('delay-not-downgrade (provider busy)', () => {
     } finally {
       resetSystemSettingsRegistration();
     }
+  });
+
+  it('a dropped provider connection (nested cause chain) THROWS busy with category network and REFUNDS', async () => {
+    const s = makeSetup({ modelResponse: buildDroppedConnectionError() });
+
+    const batchPromise = s.service.processBatch(job);
+    await expect(batchPromise).rejects.toBeInstanceOf(ExtractionProviderBusyError);
+    await expect(batchPromise).rejects.toMatchObject({ category: ApiErrorCategory.NETWORK });
+    expect(s.commitMock).not.toHaveBeenCalled();
+    expect(s.usageCreateMock).not.toHaveBeenCalled();
+    expect(s.budget.refund).toHaveBeenCalledTimes(1);
+    expect(s.budget.refund).toHaveBeenCalledWith(PERSONALITY);
   });
 
   it('a permanent 400 keeps fail-to-skip (writes nothing, does not throw)', async () => {

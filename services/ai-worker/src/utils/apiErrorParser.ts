@@ -7,7 +7,7 @@
  * LangChain wraps OpenRouter API errors in various ways. This module handles:
  * - HTTP status codes from API responses
  * - Error messages containing status info
- * - Network errors (ECONNRESET, ETIMEDOUT, etc.)
+ * - Network errors (ECONNRESET, ETIMEDOUT, UND_ERR_SOCKET, etc., walking the error cause chain)
  * - OpenRouter-specific error patterns (quota, rate limit, etc.)
  *
  * @see https://openrouter.ai/docs/errors - OpenRouter error codes reference
@@ -18,12 +18,12 @@ import {
   ApiErrorType,
   ApiErrorCategory,
   USER_ERROR_MESSAGES,
-  TransientErrorCode,
   ERROR_MESSAGES,
   MAX_ERROR_MESSAGE_LENGTH,
   generateErrorReferenceId,
   classifyHttpStatus,
   isPermanentError,
+  isTransientNetworkError,
 } from '@tzurot/common-types/constants/error';
 import { type ApiErrorInfo } from '@tzurot/common-types/types/schemas/generation';
 
@@ -630,23 +630,6 @@ function detectSpecialCases(error: unknown): ApiErrorCategory | null {
 }
 
 /**
- * Check if error is a network error based on error code
- */
-function isNetworkError(error: unknown): boolean {
-  if (!isErrorObject(error)) {
-    return false;
-  }
-
-  const code = error.code;
-
-  if (typeof code === 'string') {
-    return Object.values(TransientErrorCode).includes(code as TransientErrorCode);
-  }
-
-  return false;
-}
-
-/**
  * Check if error indicates an empty or censored response
  */
 function detectContentError(error: unknown): ApiErrorCategory | null {
@@ -676,7 +659,7 @@ function detectContentError(error: unknown): ApiErrorCategory | null {
  * 2. HTTP status classification (most reliable when no special case)
  * 3. Message pattern matching (fallback for errors without status)
  * 4. Content-specific detection (empty/censored response text)
- * 5. Network error codes (ECONNRESET, etc.)
+ * 5. Network errors (walks the cause chain via isTransientNetworkError)
  */
 function resolveCategoryAndType(
   error: unknown,
@@ -711,7 +694,7 @@ function resolveCategoryAndType(
     return { category: contentCategory, type: ApiErrorType.TRANSIENT };
   }
 
-  if (isNetworkError(error)) {
+  if (isTransientNetworkError(error)) {
     return { category: ApiErrorCategory.NETWORK, type: ApiErrorType.TRANSIENT };
   }
 

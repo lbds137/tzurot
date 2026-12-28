@@ -703,6 +703,17 @@ describe('parseApiError', () => {
   });
 
   describe('network error detection', () => {
+    function buildDroppedConnectionError(options?: {
+      middleMessage?: string;
+      innerCode?: string;
+    }): Error {
+      const inner = Object.assign(new Error('other side closed'), {
+        code: options?.innerCode ?? 'UND_ERR_SOCKET',
+      });
+      const middle = new TypeError(options?.middleMessage ?? 'fetch failed', { cause: inner });
+      return new Error('Connection error.', { cause: middle });
+    }
+
     it('should detect ECONNRESET as network error', () => {
       const error = { code: 'ECONNRESET', message: 'Connection reset' };
       const result = parseApiError(error);
@@ -729,6 +740,32 @@ describe('parseApiError', () => {
       const result = parseApiError(error);
       expect(result.category).toBe(ApiErrorCategory.NETWORK);
       expect(result.shouldRetry).toBe(true);
+    });
+
+    it('should detect three-level nested fetch-failed / UND_ERR_SOCKET drop as NETWORK', () => {
+      const error = buildDroppedConnectionError();
+      const result = parseApiError(error);
+      expect(result.category).toBe(ApiErrorCategory.NETWORK);
+      expect(result.shouldRetry).toBe(true);
+    });
+
+    it('should walk the cause chain to an innermost network code even when the middle message is not "fetch failed"', () => {
+      const error = buildDroppedConnectionError({ middleMessage: 'terminated' });
+      const result = parseApiError(error);
+      expect(result.category).toBe(ApiErrorCategory.NETWORK);
+      expect(result.shouldRetry).toBe(true);
+    });
+
+    it('should let an outer HTTP status 503 win over a nested network cause chain', () => {
+      const error = Object.assign(buildDroppedConnectionError(), { status: 503 });
+      const result = parseApiError(error);
+      expect(result.category).toBe(ApiErrorCategory.SERVER_ERROR);
+    });
+
+    it('should classify an error whose cause is an ordinary Error as UNKNOWN', () => {
+      const error = new Error('Connection error.', { cause: new Error('something went wrong') });
+      const result = parseApiError(error);
+      expect(result.category).toBe(ApiErrorCategory.UNKNOWN);
     });
   });
 
