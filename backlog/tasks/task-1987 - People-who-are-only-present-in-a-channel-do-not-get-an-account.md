@@ -1,11 +1,10 @@
 ---
 id: TASK-1987
 title: People who are only present in a channel do not get an account
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T20:26:16Z'
-updated_date: '2026-12-28T06:23:35Z'
+updated_date: '2026-12-28T07:30:09Z'
 labels:
   - area:ai-worker
   - size:M
