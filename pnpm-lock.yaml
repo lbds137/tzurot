@@ -412,6 +412,9 @@ importers:
       chalk:
         specifier: ^6.0.1
         version: 6.0.1
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
       eslint:
         specifier: '>=9.0.0'
         version: 10.8.0(jiti@2.7.0)
@@ -550,6 +553,9 @@ importers:
       '@tzurot/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
 
   services/api-gateway:
     dependencies:
@@ -623,6 +629,9 @@ importers:
       '@tzurot/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
       fast-check:
         specifier: ^5.0.1
         version: 5.0.1

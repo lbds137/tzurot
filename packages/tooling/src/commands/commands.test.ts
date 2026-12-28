@@ -307,10 +307,26 @@ describe('command handlers', () => {
       });
     }
 
+    async function importMutationGateWithMockedRunner(): Promise<{
+      runMutationGate: ReturnType<typeof vi.fn>;
+    }> {
+      vi.doMock('../mutation/mutation-gate.js', async () => {
+        const actual = await vi.importActual<typeof import('../mutation/mutation-gate.js')>(
+          '../mutation/mutation-gate.js'
+        );
+        return { ...actual, runMutationGate: vi.fn() };
+      });
+      const mod = await import('../mutation/mutation-gate.js');
+      return {
+        runMutationGate: vi.mocked(mod.runMutationGate) as unknown as ReturnType<typeof vi.fn>,
+      };
+    }
+
     // vi.doMock registers per test; the unmock must also run when an expect
     // throws, or the runner mock leaks into later tests in this file.
     afterEach(() => {
       vi.doUnmock('../mutation/mutation-scoped.js');
+      vi.doUnmock('../mutation/mutation-gate.js');
     });
 
     it('reads test:mutation-scoped --base from raw argv so an all-digit ref survives coercion', async () => {
@@ -344,6 +360,21 @@ describe('command handlers', () => {
       // Asserting against the IMPORTED constant (not a literal): if the command
       // regains its own hardcoded default that drifts from the module's, this reddens.
       expect(runMutationScoped).toHaveBeenCalledWith({ base: DEFAULT_BASE });
+    });
+
+    it('reads mutation:gate --base from raw argv so an all-digit ref survives coercion', async () => {
+      const { registerTestCommands } = await import('./test.js');
+      const { runMutationGate } = await importMutationGateWithMockedRunner();
+      const cli = cac('test');
+      registerTestCommands(cli);
+
+      const digitRef = '12345678901234567890123';
+      await withArgv(['node', 'test', 'mutation:gate', '--base', digitRef], async () => {
+        cli.parse(process.argv, { run: false });
+        await (cli.runMatchedCommand() as Promise<void>);
+      });
+
+      expect(runMutationGate).toHaveBeenCalledWith({ base: digitRef });
     });
   });
 

@@ -40,6 +40,19 @@
       "cache": true,
       "env": ["CI", "NODE_ENV"]
     },
+    "@tzurot/common-types#test:coverage": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**",
+        "*.config.ts",
+        "vitest.config.ts",
+        "../../services/*/src/**",
+        "../../packages/*/src/**"
+      ],
+      "outputs": ["coverage/**"],
+      "cache": true,
+      "env": ["CI", "NODE_ENV"]
+    },
     "@tzurot/ai-worker#test": {
       "dependsOn": ["^build"],
       "inputs": [
@@ -70,8 +83,15 @@
     },
     "@tzurot/test-utils#test": {
       "dependsOn": ["^build"],
-      "inputs": ["src/**", "*.config.ts", "vitest.config.ts", "fixtures/**"],
+      "inputs": ["src/**", "*.config.ts", "vitest.config.ts", "fixtures/**", "schema/**"],
       "outputs": ["coverage/**", "junit.xml"],
+      "cache": true,
+      "env": ["CI", "NODE_ENV"]
+    },
+    "@tzurot/test-utils#test:coverage": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "*.config.ts", "vitest.config.ts", "fixtures/**", "schema/**"],
+      "outputs": ["coverage/**"],
       "cache": true,
       "env": ["CI", "NODE_ENV"]
     },
@@ -109,6 +129,17 @@
     "typecheck:spec": {
       "dependsOn": ["^build"],
       "inputs": ["src/**", "tsconfig.json", "tsconfig.spec.json"],
+      "outputs": [],
+      "cache": true
+    },
+    "@tzurot/test-utils#typecheck:spec": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**",
+        "tsconfig.json",
+        "tsconfig.spec.json",
+        "../../packages/common-types/src/**"
+      ],
       "outputs": [],
       "cache": true
     },
