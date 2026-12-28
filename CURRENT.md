@@ -1,8 +1,8 @@
 # Current
 
-> **NEXT (2026-12-27)**: 3.6.0 is merged. The full `TASK-1901` run stays on hold until the owner has seen a link reply arrive cleanly on 3.6.0 and says yes again (fact extraction was seen completing in production, 2026-12-28 03:58 UTC). `TASK-1975` merged (PR #3155). Next: `TASK-1987`, then `TASK-1977` and the other units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe. cc-route sign-in expires 01-01..01-04 — renew before then.
+> **NEXT (2026-12-27)**: 3.6.0 is merged. The full `TASK-1901` run stays on hold until the owner has seen a link reply arrive cleanly on 3.6.0 and says yes again (fact extraction was seen completing in production, 2026-12-28 03:58 UTC). `TASK-1975` (PR #3155) and `TASK-1987` (PR #3157) merged. Next: `TASK-1977` and the other units in the 🚢 Next Release plan in `planning/now.md`. Waiting on owner: the two real-Discord smoke steps below, `TASK-1400` blind packet, `TASK-1824` DM-visible probe, `TASK-2005` (one read-only production count). cc-route sign-in expires 01-01..01-04 — renew before then.
 
-> **Version**: v3.6.0 — quoted and forwarded text is remembered as shared, a line when a timed privacy mode ends, no preview on links a character adds, namesakes keep their facts at account deletion — merged to `main` 2026-12-28 01:48 UTC (PR 3150; no migration). Before it: v3.5.2, merged 2026-12-27 19:42 UTC (PR 3143). Earlier versions: the git tags. Unreleased on develop: nothing.
+> **Version**: v3.6.0 — quoted and forwarded text is remembered as shared, a line when a timed privacy mode ends, no preview on links a character adds, namesakes keep their facts at account deletion — merged to `main` 2026-12-28 01:48 UTC (PR 3150; no migration). Before it: v3.5.2, merged 2026-12-27 19:42 UTC (PR 3143). Earlier versions: the git tags. Unreleased on develop: listed under "In already" in `planning/now.md`.
 
 ## 🧪 Smoke steps, sorted (2026-12-26): who checks what
 

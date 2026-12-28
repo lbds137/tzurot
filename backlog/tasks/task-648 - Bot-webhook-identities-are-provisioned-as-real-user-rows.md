@@ -40,4 +40,10 @@ Additional fix-shape members from TASK-771:
 - Decide disposal: the retention purge erases it naturally (no person, no notice owed), or delete it as junk directly.
 - Harden getOrCreateUser: treat isBot undefined as refuse-or-verify rather than fail-open, OR add a username-shape refusal for our own webhook suffix, with a seam test (a webhook-authored identity with isBot undefined cannot be provisioned).
 - Acceptance addition: the sweep is run and every webhook-shaped row dispositioned.
+
+## Update 2026-12-28 (after PR #3157)
+
+- The extended-context batch path is gone: `getOrCreateUsersInBatch` is removed, and window authors, reactors and mentioned people are only looked up. That path can no longer create a row for a webhook or a bot, so fix shape (1) and (3) are settled for it.
+- The reactor hole in fix shape (2) is not real: `ReactionProcessor.extractReactions` filters `user.bot` before the reactor list is built (pinned by `ReactionProcessor.test.ts`), so the hardcoded `isBot: false` is accurate.
+- Still open: the `getOrCreateUser` guard passes when `isBot` is undefined, for its remaining callers; the sweep and disposal of the existing webhook-shaped rows. Rows for real people who were only nearby are TASK-2005.
 <!-- SECTION:DESCRIPTION:END -->
