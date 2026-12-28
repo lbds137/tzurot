@@ -51,6 +51,9 @@ describe('evaluateMutationGate', () => {
     '.github/baselines/mutation-baseline.json',
     'packages/tooling/src/mutation/mutation-check.ts',
     'packages/tooling/src/commands/test.ts',
+    'packages/tooling/src/audits/baseline-io.ts',
+    'packages/tooling/src/audits/baseline-meta.ts',
+    'packages/tooling/src/audits/summary.ts',
     'tsconfig.base.json',
   ])('runs on global trigger %s even with no affected packages', file => {
     const decision = evaluateMutationGate([file], []);
