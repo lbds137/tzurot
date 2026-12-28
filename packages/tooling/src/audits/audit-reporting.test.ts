@@ -46,7 +46,7 @@ describe('audit-reporting', () => {
   });
 
   function loggedText(): string {
-    return logSpy.mock.calls.map(args => args.join(' ')).join('\n');
+    return logSpy.mock.calls.map((args: unknown[]) => args.join(' ')).join('\n');
   }
 
   describe('category helpers', () => {
