@@ -3,10 +3,11 @@ id: TASK-1977
 title: >-
   Give characters only the name and pronouns of people who are nearby but not
   talking to them
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T16:38:59Z'
-updated_date: '2026-12-28T04:56:34Z'
+updated_date: '2026-12-28T07:40:51Z'
 labels:
   - area:ai-worker
   - size:M
