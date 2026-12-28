@@ -3,14 +3,13 @@ id: TASK-440
 title: >-
   Live dedup subtraction trusts pre-truncation history - reconcile with the
   shipped chat_log set
-status: To Do
+status: Deferred
 assignee: []
-created_date: '2026-08-05 16:52'
-updated_date: '2026-08-05 16:52'
+created_date: '2026-08-05T16:52:00Z'
+updated_date: '2026-12-28T12:46:04Z'
 labels:
-  - 'area:ai-worker'
-  - 'size:M'
-  - 'state:ready'
+  - area:ai-worker
+  - size:M
 dependencies: []
 priority: medium
 ordinal: 440000
@@ -27,3 +26,9 @@ Fix shapes: (a) render full refs for budget estimation, project deduped stubs AF
 
 Acceptance: a deduped reference whose history entry is dropped by budget selection renders its description in the stub (subtraction cancelled); a sequencing/budget test pins it.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Deferred trigger: after:2027-03-15 - review date; the event line (historyMessagesDropped above zero in prod, the TASK-447 watch) rides alongside. Checked 2026-12-28: still true, ConversationInputProcessor.ts builds carriedByChatLog from the history before trimming and nothing reconciles it with what shipped. It needs a trimmed entry to lose anything; trimming was last measured 2026-08-06 (0 of 89 requests). If the watch fires, this one goes first, because it loses content.
+<!-- SECTION:NOTES:END -->
