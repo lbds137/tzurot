@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-28T10:25:37Z'
+updated_date: '2026-12-28T11:41:46Z'
 labels:
   - area:ci
   - size:M
@@ -88,4 +88,6 @@ From PR #3127 (TASK-975, R3): (1) Update stale why for deployment/watch-patterns
 From PR #3135 (cloud-guard re-vendor e97571b00, 925725f6a, PASS): (1) rec_id post-check race narrowed not closed (opt re-check inside record() before mv); (2) rec_id also trips on unlocked allow-path touch "$rec" (add comment); (3) : >"$rec" follows symlinks and truncate failure loses z3 guarantee (note in die2 or write atomically); (4) o4 no-git PATH assumes /usr/bin (also link dirname "$(command -v python3)"); (5) o1/o2 overwrite $T/mvbin/mv (give order stub its own dir, e.g. $T/mvorder); (6) z4/z5 comment mentions 5s lock wait though mvbin fails before flock (fix comment); (7) broader Bearer rule over-strips prose/trailing punctuation (accept or add note).
 
 PR #3160 round 2 lows: (1) packages/tooling/src/commands/test.ts:39-41 mutation:gate --base should read rawOptionValue like test:mutation-scoped (lines 72-76) to guard against numeric-looking SHA refs; (3) ci.yml Build common-types for the gate still runs on develop pushes/dispatches with missing/zero before.
+
+PR #3160 R2 low 1 (mutation:gate --base rawOptionValue) fixed in PR #3162 (c46629b1e). New actionable lows from PR #3162 R1 (PASS 07cc5fe634, 0M/5L): (1) commands.test.ts: add raw-argv all-digit --base test for mutation:gate; (2) mutation-gate.ts: trigger prefixes omit audits/baseline-io.ts and audits/baseline-meta.ts (or document gap); (3) tzurot-orchestration/SKILL.md: fix garbled 'when given a handful of tool calls' sentence and restore '(prompting guide § controlling subagent spawning)' cite; (4) tzurot-orchestration/SKILL.md: re-wrap long line in 'Calibrate written-deliverable length' bullet. (Low 5 informational: audit-version.test.ts is near-tautological.)
 <!-- SECTION:NOTES:END -->

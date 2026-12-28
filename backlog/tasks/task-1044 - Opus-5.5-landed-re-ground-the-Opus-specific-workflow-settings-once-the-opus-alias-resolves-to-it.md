@@ -3,11 +3,10 @@ id: TASK-1044
 title: >-
   Opus 5.5 landed: re-ground the Opus-specific workflow settings once the opus
   alias resolves to it
-status: In Progress
-assignee:
-  - tzurot-b
+status: Ruled Out
+assignee: []
 created_date: '2026-09-22T16:36:00Z'
-updated_date: '2026-12-28T10:29:06Z'
+updated_date: '2026-12-28T11:41:42Z'
 labels:
   - area:tooling
   - size:S
@@ -30,4 +29,6 @@ Acceptance: a 5.5 session shows the right effort with no statusline alarm; the t
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-09-22 (Opus 5.5 session): items (1) and (2) DONE. ~/.claude/settings.json modelSettings gained claude-opus-5-5 at medium; ~/.claude/statusline.sh wants medium for an Opus 5.5 model name (display name or id), high for Opus 5 and Fable, alarm tested for all eight model x effort pairs. The alias question is moot: the owner selected Opus 5.5 by /model. Remaining: (3) the two orchestration-skill cites, (4) the sweep result and driver-split decision after this window.
+
+Closed as obsolete after PR #3162 (c46629b1e): items (1)-(2) done previously, item (3) stale Opus 5 cites in .claude/skills/tzurot-orchestration/SKILL.md updated in PR #3162, Opus 5.5 superseded by Opus 5.6, and driver split decided 2026-12-27.
 <!-- SECTION:NOTES:END -->

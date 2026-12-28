@@ -3,11 +3,10 @@ id: TASK-1270
 title: >-
   packages/tooling/src/test/ implementation modules are invisible to coverage
   (the '**/test/**' exclude)
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-10-23T18:00:00Z'
-updated_date: '2026-12-28T10:29:04Z'
+updated_date: '2026-12-28T11:41:38Z'
 labels:
   - area:tooling
   - size:M
@@ -43,4 +42,6 @@ full tooling suite + quality green.
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-13 (Tzurot B): the WHY is solved by 5d2a171ae (packages/tooling/vitest.config.ts filters **/test/** out of the per-package exclude); Codecov lists all ten src/test/ modules (70-100%). The acceptance criterion (move implementation modules out of src/test/) is not met; the task now stands only on naming/organisation merit.
+
+Shipped in PR #3162 (c46629b1e): moved all 19 files out of packages/tooling/src/test/ into src/audits/, src/mutation/, and src/testing/, removed the **/test/** override from packages/tooling/vitest.config.ts, added colocated unit tests for audit-version/audit-reporting/audit-utils/baseline-io, and deduplicated two newly exposed CPD clones (baseline-io.ts + audit-reporting.ts helpers, CPD filtered lines 1667 -> 1641).
 <!-- SECTION:NOTES:END -->
