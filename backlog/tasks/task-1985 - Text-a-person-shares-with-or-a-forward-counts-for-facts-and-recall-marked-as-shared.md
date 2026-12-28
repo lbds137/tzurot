@@ -3,11 +3,10 @@ id: TASK-1985
 title: >-
   Text a person shares with > or a forward counts for facts and recall, marked
   as shared
-status: In Progress
-assignee:
-  - Tzurot B
+status: Done
+assignee: []
 created_date: '2026-12-27T19:47:36Z'
-updated_date: '2026-12-27T21:57:55Z'
+updated_date: '2026-12-28T00:33:27Z'
 labels:
   - area:ai-worker
   - size:M
@@ -31,3 +30,5 @@ What:
 
 Acceptance: tests for a lyric with a comment, a lyric alone (that it was shared is a fine fact, a feeling is not), another person quoted with >, a forward, and a reply; an eval on made-up examples passes before release. The TASK-1901 run waits until this is live.
 <!-- SECTION:DESCRIPTION:END -->
+
+Shipped in PR #3146 (merged 2026-12-28 00:30 UTC), not released. Still open outside this card: the real-model eval (TASK-2001, a release gate), and the production count of episodes to redo (point 5), which needs the owner's yes. Forwards stored before this change carry no marker in `memories`; `conversation_history` still knows them for 30 days. Decide how the TASK-1901 run treats them once they are counted.
