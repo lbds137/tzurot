@@ -36,21 +36,22 @@ import {
 import {
   extractStdoutTail,
   parseTextSummary,
+  printDryRunPlans,
+  printNoPlansOutcome,
+  printResult,
+  printRunOutcome,
   summarizeReport,
   type MutationSummary,
+  type PackageErrorLabel,
+  type PackageResult,
 } from './mutation-scoped-report.js';
 import { DEFAULT_BASE } from './mutation-scoped-shared.js';
 import { profileEnvView } from '../resource/preDotenvEnv.js';
 
-/** Per-package Stryker outcome. */
-export interface PackageResult extends MutationSummary {
-  plan: PackagePlan;
-  seconds: number;
-  error?: string;
-  stdoutTail?: string;
-}
+export type { PackageResult } from './mutation-scoped-report.js';
 
 const SCOPED_CONFIG_NAME = '.stryker-scoped.config.mjs';
+const SCOPED_CHECK_FAILED: PackageErrorLabel = 'scoped check failed';
 /** Report directory parallel to the packages' own `reports/mutation/<pkg>/`. */
 const SCOPED_REPORT_DIR = 'mutation-scoped';
 /**
@@ -202,6 +203,7 @@ function failedResult(
   plan: PackagePlan,
   startedAt: number,
   error: string,
+  errorLabel: PackageErrorLabel = 'Stryker failed',
   stdoutTail?: string
 ): PackageResult {
   return {
@@ -216,6 +218,7 @@ function failedResult(
     survivors: [],
     uncovered: [],
     error,
+    errorLabel,
     ...(stdoutTail === undefined ? {} : { stdoutTail }),
   };
 }
@@ -255,7 +258,13 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
       }
     );
   } catch (error) {
-    return failedResult(plan, startedAt, (error as Error).message, extractStdoutTail(error));
+    return failedResult(
+      plan,
+      startedAt,
+      (error as Error).message,
+      'Stryker failed',
+      extractStdoutTail(error)
+    );
   } finally {
     rmSync(tempConfigPath, { force: true });
   }
@@ -268,7 +277,8 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
     return failedResult(
       plan,
       startedAt,
-      `failed to read/parse scoped report: ${(error as Error).message}`
+      `failed to read/parse scoped report: ${(error as Error).message}`,
+      SCOPED_CHECK_FAILED
     );
   }
   // A rowless clear-text summary is a failed Stryker run, not zero mutants —
@@ -278,7 +288,8 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
     return failedResult(
       plan,
       startedAt,
-      'no All files summary row in Stryker output (no JSON report was written)'
+      'no All files summary row in Stryker output (no JSON report was written)',
+      SCOPED_CHECK_FAILED
     );
   }
   // Exact phrase verified in @stryker-mutator/core 10 (dist/src/fs/project.js:44, Project.logFiles).
@@ -288,6 +299,7 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
       seconds: elapsedSeconds(startedAt),
       ...summary,
       error: 'Stryker matched no files for -m ranges (possible path-form drift)',
+      errorLabel: SCOPED_CHECK_FAILED,
     };
   }
   if (summary.generated === 0 && summary.ignored === 0 && plan.hasNonCommentRanges) {
@@ -295,41 +307,10 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
       plan,
       seconds: elapsedSeconds(startedAt),
       ...summary,
-      error: '0 mutants generated for plan with non-comment ranges (possible -m path/range drift)',
+      zeroMutantsWarning: true,
     };
   }
   return { plan, seconds: elapsedSeconds(startedAt), ...summary };
-}
-
-function printResult(result: PackageResult): void {
-  if (result.error !== undefined) {
-    console.log(
-      `  ❌ ${result.plan.packageName}: Stryker failed after ${String(result.seconds)}s — ${result.error}`
-    );
-    if (result.stdoutTail !== undefined) {
-      const tailLines = result.stdoutTail.split('\n');
-      console.log(`  --- Stryker stdout (last ${String(tailLines.length)} line(s)) ---`);
-      console.log(result.stdoutTail);
-    }
-    return;
-  }
-  const outcome = result.survived > 0 || result.noCoverage > 0 ? '✗' : '✓';
-  const uncoveredNote = result.noCoverage > 0 ? `, ${String(result.noCoverage)} not covered` : '';
-  const otherNote = result.other > 0 ? `, ${String(result.other)} other (timeout/error)` : '';
-  const ignoredNote =
-    result.generated === 0 && result.ignored > 0 ? `, ${String(result.ignored)} ignored` : '';
-  console.log(
-    `  ${outcome} ${result.plan.packageName}: ${String(result.generated)} mutants — ` +
-      `${String(result.killed)} killed, ${String(result.survived)} survived${uncoveredNote}${otherNote}${ignoredNote} (${String(result.seconds)}s)`
-  );
-  const at = (location: { file: string; line?: number }): string =>
-    location.line === undefined ? location.file : `${location.file}:${String(location.line)}`;
-  for (const survivor of result.survivors) {
-    console.log(`    ⚠ survivor: ${at(survivor)} — add the killing assertion`);
-  }
-  for (const location of result.uncovered) {
-    console.log(`    ⚠ not covered: ${at(location)} — no test executes this line`);
-  }
 }
 
 /**
@@ -368,38 +349,6 @@ function collectDirtySourceFiles(): string[] {
   return collectPorcelainPaths(DIFF_SOURCE_PATHSPECS);
 }
 
-function printNoPlansOutcome(base: string, skippedPackages: boolean, dirtySources: string[]): void {
-  if (skippedPackages) {
-    console.log(
-      `⚠ test:mutation-scoped: changed files vs ${base} sit only in skipped packages, so nothing was checked — this is not a pass`
-    );
-    if (dirtySources.length > 0) {
-      console.log(
-        `⚠ working tree has staged or uncommitted edits in ${dirtySources.join(', ')} — committed ${base}...HEAD only was checked`
-      );
-    }
-    return;
-  }
-  if (dirtySources.length > 0) {
-    console.log(
-      `⚠ test:mutation-scoped: no committed mutable diff lines vs ${base}, but working tree has staged or uncommitted edits in ${dirtySources.join(', ')} — committed ${base}...HEAD only was checked`
-    );
-    return;
-  }
-  console.log(`✓ No mutable diff lines vs ${base} — nothing to run`);
-}
-
-function printDryRunPlans(plans: PackagePlan[]): void {
-  for (const plan of plans) {
-    console.log(
-      `[dry-run] ${plan.packageName}: ${String(plan.files.length)} file(s), ${String(plan.rangeCount)} range(s)`
-    );
-    console.log(
-      `  pnpm --filter ${plan.packageName} exec stryker run ${SCOPED_CONFIG_NAME} -m '${plan.mutateArg}' --allowEmpty`
-    );
-  }
-}
-
 export function runMutationScoped(options: { base?: string; dryRun?: boolean } = {}): boolean {
   const base = options.base ?? DEFAULT_BASE;
   const repoRoot = process.cwd();
@@ -426,7 +375,7 @@ export function runMutationScoped(options: { base?: string; dryRun?: boolean } =
     return true;
   }
   if (options.dryRun === true) {
-    printDryRunPlans(plans);
+    printDryRunPlans(plans, SCOPED_CONFIG_NAME);
     return true;
   }
   const dirty = collectDirtyFiles(plans);
@@ -439,6 +388,7 @@ export function runMutationScoped(options: { base?: string; dryRun?: boolean } =
   let anySurvived = false;
   let anyUncovered = false;
   let anyError = false;
+  let anyZeroMutantsWarning = false;
   let killedTotal = 0;
   let otherTotal = 0;
   for (const plan of plans) {
@@ -452,33 +402,14 @@ export function runMutationScoped(options: { base?: string; dryRun?: boolean } =
     anySurvived = anySurvived || result.survived > 0;
     anyUncovered = anyUncovered || result.noCoverage > 0;
     anyError = anyError || result.error !== undefined;
+    anyZeroMutantsWarning = anyZeroMutantsWarning || result.zeroMutantsWarning === true;
   }
-  if (anyError) {
-    console.error('✗ test:mutation-scoped: at least one Stryker run failed');
-    return false;
-  }
-  if (anySurvived) {
-    console.log(
-      '✗ test:mutation-scoped: a survivor is a signal to inspect, not automatically a defect — ' +
-        'log-call mutants are ignored by the ignorer plugin, but other benign survivors exist'
-    );
-    return false;
-  }
-  if (anyUncovered) {
-    console.log(
-      '✗ test:mutation-scoped: not-covered mutants mean no test even executes those lines — ' +
-        'the killing assertion cannot exist until a test reaches the code'
-    );
-    return false;
-  }
-  if (otherTotal === 0) {
-    console.log(`✓ test:mutation-scoped: all ${String(killedTotal)} diff-scoped mutant(s) killed`);
-  } else {
-    // anyUncovered already returned above, so there is no not-covered count to
-    // print here — it would always be 0.
-    console.log(
-      `✓ test:mutation-scoped: ${String(killedTotal)} killed, ${String(otherTotal)} other (no gate)`
-    );
-  }
-  return true;
+  return printRunOutcome({
+    anyError,
+    anySurvived,
+    anyUncovered,
+    anyZeroMutantsWarning,
+    killedTotal,
+    otherTotal,
+  });
 }
