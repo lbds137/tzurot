@@ -108,10 +108,10 @@ describe('parseGitDiff', () => {
     expect(parseGitDiff('').size).toBe(0);
   });
 
-  it('parses quoted +++ "b/..." headers with spaces and UTF-8 octal escapes', () => {
+  it('parses trailing-TAB space paths and C-quoted UTF-8 octal or escaped-quote headers', () => {
     const diff = [
-      'diff --git "a/packages/identity/src/with space.ts" "b/packages/identity/src/with space.ts"',
-      '+++ "b/packages/identity/src/with space.ts"',
+      'diff --git a/packages/identity/src/with space.ts b/packages/identity/src/with space.ts',
+      '+++ b/packages/identity/src/with space.ts\t',
       '@@ -1 +2,2 @@',
       '+const a = 1;',
       '+const b = 2;',
@@ -119,10 +119,33 @@ describe('parseGitDiff', () => {
       '+++ "b/packages/identity/src/caf\\303\\251.ts"',
       '@@ -3 +4 @@',
       '+const c = 3;',
+      'diff --git "a/packages/identity/src/a\\"b.ts" "b/packages/identity/src/a\\"b.ts"',
+      '+++ "b/packages/identity/src/a\\"b.ts"',
+      '@@ -5 +6 @@',
+      '+const d = 4;',
     ].join('\n');
     const parsed = parseGitDiff(diff);
     expect(parsed.get('packages/identity/src/with space.ts')).toEqual([{ start: 2, end: 3 }]);
     expect(parsed.get('packages/identity/src/café.ts')).toEqual([{ start: 4, end: 4 }]);
+    expect(parsed.get('packages/identity/src/a"b.ts')).toEqual([{ start: 6, end: 6 }]);
+  });
+
+  it('does not reset currentFile when an added content line inside a hunk starts with "++ "', () => {
+    const diff = [
+      'diff --git a/packages/identity/src/counter.ts b/packages/identity/src/counter.ts',
+      '--- a/packages/identity/src/counter.ts',
+      '+++ b/packages/identity/src/counter.ts',
+      '@@ -1 +2 @@',
+      '+++ count;',
+      '@@ -10 +11,2 @@',
+      '+const x = 1;',
+      '+const y = 2;',
+    ].join('\n');
+    const parsed = parseGitDiff(diff);
+    expect(parsed.get('packages/identity/src/counter.ts')).toEqual([
+      { start: 2, end: 2 },
+      { start: 11, end: 12 },
+    ]);
   });
 });
 
@@ -177,6 +200,34 @@ describe('collectNonCommentFiles', () => {
     expect(files.has('packages/identity/src/commentOnly.ts')).toBe(false);
     expect(files.has('packages/identity/src/code.ts')).toBe(true);
     expect(files.has('packages/identity/src/mixed.ts')).toBe(true);
+  });
+
+  it('excludes imports, type aliases, and interface blocks while keeping code that follows them', () => {
+    const diff = [
+      'diff --git a/packages/identity/src/typesOnly.ts b/packages/identity/src/typesOnly.ts',
+      '+++ b/packages/identity/src/typesOnly.ts',
+      '@@ -1,0 +2,12 @@',
+      "+import type { Foo } from './foo.js';",
+      '+import {',
+      '+  bar,',
+      '+  baz,',
+      "+} from './bar.js';",
+      '+export type Name = string;',
+      '+export interface Entry {',
+      '+  id: string;',
+      '+  label: string;',
+      '+}',
+      'diff --git a/packages/identity/src/typesThenCode.ts b/packages/identity/src/typesThenCode.ts',
+      '+++ b/packages/identity/src/typesThenCode.ts',
+      '@@ -1,0 +2,5 @@',
+      '+export interface Box {',
+      '+  value: number;',
+      '+}',
+      '+export const box: Box = { value: 1 };',
+    ].join('\n');
+    const files = collectNonCommentFiles(diff);
+    expect(files.has('packages/identity/src/typesOnly.ts')).toBe(false);
+    expect(files.has('packages/identity/src/typesThenCode.ts')).toBe(true);
   });
 });
 

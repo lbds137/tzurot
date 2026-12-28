@@ -140,7 +140,7 @@ export function extractStdoutTail(error: unknown, maxLines = 40): string | undef
     return undefined;
   }
   const lines = text.replace(/\r\n/g, '\n').split('\n');
-  while (lines.length > 0 && lines[lines.length - 1] === '') {
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
     lines.pop();
   }
   if (lines.length === 0) {
