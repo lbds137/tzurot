@@ -238,7 +238,8 @@ voice_cache: dict[str, Any] = {}
 # TTS lock, concurrent requests would redundantly call get_state_for_audio_prompt
 # (~2.5s each), wasting a semaphore slot. Without the register/delete locks, a
 # delete could land between a registration's file write and its cache write.
-# Grows without bound but bounded by total voice count (~60-100 in practice).
+# Keys are per version (`slug` and `slug_<version>`), so the dict grows with the voice
+# keys seen since start, not with the current voice count.
 # Entries are cheap (asyncio.Lock is ~100 bytes) and cleared on shutdown.
 _voice_locks: dict[str, asyncio.Lock] = {}
 
@@ -340,15 +341,19 @@ def _remove_voice_files(voices_dir: str, key: str) -> bool:
     for filename in names:
         if os.path.splitext(filename)[0] != key:
             continue
-        found = True
         candidate = os.path.join(voices_dir, filename)
         # Inline containment check (CodeQL py/path-injection): CodeQL does not follow
         # _safe_voice_path, so the realpath + startswith pattern must sit beside the unlink.
         real_dir = os.path.realpath(voices_dir)
         real_candidate = os.path.realpath(candidate)
-        if real_candidate.startswith(real_dir + os.sep):
-            with suppress(FileNotFoundError):
-                os.unlink(candidate)
+        if not real_candidate.startswith(real_dir + os.sep):
+            # A symlink (or other entry) that resolves outside the voices folder is not ours
+            # to delete, so it does not count as found. Log the voice id only.
+            logger.warning("Skipped voice file outside voices folder", extra={"voice_id": key})
+            continue
+        found = True
+        with suppress(FileNotFoundError):
+            os.unlink(candidate)
     return found
 
 
@@ -1066,6 +1071,7 @@ async def delete_voice(slug: str, keep: str | None = None) -> dict[str, Any]:
     Remove every stored copy of a character's voice (memory and disk) except `keep`.
     Stored keys are the slug itself and its `slug_<8 hex>` versions. Nothing matching
     is a success with deleted=0, so a 404 only ever means an engine without this route.
+    Copies registered after the call starts are left alone.
     """
     if not _is_valid_voice_id(slug):
         raise HTTPException(
