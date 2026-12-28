@@ -8,6 +8,12 @@
  * `judgeMissingUserRows` decides whether to forget it. Opportunistic sync
  * remains the backstop for anything deferred or missed.
  *
+ * Ids with no live row in the channel are still returned as `unmatched` and
+ * also have their stored quotes cleared across history, memories, and pending
+ * memories. A PluralKit original counts too, on purpose and with no lookup,
+ * because a quote kept under the original id would not be cleared when the
+ * copy is deleted later.
+ *
  * Pinned in `applyLiveDeletes.test.ts` and `applyLiveDeletes.component.test.ts`.
  */
 
@@ -18,6 +24,7 @@ import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKit
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { clearUnstoredQuotes } from './clearUnstoredQuotes.js';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
 import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
@@ -420,6 +427,8 @@ export async function applyLiveDeletes(
       SYNC_LIMITS.MAX_REPLY_FORGETS_PER_PASS,
       deps.editHooks
     )) + (await handleReadyUserRows(deps, input, userRows, needsEvidenceSet, deferredSet));
+
+  await clearUnstoredQuotes(deps.prisma, unmatched, deps.editHooks);
 
   const needsEvidence = ids.filter(id => needsEvidenceSet.has(id));
   const deferred = ids.filter(id => deferredSet.has(id));

@@ -14,6 +14,10 @@ import { PLURALKIT_APP_ID } from '@tzurot/common-types/constants/proxyBots';
 import { PROXY_REPOST } from '@tzurot/common-types/constants/timing';
 import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKitMessageLookup';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
+import {
+  type MessageMetadata,
+  type StoredReferencedMessage,
+} from '@tzurot/common-types/types/schemas/message';
 import { msToSnowflake } from '@tzurot/common-types/utils/snowflakeTime';
 import { ConversationHistoryService } from './ConversationHistoryService.js';
 import { ConversationSyncService } from './ConversationSyncService.js';
@@ -86,6 +90,7 @@ describe('ConversationSyncService.applyLiveDeletes (PGLite component)', () => {
     discordMessageIds: string[];
     content?: string;
     seconds?: number;
+    messageMetadata?: MessageMetadata;
   }) {
     const channelId = opts.channelId ?? CHANNEL_A;
     const personalityId = opts.personalityId ?? PERSONALITY_A;
@@ -99,6 +104,7 @@ describe('ConversationSyncService.applyLiveDeletes (PGLite component)', () => {
       content: opts.content ?? 'sample text',
       discordMessageId: opts.discordMessageIds,
       timestamp: at(seconds),
+      ...(opts.messageMetadata !== undefined && { messageMetadata: opts.messageMetadata }),
     });
     return prisma.conversationHistory.findFirstOrThrow({
       where: {
@@ -507,5 +513,249 @@ describe('ConversationSyncService.applyLiveDeletes (PGLite component)', () => {
     expect(pending).toBeNull();
     expect(fact.visibility).toBe('deleted');
     expect(digest.digestStatus).toBe('pending');
+  });
+
+  describe('stored quotes of unstored deleted messages', () => {
+    const OLD_STAMP = new Date('2020-01-01T00:00:00.000Z');
+
+    function quoteOf(discordMessageId: string, content: string): StoredReferencedMessage {
+      return {
+        discordMessageId,
+        sourceChannelId: CHANNEL_A,
+        authorUsername: 'otheruser',
+        authorDisplayName: 'Other User',
+        content,
+        timestamp: at(0).toISOString(),
+        locationContext: 'test',
+      };
+    }
+
+    function makeSyncWithHooks() {
+      const written: { memoryId: string; content: string }[] = [];
+      const service = new ConversationSyncService(prisma, lookupMock, {
+        writeMemoryContent: async (memoryId, content) => {
+          written.push({ memoryId, content });
+          await prisma.memory.update({
+            where: { id: memoryId },
+            data: { content, factsExtractedAt: null },
+          });
+          return true;
+        },
+        enqueueFactExtraction: async () => undefined,
+      });
+      return { service, written };
+    }
+
+    it('clears an unstored message quote from another channel and character while keeping surviving quotes, and is idempotent', async () => {
+      const unstoredDeletedId = idAt(10);
+      const survivingQuotedId = idAt(15);
+      const quotingMsgId = idAt(20);
+      const deletedText = 'unstored deleted secret text';
+      const survivingText = 'surviving sibling quote text';
+      const survivingQuote = quoteOf(survivingQuotedId, survivingText);
+
+      const quotingRow = await seedRow({
+        channelId: CHANNEL_B,
+        personalityId: PERSONALITY_B,
+        role: MessageRole.User,
+        discordMessageIds: [quotingMsgId],
+        content: 'reacting to both quotes',
+        seconds: 20,
+        messageMetadata: {
+          referencedMessages: [survivingQuote, quoteOf(unstoredDeletedId, deletedText)],
+        },
+      });
+
+      const memId = uuid(200);
+      const pendingId = uuid(201);
+      await prisma.memory.create({
+        data: {
+          id: memId,
+          personaId: PERSONA_ID,
+          personalityId: PERSONALITY_B,
+          channelId: CHANNEL_B,
+          content: `{user}: reacting to both quotes\n\n[Referenced content: ${survivingText}\n\n${deletedText}]\n{assistant}: Noted.`,
+          senders: [],
+          messageIds: [quotingMsgId],
+        },
+      });
+      await prisma.pendingMemory.create({
+        data: {
+          id: pendingId,
+          personaId: PERSONA_ID,
+          personalityId: PERSONALITY_B,
+          text: `{user}: reacting to both quotes\n\n[Referenced content: ${survivingText}\n\n${deletedText}]\n{assistant}: Noted.`,
+          metadata: { channelId: CHANNEL_B, messageIds: [quotingMsgId] },
+        },
+      });
+
+      const { service, written } = makeSyncWithHooks();
+      const firstResult = await service.applyLiveDeletes({
+        channelId: CHANNEL_A,
+        deletedMessageIds: [unstoredDeletedId],
+      });
+
+      expect(firstResult).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [unstoredDeletedId],
+      });
+
+      const afterFirstRow = await prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: quotingRow.id },
+        select: { deletedAt: true, messageMetadata: true },
+      });
+      expect(afterFirstRow.deletedAt).toBeNull();
+      expect(afterFirstRow.messageMetadata).toEqual({ referencedMessages: [survivingQuote] });
+
+      const afterFirstMem = await prisma.memory.findUniqueOrThrow({ where: { id: memId } });
+      expect(afterFirstMem.content).toBe(
+        `{user}: reacting to both quotes\n\n[Referenced content: ${survivingText}]\n{assistant}: Noted.`
+      );
+      const afterFirstPending = await prisma.pendingMemory.findUniqueOrThrow({
+        where: { id: pendingId },
+      });
+      expect(afterFirstPending.text).toBe(
+        `{user}: reacting to both quotes\n\n[Referenced content: ${survivingText}]\n{assistant}: Noted.`
+      );
+      expect(written).toHaveLength(1);
+
+      // Search every history row (content + metadata), memory, and pending row for the deleted text.
+      const allHistory = await prisma.conversationHistory.findMany({
+        select: { content: true, messageMetadata: true },
+        take: 100,
+      });
+      const allMemories = await prisma.memory.findMany({ select: { content: true }, take: 100 });
+      const allPendings = await prisma.pendingMemory.findMany({
+        select: { text: true },
+        take: 100,
+      });
+      const allTexts = [
+        ...allHistory.map(r => `${r.content}\n${JSON.stringify(r.messageMetadata)}`),
+        ...allMemories.map(m => m.content),
+        ...allPendings.map(p => p.text),
+      ];
+      expect(allTexts.some(text => text.includes(deletedText))).toBe(false);
+
+      // Re-stamp updated_at to an old sentinel before repeating so any write moves it visibly.
+      await prisma.$executeRaw`
+        UPDATE conversation_history SET updated_at = ${OLD_STAMP} WHERE id = ${quotingRow.id}::uuid
+      `;
+      const secondResult = await service.applyLiveDeletes({
+        channelId: CHANNEL_A,
+        deletedMessageIds: [unstoredDeletedId],
+      });
+
+      expect(secondResult).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [unstoredDeletedId],
+      });
+      const afterSecondRow = await prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: quotingRow.id },
+        select: { messageMetadata: true, updatedAt: true },
+      });
+      expect(afterSecondRow.messageMetadata).toEqual({ referencedMessages: [survivingQuote] });
+      expect(afterSecondRow.updatedAt.getTime()).toBe(OLD_STAMP.getTime());
+      expect(written).toHaveLength(1);
+    });
+
+    it('handles a mixed batch with one stored reply and one unstored quoted message', async () => {
+      const storedReplyId = idAt(10);
+      const unstoredDeletedId = idAt(12);
+      const quotingMsgId = idAt(20);
+      const deletedText = 'mixed batch unstored secret';
+
+      const replyRow = await seedRow({
+        channelId: CHANNEL_A,
+        personalityId: PERSONALITY_A,
+        role: MessageRole.Assistant,
+        discordMessageIds: [storedReplyId],
+        content: 'stored assistant reply',
+        seconds: 10,
+      });
+      const quotingRow = await seedRow({
+        channelId: CHANNEL_B,
+        personalityId: PERSONALITY_B,
+        role: MessageRole.User,
+        discordMessageIds: [quotingMsgId],
+        content: 'quoting unstored message',
+        seconds: 20,
+        messageMetadata: {
+          referencedMessages: [quoteOf(unstoredDeletedId, deletedText)],
+        },
+      });
+      const memId = uuid(210);
+      await prisma.memory.create({
+        data: {
+          id: memId,
+          personaId: PERSONA_ID,
+          personalityId: PERSONALITY_B,
+          channelId: CHANNEL_B,
+          content: `{user}: quoting unstored message\n\n[Referenced content: ${deletedText}]\n{assistant}: Heard.`,
+          senders: [],
+          messageIds: [quotingMsgId],
+        },
+      });
+
+      const { service } = makeSyncWithHooks();
+      const result = await service.applyLiveDeletes({
+        channelId: CHANNEL_A,
+        deletedMessageIds: [storedReplyId, unstoredDeletedId],
+      });
+
+      expect(result).toEqual({
+        forgotten: 1,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [unstoredDeletedId],
+      });
+      const afterReply = await prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: replyRow.id },
+      });
+      expect(afterReply.deletedAt).toBeInstanceOf(Date);
+      const afterQuoting = await prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: quotingRow.id },
+      });
+      expect(afterQuoting.deletedAt).toBeNull();
+      expect(afterQuoting.messageMetadata).toEqual({});
+      const afterMem = await prisma.memory.findUniqueOrThrow({ where: { id: memId } });
+      expect(afterMem.content).toBe('{user}: quoting unstored message\n{assistant}: Heard.');
+    });
+
+    it('finds a quoting row stamped 30 seconds before the unstored deleted message via the lead budget', async () => {
+      const unstoredDeletedId = idAt(60);
+      const quotingMsgId = idAt(61);
+      const quotingRow = await seedRow({
+        channelId: CHANNEL_B,
+        personalityId: PERSONALITY_B,
+        role: MessageRole.User,
+        discordMessageIds: [quotingMsgId],
+        content: 'clock-skewed quoting row',
+        seconds: 30,
+        messageMetadata: {
+          referencedMessages: [quoteOf(unstoredDeletedId, 'deleted despite clock skew')],
+        },
+      });
+
+      const result = await sync.applyLiveDeletes({
+        channelId: CHANNEL_A,
+        deletedMessageIds: [unstoredDeletedId],
+      });
+
+      expect(result).toEqual({
+        forgotten: 0,
+        needsEvidence: [],
+        deferred: [],
+        unmatched: [unstoredDeletedId],
+      });
+      const afterQuoting = await prisma.conversationHistory.findUniqueOrThrow({
+        where: { id: quotingRow.id },
+        select: { messageMetadata: true },
+      });
+      expect(afterQuoting.messageMetadata).toEqual({});
+    });
   });
 });
