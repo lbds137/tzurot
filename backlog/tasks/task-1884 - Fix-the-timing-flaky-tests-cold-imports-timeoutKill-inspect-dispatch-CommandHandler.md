@@ -29,6 +29,8 @@ What:
   Acceptance: the import-heavy tests pass on two cold runs of the cloud suite (the old wording asked for two cold runs on the Deck; suites are cloud-only now).
 - [ ] TASK-1469: Pre-push timing-flaky tests: timeoutKill, inspect dispatch, CommandHandler file loads
   Acceptance: each test gets a recorded verdict - hardened where honest, or declared load-sensitive with LOW_RESOURCE_MODE=1 documented as the retry path - written back on this task; no silent re-run habit.
+- [ ] packages/common-types/src/utils/replyLinks.test.ts, "holds across 20,000 seeded random inputs of 1 to 12 parts": hit the default 5 s limit in CI on PR #3152 (job `unit-tests (packages)`, 2026-12-28 UTC), on a diff that does not touch it. It has no `timeout` option, unlike the 100k-character test in the same file. Likely fix: measure it, then build the two assertion messages only on a failure (40,000 `expect` calls with a `JSON.stringify` message each), or give it an explicit timeout.
+  Acceptance: the same 20,000 inputs run with clear headroom under the limit in a CI coverage run.
 
 Acceptance: every item above is done or declined with a reason.
 <!-- SECTION:DESCRIPTION:END -->
