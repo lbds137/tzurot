@@ -1,8 +1,9 @@
 /**
  * Voice Reference Helper
  *
- * Fetches voice reference audio from the api-gateway.
- * Shared by ElevenLabsVoiceService (BYOK cloning) and
+ * Fetches voice reference audio, and the version of that audio, from the
+ * api-gateway. Shared by the TTS synthesis runner (version),
+ * ElevenLabsVoiceService and MistralTtsProvider (BYOK cloning) and
  * VoiceRegistrationService (self-hosted voice-engine registration).
  *
  * The /voice-references route is service-auth-protected; this helper
@@ -14,15 +15,30 @@
  * gateway that's harder to attribute.
  */
 
+import { z, ZodError } from 'zod';
+
 import { getConfig } from '@tzurot/common-types/config/config';
 import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { computeVoiceVersion } from '@tzurot/common-types/utils/ttsVoiceKey';
+import { withRetry, RetryError } from '../../utils/retry.js';
 
 const logger = createLogger('VoiceReferenceHelper');
 
 /** Timeout for voice reference fetch (15s) — tighter than TTSStep's outer timeout
  * so the failure surfaces as a gateway fetch error rather than a generic TTS timeout. */
 const VOICE_REFERENCE_TIMEOUT_MS = 15_000;
+
+/**
+ * Per-attempt timeout for the version fetch. Three of these plus the two
+ * backoff delays stay under `VERSION_GLOBAL_TIMEOUT_MS` (pinned by
+ * voiceReferenceHelper.test.ts).
+ */
+const VERSION_TIMEOUT_MS = 5_000;
+/** Total budget for the version fetch and its retries. */
+const VERSION_GLOBAL_TIMEOUT_MS = 20_000;
+
+const versionResponseSchema = z.object({ version: z.string().regex(/^[0-9a-f]{8}$/) });
 
 export interface VoiceReferenceResult {
   audioBuffer: Buffer;
@@ -40,7 +56,31 @@ export interface VoiceReferenceResult {
   durationSec?: number;
 }
 
-export async function fetchVoiceReference(slug: string): Promise<VoiceReferenceResult> {
+/** The sample's bytes no longer match the version the caller is building for. */
+export class VoiceReferenceChangedError extends Error {
+  constructor(slug: string) {
+    super(`Voice reference for "${slug}" changed while it was being used`);
+    this.name = 'VoiceReferenceChangedError';
+  }
+}
+
+/** The gateway answered with a non-2xx status. */
+class GatewayStatusError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = 'GatewayStatusError';
+  }
+}
+
+interface GatewayAccess {
+  gatewayUrl: string;
+  serviceSecret: string;
+}
+
+function resolveGatewayAccess(): GatewayAccess {
   const config = getConfig();
   const gatewayUrl = config.GATEWAY_URL;
   if (gatewayUrl === undefined) {
@@ -52,37 +92,118 @@ export async function fetchVoiceReference(slug: string): Promise<VoiceReferenceR
       'INTERNAL_SERVICE_SECRET not configured — cannot fetch voice reference (the gateway route requires service auth)'
     );
   }
+  return { gatewayUrl, serviceSecret };
+}
 
-  const voiceUrl = `${gatewayUrl}/voice-references/${encodeURIComponent(slug)}`;
-  logger.info({ slug }, 'Fetching voice reference from gateway');
+interface GatewayRequest {
+  slug: string;
+  /** Appended after the encoded slug, e.g. `/version`. */
+  pathSuffix: string;
+  /** Names the thing being fetched in error messages. */
+  what: string;
+  timeoutMs: number;
+}
+
+/** GET under `/voice-references/{slug}`; throws on a timeout or a non-2xx. */
+async function getFromGateway(
+  access: GatewayAccess,
+  request: GatewayRequest
+): Promise<globalThis.Response> {
+  const { slug, pathSuffix, what, timeoutMs } = request;
+  const url = `${access.gatewayUrl}/voice-references/${encodeURIComponent(slug)}${pathSuffix}`;
 
   let response: globalThis.Response;
   try {
-    response = await fetch(voiceUrl, {
-      headers: { 'X-Service-Auth': serviceSecret },
-      signal: AbortSignal.timeout(VOICE_REFERENCE_TIMEOUT_MS),
+    response = await fetch(url, {
+      headers: { 'X-Service-Auth': access.serviceSecret },
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     // AbortSignal.timeout() throws a DOMException with name 'TimeoutError' — that's
     // the Web API sentinel, not our custom TimeoutError. Detect by name string, then
     // re-throw as our typed sentinel so callers can use instanceof.
     if (error instanceof Error && error.name === 'TimeoutError') {
-      throw new TimeoutError(
-        VOICE_REFERENCE_TIMEOUT_MS,
-        `voice reference fetch for "${slug}"`,
-        error
-      );
+      throw new TimeoutError(timeoutMs, `${what} fetch for "${slug}"`, error);
     }
     throw error;
   }
 
   if (!response.ok) {
-    throw new Error(
-      `Failed to fetch voice reference for "${slug}": ${response.status} ${response.statusText}`
+    throw new GatewayStatusError(
+      `Failed to fetch ${what} for "${slug}": ${response.status} ${response.statusText}`,
+      response.status
     );
   }
+  return response;
+}
+
+/** Retry network errors, timeouts and 5xx; not a 4xx or a malformed body. */
+function isTransientGatewayFailure(error: unknown): boolean {
+  if (error instanceof GatewayStatusError) {
+    return error.status >= 500;
+  }
+  return !(error instanceof ZodError || error instanceof SyntaxError);
+}
+
+/**
+ * Fetch the current version of a slug's voice sample, retrying transient
+ * failures. Rejects when the slug has no sample (404).
+ */
+export async function fetchVoiceVersion(slug: string): Promise<string> {
+  const access = resolveGatewayAccess();
+
+  try {
+    const result = await withRetry(
+      async () => {
+        const response = await getFromGateway(access, {
+          slug,
+          pathSuffix: '/version',
+          what: 'voice reference version',
+          timeoutMs: VERSION_TIMEOUT_MS,
+        });
+        return versionResponseSchema.parse(await response.json()).version;
+      },
+      {
+        maxAttempts: 3,
+        initialDelayMs: 500,
+        maxDelayMs: 1000,
+        globalTimeoutMs: VERSION_GLOBAL_TIMEOUT_MS,
+        operationName: `voice reference version fetch (${slug})`,
+        logger,
+        shouldRetry: isTransientGatewayFailure,
+      }
+    );
+    return result.value;
+  } catch (error) {
+    throw error instanceof RetryError ? error.lastError : error;
+  }
+}
+
+/**
+ * Fetch a slug's voice sample.
+ *
+ * @param expectedVersion The version the caller is building a voice copy for
+ * @throws VoiceReferenceChangedError when the downloaded bytes have a different
+ *   version, so new audio is never stored under an old version
+ */
+export async function fetchVoiceReference(
+  slug: string,
+  expectedVersion: string
+): Promise<VoiceReferenceResult> {
+  const access = resolveGatewayAccess();
+  logger.info({ slug }, 'Fetching voice reference from gateway');
+
+  const response = await getFromGateway(access, {
+    slug,
+    pathSuffix: '',
+    what: 'voice reference',
+    timeoutMs: VOICE_REFERENCE_TIMEOUT_MS,
+  });
 
   const audioBuffer = Buffer.from(await response.arrayBuffer());
+  if (computeVoiceVersion(audioBuffer) !== expectedVersion) {
+    throw new VoiceReferenceChangedError(slug);
+  }
   const contentType = response.headers.get('content-type') ?? 'audio/wav';
   const durationSec = parseAudioDurationSec(audioBuffer, contentType);
 

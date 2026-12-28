@@ -5,7 +5,7 @@
  *
  * Built once per `TTSStep.process` call from:
  *   - `ResolvedTtsConfig` (from `TtsConfigResolver`) — names the **primary** provider
- *   - `TtsContext` — slug + optional `byokKey` + optional `modelId`
+ *   - `TtsContext` — slug + voiceVersion + optional `byokKey` + optional `modelId`
  *   - `audioProviderKeys` map — tells the dispatcher which BYOK providers have credentials
  *   - the provider registry — supplies the actual `TtsProvider` instances
  *
@@ -214,6 +214,8 @@ function buildCtxForProvider(
   audioProviderKeys: ReadonlyMap<AudioProviderId, string>,
   isPrimaryAttempt: boolean
 ): TtsContext {
+  // Which sample to speak with: the same for every provider in the chain.
+  const { slug, voiceVersion } = baseCtx;
   const modelId = isPrimaryAttempt ? baseCtx.modelId : undefined;
   // The abort signal crosses provider boundaries untouched — unlike modelId /
   // byokKey it isn't provider-specific, and the self-hosted chunker's
@@ -224,11 +226,11 @@ function buildCtxForProvider(
   const existingVoiceOnly = baseCtx.existingVoiceOnly;
 
   if (!BYOK_PROVIDERS.has(providerId)) {
-    return { slug: baseCtx.slug, modelId, signal, existingVoiceOnly };
+    return { slug, voiceVersion, modelId, signal, existingVoiceOnly };
   }
   const audioId = TTS_TO_AUDIO_PROVIDER.get(providerId);
   const byokKey = audioId !== undefined ? audioProviderKeys.get(audioId) : undefined;
-  return { slug: baseCtx.slug, modelId, byokKey, signal, existingVoiceOnly };
+  return { slug, voiceVersion, modelId, byokKey, signal, existingVoiceOnly };
 }
 
 /**

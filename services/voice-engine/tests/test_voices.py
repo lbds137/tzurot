@@ -56,10 +56,20 @@ async def test_register_voice_rejects_path_traversal(client: httpx.AsyncClient, 
     assert "voice_id" in response.json()["detail"]
 
 
+async def test_register_voice_accepts_longest_id(client: httpx.AsyncClient, mock_tts: MagicMock) -> None:
+    response = await client.post(
+        "/v1/voices/register",
+        data={"voice_id": "a" * 80},
+        files={"audio": ("test.wav", b"RIFF" + b"\x00" * 100, "audio/wav")},
+    )
+
+    assert response.status_code == 200
+
+
 async def test_register_voice_rejects_too_long_id(client: httpx.AsyncClient, mock_tts: MagicMock) -> None:
     response = await client.post(
         "/v1/voices/register",
-        data={"voice_id": "a" * 65},
+        data={"voice_id": "a" * 81},
         files={"audio": ("test.wav", b"fake-audio", "audio/wav")},
     )
 

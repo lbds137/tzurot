@@ -89,6 +89,7 @@ function createMockPrisma() {
     personality: {
       findUnique: vi.fn(),
     },
+    $queryRaw: vi.fn(),
   };
 }
 
@@ -209,6 +210,48 @@ describe('Voice Reference Routes', () => {
         where: { slug: 'my-persona' },
         select: { voiceReferenceData: true, voiceReferenceType: true },
       });
+    });
+  });
+
+  describe('GET /:slug/version', () => {
+    it('returns the version the query produced, uncached', async () => {
+      mockPrisma.$queryRaw.mockResolvedValue([{ version: '0123abcd' }]);
+
+      const response = await request(app).get('/voice-references/testbot/version');
+
+      expect(response.status).toBe(StatusCodes.OK);
+      expect(response.body).toEqual({ version: '0123abcd' });
+      expect(response.headers['cache-control']).toBe('no-store');
+      // Tagged template: the values arrive after the strings array.
+      expect(mockPrisma.$queryRaw.mock.calls[0].slice(1)).toEqual([8, 'testbot']);
+    });
+
+    it.each([
+      ['there is no such personality', []],
+      ['the personality has no sample', [{ version: null }]],
+    ])('is 404 when %s', async (_label, rows) => {
+      mockPrisma.$queryRaw.mockResolvedValue(rows);
+
+      const response = await request(app).get('/voice-references/testbot/version');
+
+      expect(response.status).toBe(StatusCodes.NOT_FOUND);
+      expect(response.body.message).toBe('Voice reference not found');
+    });
+
+    it('is 400 for an invalid slug, without querying', async () => {
+      const response = await request(app).get('/voice-references/TestBot/version');
+
+      expect(response.status).toBe(StatusCodes.BAD_REQUEST);
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('is 500 when the query fails', async () => {
+      mockPrisma.$queryRaw.mockRejectedValue(new Error('DB down'));
+
+      const response = await request(app).get('/voice-references/testbot/version');
+
+      expect(response.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR);
+      expect(response.body.error).toBe('Internal Error');
     });
   });
 

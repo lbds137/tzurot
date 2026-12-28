@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   dispatchTts: vi.fn(),
   normalizeLoudness: vi.fn(),
   storeTTSAudio: vi.fn(),
+  fetchVoiceVersion: vi.fn(),
 }));
 
 vi.mock('./TtsDispatcher.js', () => ({
@@ -16,6 +17,7 @@ vi.mock('./TtsDispatcher.js', () => ({
 }));
 vi.mock('./ttsProviderRegistry.js', () => ({ ttsProviderRegistry: {} }));
 vi.mock('./audioNormalizer.js', () => ({ normalizeLoudness: mocks.normalizeLoudness }));
+vi.mock('./voiceReferenceHelper.js', () => ({ fetchVoiceVersion: mocks.fetchVoiceVersion }));
 vi.mock('../../redis.js', () => ({ redisService: { storeTTSAudio: mocks.storeTTSAudio } }));
 
 const config = {
@@ -46,6 +48,7 @@ describe('synthesizeAndStoreTtsAudio', () => {
     mocks.normalizeLoudness.mockResolvedValue(Buffer.from('normalized-bytes'));
     mocks.storeTTSAudio.mockResolvedValue('tts-audio:job-1');
     mocks.dispatchTts.mockResolvedValue(DISPATCH_RESULT);
+    mocks.fetchVoiceVersion.mockResolvedValue('abcdef12');
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -71,6 +74,24 @@ describe('synthesizeAndStoreTtsAudio', () => {
       })
     );
     expect(mocks.storeTTSAudio).toHaveBeenCalledWith('job-1', Buffer.from('normalized-bytes'));
+  });
+
+  it('puts the current sample version on the dispatch ctx', async () => {
+    await synthesizeAndStoreTtsAudio(makeInput('job-1'));
+
+    expect(mocks.fetchVoiceVersion).toHaveBeenCalledWith('lilith');
+    expect(mocks.dispatchTts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ctx: expect.objectContaining({ slug: 'lilith', voiceVersion: 'abcdef12' }),
+      })
+    );
+  });
+
+  it('rejects without dispatching when the version cannot be read', async () => {
+    mocks.fetchVoiceVersion.mockRejectedValue(new Error('no voice sample'));
+
+    await expect(synthesizeAndStoreTtsAudio(makeInput('job-1'))).rejects.toThrow('no voice sample');
+    expect(mocks.dispatchTts).not.toHaveBeenCalled();
   });
 
   it('puts existingVoiceOnly on the dispatch ctx', async () => {

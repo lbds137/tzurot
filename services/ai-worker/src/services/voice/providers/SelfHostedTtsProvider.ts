@@ -4,12 +4,12 @@
  * `TtsProvider` adapter wrapping the existing `VoiceRegistrationService`
  * (which talks to our Python `voice-engine` microservice). The wrapper
  * keeps the existing service's lazy-register lifecycle intact — `prepare()`
- * delegates to `ensureVoiceRegistered(slug)`, and `synthesize()` calls the
+ * delegates to `ensureVoiceRegistered(slug, version)`, and `synthesize()` calls the
  * existing `synthesizeWithChunking` helper.
  *
  * Self-hosted needs no BYOK key (uses VOICE_ENGINE_URL env config).
- * Voice-id is the personality slug — voice-engine identifies registered
- * voices by the slug we send during registration.
+ * Voice-id is the versioned voice key (`{slug}_{version}`) — voice-engine
+ * identifies registered voices by the id we send during registration.
  */
 
 import {
@@ -22,6 +22,7 @@ import {
   type TtsProviderId,
 } from '@tzurot/common-types/services/tts/TtsProvider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { buildVoiceKey } from '@tzurot/common-types/utils/ttsVoiceKey';
 import { type VoiceRegistrationService } from '../VoiceRegistrationService.js';
 import { synthesizeWithChunking } from '../ttsSynthesizer.js';
 import { waitForVoiceEngine } from '../voiceEngineWarmup.js';
@@ -68,7 +69,7 @@ export class SelfHostedTtsProvider implements TtsProvider {
 
   /**
    * Lazy-register the voice with voice-engine. Returns a handle whose `id`
-   * is the personality slug (voice-engine identifies voices by the slug
+   * is the versioned voice key (voice-engine identifies voices by the id
    * sent during registration).
    *
    * Calls `waitForVoiceEngine` before registration to absorb Railway
@@ -84,8 +85,8 @@ export class SelfHostedTtsProvider implements TtsProvider {
       { slug: ctx.slug, warmupElapsedMs: warmup.elapsedMs, ready: warmup.ready },
       'Voice engine warmup complete for TTS'
     );
-    await this.registrationService.ensureVoiceRegistered(ctx.slug);
-    return buildPreparedVoiceId(PROVIDER_ID, ctx.slug);
+    await this.registrationService.ensureVoiceRegistered(ctx.slug, ctx.voiceVersion);
+    return buildPreparedVoiceId(PROVIDER_ID, buildVoiceKey(ctx.slug, ctx.voiceVersion));
   }
 
   /**

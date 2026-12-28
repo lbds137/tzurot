@@ -452,7 +452,9 @@ export const CONFIG_SLOT_OPTION_CHOICES_WITH_BOTH = [
  * Cross-service contract: both ai-worker (clone creation) and api-gateway
  * (voice management routes) must agree on the prefix used to identify
  * Tzurot-cloned voices in a user's provider account. Both providers store
- * cloned voices as `tzurot-{personality_slug}`.
+ * cloned voices as `tzurot-{personality_slug}_{version}`, the version being derived
+ * from the voice sample (see `utils/ttsVoiceKey`). Names without the version
+ * suffix can also be present in an account.
  */
 export const TTS_VOICE_NAME_PREFIX = 'tzurot-';
 

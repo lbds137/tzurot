@@ -82,7 +82,7 @@ function makeRegistry(providers: TtsProvider[]): TtsProviderRegistry {
   };
 }
 
-const baseCtx: TtsContext = { slug: 'emily' };
+const baseCtx: TtsContext = { voiceVersion: 'abcdef12', slug: 'emily' };
 
 const elevenlabsConfig: ResolvedTtsConfig = {
   provider: 'elevenlabs',
@@ -147,7 +147,7 @@ describe('dispatchTts — primary provider success', () => {
     await dispatchTts({
       text: 'hi',
       resolvedConfig: elevenlabsConfig,
-      ctx: { slug: 'emily' }, // no byokKey on base ctx
+      ctx: { voiceVersion: 'abcdef12', slug: 'emily' }, // no byokKey on base ctx
       audioProviderKeys: audioKeysOnlyEleven,
       registry: makeRegistry([eleven, selfHosted]),
     });
@@ -380,6 +380,7 @@ describe('dispatchTts — chain construction', () => {
 
     const ctxWithModelId: TtsContext = {
       slug: 'emily',
+      voiceVersion: 'abcdef12',
       modelId: 'voxtral-mini-tts-latest', // Mistral-specific
     };
 
@@ -398,9 +399,12 @@ describe('dispatchTts — chain construction', () => {
     // Self-hosted fallback attempt MUST NOT see the Mistral modelId
     const selfHostedPrepareCall = (selfHosted.prepare as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(selfHostedPrepareCall.modelId).toBeUndefined();
+    // Every provider in the walk speaks the same sample version.
+    expect(selfHostedPrepareCall.voiceVersion).toBe('abcdef12');
     const selfHostedSynthesizeCtx = (selfHosted.synthesize as ReturnType<typeof vi.fn>).mock
       .calls[0][2];
     expect(selfHostedSynthesizeCtx.modelId).toBeUndefined();
+    expect(selfHostedSynthesizeCtx.voiceVersion).toBe('abcdef12');
   });
 
   it('throws TtsDispatchError when no providers available', async () => {

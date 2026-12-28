@@ -10,8 +10,12 @@ import type { VoiceEngineClient } from './VoiceEngineClient.js';
 import * as configModule from '@tzurot/common-types/config/config';
 import { type EnvConfig } from '@tzurot/common-types/config/config';
 import { TimeoutError } from '@tzurot/common-types/utils/errors';
+import { computeVoiceVersion } from '@tzurot/common-types/utils/ttsVoiceKey';
 
 // Mock global fetch
+/** Version of the 100-byte sample the gateway fake serves. */
+const V = computeVoiceVersion(new Uint8Array(100));
+
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
@@ -44,18 +48,18 @@ describe('VoiceRegistrationService', () => {
   });
 
   it('should skip listVoices on cache hit (second call for same slug)', async () => {
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['my-voice']);
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`my-voice_${V}`]);
 
-    await service.ensureVoiceRegistered('my-voice');
-    await service.ensureVoiceRegistered('my-voice');
+    await service.ensureVoiceRegistered('my-voice', V);
+    await service.ensureVoiceRegistered('my-voice', V);
 
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(1);
   });
 
   it('should cache and return when voice is already registered on voice-engine', async () => {
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['existing-voice', 'other-voice']);
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`existing-voice_${V}`, `other-voice_${V}`]);
 
-    await service.ensureVoiceRegistered('existing-voice');
+    await service.ensureVoiceRegistered('existing-voice', V);
 
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledOnce();
     expect(mockFetch).not.toHaveBeenCalled();
@@ -71,14 +75,14 @@ describe('VoiceRegistrationService', () => {
       headers: { get: vi.fn().mockReturnValue('audio/wav') },
     });
 
-    await service.ensureVoiceRegistered('new-voice');
+    await service.ensureVoiceRegistered('new-voice', V);
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3000/voice-references/new-voice',
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
     expect(mockVoiceEngineClient.registerVoice).toHaveBeenCalledWith(
-      'new-voice',
+      `new-voice_${V}`,
       expect.any(Buffer),
       'audio/wav'
     );
@@ -92,7 +96,7 @@ describe('VoiceRegistrationService', () => {
       statusText: 'Not Found',
     });
 
-    await expect(service.ensureVoiceRegistered('missing-voice')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('missing-voice', V)).rejects.toThrow(
       'Failed to fetch voice reference for "missing-voice": 404 Not Found'
     );
   });
@@ -102,18 +106,18 @@ describe('VoiceRegistrationService', () => {
     mockVoiceEngineClient.registerVoice.mockResolvedValue(undefined);
     mockFetch.mockResolvedValue({
       ok: true,
-      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(50)),
+      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
       headers: { get: vi.fn().mockReturnValue('audio/wav') },
     });
 
-    await service.ensureVoiceRegistered('fallback-voice');
+    await service.ensureVoiceRegistered('fallback-voice', V);
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3000/voice-references/fallback-voice',
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
     expect(mockVoiceEngineClient.registerVoice).toHaveBeenCalledWith(
-      'fallback-voice',
+      `fallback-voice_${V}`,
       expect.any(Buffer),
       'audio/wav'
     );
@@ -128,14 +132,14 @@ describe('VoiceRegistrationService', () => {
     mockVoiceEngineClient.registerVoice.mockResolvedValue(undefined);
     mockFetch.mockResolvedValue({
       ok: true,
-      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(50)),
+      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
       headers: { get: vi.fn().mockReturnValue('audio/wav') },
     });
 
-    await service.ensureVoiceRegistered('drift-voice');
+    await service.ensureVoiceRegistered('drift-voice', V);
 
     expect(mockVoiceEngineClient.registerVoice).toHaveBeenCalledWith(
-      'drift-voice',
+      `drift-voice_${V}`,
       expect.any(Buffer),
       'audio/wav'
     );
@@ -148,23 +152,23 @@ describe('VoiceRegistrationService', () => {
 
     mockVoiceEngineClient.listVoices.mockResolvedValue([]);
 
-    await expect(service.ensureVoiceRegistered('no-gateway')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('no-gateway', V)).rejects.toThrow(
       'GATEWAY_URL not configured'
     );
   });
 
   it('should go through full flow after clearCache', async () => {
     // First call: registers and caches
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['cached-voice']);
-    await service.ensureVoiceRegistered('cached-voice');
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`cached-voice_${V}`]);
+    await service.ensureVoiceRegistered('cached-voice', V);
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(1);
 
     // Clear cache
     service.clearCache();
 
     // Second call: must go through listVoices again
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['cached-voice']);
-    await service.ensureVoiceRegistered('cached-voice');
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`cached-voice_${V}`]);
+    await service.ensureVoiceRegistered('cached-voice', V);
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(2);
   });
 
@@ -173,14 +177,14 @@ describe('VoiceRegistrationService', () => {
     mockVoiceEngineClient.registerVoice.mockResolvedValue(undefined);
     mockFetch.mockResolvedValue({
       ok: true,
-      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(80)),
+      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
       headers: { get: vi.fn().mockReturnValue(null) },
     });
 
-    await service.ensureVoiceRegistered('null-ct-voice');
+    await service.ensureVoiceRegistered('null-ct-voice', V);
 
     expect(mockVoiceEngineClient.registerVoice).toHaveBeenCalledWith(
-      'null-ct-voice',
+      `null-ct-voice_${V}`,
       expect.any(Buffer),
       'audio/wav'
     );
@@ -192,7 +196,7 @@ describe('VoiceRegistrationService', () => {
     const timeoutError = new DOMException('The operation timed out', 'TimeoutError');
     mockFetch.mockRejectedValue(timeoutError);
 
-    const error = await service.ensureVoiceRegistered('slow-voice').catch(e => e);
+    const error = await service.ensureVoiceRegistered('slow-voice', V).catch(e => e);
 
     expect(error).toBeInstanceOf(TimeoutError);
     expect((error as TimeoutError).operationName).toBe('voice reference fetch for "slow-voice"');
@@ -208,7 +212,7 @@ describe('VoiceRegistrationService', () => {
     });
 
     // First call: fails and caches
-    await expect(service.ensureVoiceRegistered('bad-voice')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('bad-voice', V)).rejects.toThrow(
       'Failed to fetch voice reference for "bad-voice": 404 Not Found'
     );
 
@@ -216,7 +220,7 @@ describe('VoiceRegistrationService', () => {
     mockFetch.mockClear();
     mockVoiceEngineClient.listVoices.mockClear();
 
-    await expect(service.ensureVoiceRegistered('bad-voice')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('bad-voice', V)).rejects.toThrow(
       'Voice registration for "bad-voice" recently failed'
     );
 
@@ -234,7 +238,7 @@ describe('VoiceRegistrationService', () => {
     });
 
     // First call: fails and caches
-    await expect(service.ensureVoiceRegistered('retry-voice')).rejects.toThrow();
+    await expect(service.ensureVoiceRegistered('retry-voice', V)).rejects.toThrow();
 
     // Clear caches
     service.clearCache();
@@ -243,14 +247,14 @@ describe('VoiceRegistrationService', () => {
     mockVoiceEngineClient.registerVoice.mockResolvedValue(undefined);
     mockFetch.mockResolvedValue({
       ok: true,
-      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(50)),
+      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
       headers: { get: vi.fn().mockReturnValue('audio/wav') },
     });
 
     // Should succeed after cache clear
-    await service.ensureVoiceRegistered('retry-voice');
+    await service.ensureVoiceRegistered('retry-voice', V);
     expect(mockVoiceEngineClient.registerVoice).toHaveBeenCalledWith(
-      'retry-voice',
+      `retry-voice_${V}`,
       expect.any(Buffer),
       'audio/wav'
     );
@@ -264,16 +268,16 @@ describe('VoiceRegistrationService', () => {
     (connError as NodeJS.ErrnoException).code = 'ECONNREFUSED';
     mockFetch.mockRejectedValue(connError);
 
-    await expect(service.ensureVoiceRegistered('wake-voice')).rejects.toThrow('fetch failed');
+    await expect(service.ensureVoiceRegistered('wake-voice', V)).rejects.toThrow('fetch failed');
 
     // Second call: should retry (NOT hit negative cache)
     mockFetch.mockClear();
     mockVoiceEngineClient.listVoices.mockClear();
 
     // Voice engine is now awake — mock success
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['wake-voice']);
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`wake-voice_${V}`]);
 
-    await service.ensureVoiceRegistered('wake-voice');
+    await service.ensureVoiceRegistered('wake-voice', V);
 
     // Should have called listVoices again (not blocked by negative cache)
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledOnce();
@@ -288,11 +292,11 @@ describe('VoiceRegistrationService', () => {
     const outerError = new Error('fetch failed', { cause: innerError });
     mockFetch.mockRejectedValue(outerError);
 
-    await expect(service.ensureVoiceRegistered('nested-voice')).rejects.toThrow('fetch failed');
+    await expect(service.ensureVoiceRegistered('nested-voice', V)).rejects.toThrow('fetch failed');
 
     // Second call: should retry (not cached)
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['nested-voice']);
-    await service.ensureVoiceRegistered('nested-voice');
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`nested-voice_${V}`]);
+    await service.ensureVoiceRegistered('nested-voice', V);
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(2);
   });
 
@@ -303,11 +307,11 @@ describe('VoiceRegistrationService', () => {
     const fetchError = new Error('fetch failed');
     mockFetch.mockRejectedValue(fetchError);
 
-    await expect(service.ensureVoiceRegistered('undici-voice')).rejects.toThrow('fetch failed');
+    await expect(service.ensureVoiceRegistered('undici-voice', V)).rejects.toThrow('fetch failed');
 
     // Second call: should retry (not cached)
-    mockVoiceEngineClient.listVoices.mockResolvedValue(['undici-voice']);
-    await service.ensureVoiceRegistered('undici-voice');
+    mockVoiceEngineClient.listVoices.mockResolvedValue([`undici-voice_${V}`]);
+    await service.ensureVoiceRegistered('undici-voice', V);
     expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(2);
   });
 
@@ -329,7 +333,7 @@ describe('VoiceRegistrationService', () => {
       mockVoiceEngineClient.registerVoice.mockRejectedValue(new VoiceEngineError(status, detail));
 
       const slug = `transient-${status}`;
-      await expect(service.ensureVoiceRegistered(slug)).rejects.toThrow(
+      await expect(service.ensureVoiceRegistered(slug, V)).rejects.toThrow(
         `Voice engine request failed (${status})`
       );
 
@@ -338,9 +342,9 @@ describe('VoiceRegistrationService', () => {
       mockVoiceEngineClient.registerVoice.mockClear();
 
       // Engine is now ready and voice was registered between calls
-      mockVoiceEngineClient.listVoices.mockResolvedValue([slug]);
+      mockVoiceEngineClient.listVoices.mockResolvedValue([`${slug}_${V}`]);
 
-      await service.ensureVoiceRegistered(slug);
+      await service.ensureVoiceRegistered(slug, V);
 
       expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledOnce();
     }
@@ -359,7 +363,7 @@ describe('VoiceRegistrationService', () => {
       new VoiceEngineError(400, 'Invalid audio format')
     );
 
-    await expect(service.ensureVoiceRegistered('bad-audio')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('bad-audio', V)).rejects.toThrow(
       'Voice engine request failed (400)'
     );
 
@@ -367,7 +371,7 @@ describe('VoiceRegistrationService', () => {
     mockVoiceEngineClient.listVoices.mockClear();
     mockVoiceEngineClient.registerVoice.mockClear();
 
-    await expect(service.ensureVoiceRegistered('bad-audio')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('bad-audio', V)).rejects.toThrow(
       'Voice registration for "bad-audio" recently failed'
     );
     expect(mockVoiceEngineClient.listVoices).not.toHaveBeenCalled();
@@ -380,16 +384,30 @@ describe('VoiceRegistrationService', () => {
     const otherError = new Error('to fetch failed to parse response');
     mockFetch.mockRejectedValue(otherError);
 
-    await expect(service.ensureVoiceRegistered('parse-voice')).rejects.toThrow();
+    await expect(service.ensureVoiceRegistered('parse-voice', V)).rejects.toThrow();
 
     // Second call: should be negatively cached (NOT retried)
     mockFetch.mockClear();
     mockVoiceEngineClient.listVoices.mockClear();
 
-    await expect(service.ensureVoiceRegistered('parse-voice')).rejects.toThrow(
+    await expect(service.ensureVoiceRegistered('parse-voice', V)).rejects.toThrow(
       'Voice registration for "parse-voice" recently failed'
     );
     expect(mockVoiceEngineClient.listVoices).not.toHaveBeenCalled();
+  });
+
+  it('registers nothing when the sample is not the expected version', async () => {
+    mockVoiceEngineClient.listVoices.mockResolvedValue([]);
+    mockFetch.mockResolvedValue({
+      ok: true,
+      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
+      headers: { get: vi.fn().mockReturnValue('audio/wav') },
+    });
+
+    await expect(service.ensureVoiceRegistered('swapped', '00000001')).rejects.toThrow(
+      'changed while it was being used'
+    );
+    expect(mockVoiceEngineClient.registerVoice).not.toHaveBeenCalled();
   });
 
   it('should URL-encode the slug in the gateway request', async () => {
@@ -397,11 +415,11 @@ describe('VoiceRegistrationService', () => {
     mockVoiceEngineClient.registerVoice.mockResolvedValue(undefined);
     mockFetch.mockResolvedValue({
       ok: true,
-      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(60)),
+      arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
       headers: { get: vi.fn().mockReturnValue('audio/wav') },
     });
 
-    await service.ensureVoiceRegistered('voice with spaces');
+    await service.ensureVoiceRegistered('voice with spaces', V);
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3000/voice-references/voice%20with%20spaces',
