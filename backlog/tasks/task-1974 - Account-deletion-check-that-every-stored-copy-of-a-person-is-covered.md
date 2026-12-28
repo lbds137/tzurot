@@ -32,4 +32,4 @@ Read of the deletion code against the schema, 2026-12-27 (code reading only, not
 Decision, Lila, 2026-12-27: when an account is deleted, facts stored in another user's own memories stay if that user goes by the same name (username, persona name or preferred name, the same list the sweep uses). Everything else tagged with the name is still removed. This changes the name sweep in AccountDeletionService (matching by name alone was deliberate since e07cb3795) and the sentence in docs/legal/PRIVACY_POLICY.md under Delete everything. Known limit, accepted: a fact there that was really about the deleted person stays too.
 <!-- SECTION:NOTES:END -->
 
-Shipped in PR #3147 (2026-12-27). "Goes by the same name" counts any persona the other user owns, spare or new ones included; whether to narrow that to the persona holding the memory plus the username is a question for the owner.
+Shipped in PR #3147 (2026-12-27). "Goes by the same name" counts any persona the other user owns, spare or new ones included. Confirmed by the owner on 2026-12-27: keep it that way, not only the persona holding the memory.
