@@ -3,9 +3,11 @@ id: TASK-2010
 title: >-
   Delete stored voice copies on replace, removal, character delete and account
   erase, and add the upload notice
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-28T10:23:20Z'
+updated_date: '2026-12-28T12:00:44Z'
 labels:
   - area:api-gateway
   - area:voice
