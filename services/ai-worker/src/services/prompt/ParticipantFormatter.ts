@@ -22,6 +22,8 @@
  *   ("<name>, a separate AI character in this conversation:") for the same
  *   reason: the enclosing tag alone did not hold identity in the bleed incident
  * - Optional guild info (roles, color, join date) for Discord server context
+ * - A nearby person (no stored turn in the window) gets id, <name> and
+ *   <pronouns> only: no <about>, timezone or guild info
  *
  * Every byte this module emits is derived from the roster alone — never from
  * who is speaking this turn. The block sits in the provider's prompt-cache
@@ -362,6 +364,13 @@ export function renderParticipantElement(
   // Pronouns element (if available)
   if (info.pronouns !== undefined && info.pronouns.length > 0) {
     parts.push(`<pronouns>${escapeXml(info.pronouns)}</pronouns>`);
+  }
+
+  // A nearby-only person carries id, name and pronouns; nothing else renders,
+  // whatever else the entry holds.
+  if (info.nearbyOnly === true) {
+    parts.push('</participant>');
+    return parts;
   }
 
   // Timezone element (if set) — the raw stored IANA name, no formatting.

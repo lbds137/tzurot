@@ -188,6 +188,7 @@ export const CONTEXT_READS: Record<keyof ContextDataSource, 'every-mode' | 'need
   findUserIdsByDiscordIds: 'every-mode',
   getPersonaIdsOwnedByDiscordIds: 'every-mode',
   getDeniedMessageIdsForLiveCopies: 'every-mode',
+  getStoredTurnMessageIds: 'every-mode',
   getUserTimezone: 'every-mode',
   getContextEpoch: 'every-mode',
   getPersonalityNamesByIds: 'every-mode',

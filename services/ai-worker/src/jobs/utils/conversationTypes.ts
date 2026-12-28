@@ -86,6 +86,11 @@ export interface StructuredHistoryEntry {
    * entry is this quote?" by Discord id.
    */
   discordMessageId?: string[];
+  /**
+   * Set on a user message read from Discord this turn with no stored,
+   * non-anonymous turn behind it. Its author counts as nearby, not taking part.
+   */
+  liveOnly?: true;
   role: MessageRole | string;
   content: string;
   /**

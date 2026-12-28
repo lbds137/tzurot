@@ -103,6 +103,19 @@ export interface ContextDataSource {
    */
   getDeniedMessageIdsForLiveCopies(messageIds: string[], personaIds: string[]): Promise<string[]>;
 
+  /**
+   * The subset of `messageIds` (Discord message ids) that appear on a stored,
+   * non-deleted USER row in `channelId` which earns its person a persona card
+   * (an anonymous summon row does not). Bounded by `notBefore` when given. Empty
+   * input returns [] without a query. Used to tell a person who took part in the
+   * window from one only seen live.
+   */
+  getStoredTurnMessageIds(args: {
+    channelId: string;
+    messageIds: string[];
+    notBefore?: Date;
+  }): Promise<string[]>;
+
   /** IANA timezone for an INTERNAL user id ('UTC' fallback). */
   getUserTimezone(internalUserId: string): Promise<string>;
 

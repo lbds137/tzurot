@@ -86,6 +86,7 @@ const HARMLESS: Record<keyof ContextDataSource, () => unknown> = {
   findUserIdsByDiscordIds: async () => new Map<string, string>(),
   getPersonaIdsOwnedByDiscordIds: () => [],
   getDeniedMessageIdsForLiveCopies: () => [],
+  getStoredTurnMessageIds: () => [],
   getUserTimezone: () => 'UTC',
   getContextEpoch: () => undefined,
   getPersonalityNamesByIds: () => new Map(),

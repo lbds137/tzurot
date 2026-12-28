@@ -5,7 +5,7 @@
  * envelope + the worker's own Prisma access, mirroring bot-client's
  * MessageContextBuilder steps 1–4: user upsert, persona resolution, timezone,
  * context epoch, channel-history hydration (with the BLOCK-denylist filter on
- * stored rows), extended-context user batch upserts + placeholder persona
+ * stored rows), extended-context user lookup + placeholder persona
  * resolution (shared implementation), the denylist filter on the live
  * extended-context copies, the history merge (shared implementation), and
  * reference enrichment
@@ -36,6 +36,7 @@ import {
 } from '@tzurot/common-types/types/summon-anonymity';
 import { resolveExtendedContextPersonaIds } from '@tzurot/common-types/utils/extendedContextPersonaResolver';
 import { mergeWithHistory } from '@tzurot/common-types/utils/historyMerger';
+import { markLiveOnlyMessages } from './liveOnlyMarking.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { hydrateChannelHistory } from './channelHistoryHydration.js';
 import { fromApiMessage } from './fromApiMessage.js';
@@ -171,7 +172,7 @@ export class ContextAssembler {
         contextEpoch,
       });
 
-    // Step 4: envelope-carried extended context — batch-upsert the observed
+    // Step 4: envelope-carried extended context — look up the observed
     // users, resolve placeholder personaIds (shared impl, which also re-keys
     // the raw guild map to persona UUIDs), merge (shared impl). ABSENT raw
     // messages = the fetch didn't run bot-side.
@@ -204,7 +205,7 @@ export class ContextAssembler {
 
     // Step 6: content rewriting (links → user mentions → channels → roles),
     // skipped wholesale for an incognito summon to mirror the bot-side early
-    // return (also avoids upserting mention users for an anonymous poke).
+    // return (also skips mention resolution for an anonymous poke).
     // The merged history and the active persona scope the mention rewrite:
     // only the conversation's participants get the persona's preferred name.
     const rewritten = await this.rewriteContent(summon, raw, personality, history, {
@@ -319,7 +320,7 @@ export class ContextAssembler {
 
   /**
    * Content rewriting through the shared kernels — an incognito summon passes
-   * the raw content through untouched, avoiding mention-user upserts. A personal
+   * the raw content through untouched, avoiding mention-user resolution. A personal
    * summon rewrites mentions like a normal chat, scoped to the assembled
    * history's participants plus the active speaker.
    */
@@ -420,8 +421,9 @@ export class ContextAssembler {
   }
 
   /**
-   * Steps the envelope's extended context through upsert → resolve → merge,
-   * and writes through the guild memberships it observed on the way.
+   * Steps the envelope's extended context through lookup → resolve → merge,
+   * and records the active speaker's guild membership on the way. No other
+   * person is written.
    *
    * `isolatedDm` drops the extended-context messages wholesale (see the note
    * at the `rawMessages` binding below); the write-throughs are unaffected.
@@ -439,8 +441,8 @@ export class ContextAssembler {
     history: ConversationMessage[];
     participantGuildInfo: Record<string, GuildMemberInfo> | undefined;
   }> {
-    // Both write-throughs live here because this is where the envelope's
-    // observations are unpacked. The active speaker's rides the TRIGGERING
+    // The active speaker's guild-info write-through lives here because this is
+    // where the envelope's observations are unpacked. It rides the TRIGGERING
     // message rather than the fetch window, so it lands even on the early
     // return below — a turn with no extended context still observed its own
     // author.
@@ -466,7 +468,7 @@ export class ContextAssembler {
     // with the (now personality-scoped) DB rows and would be APPENDED rather
     // than deduped away. Emptying the input rather than bypassing the call
     // routes the skip through the same no-messages early return below, so both
-    // guild-info write-throughs and the ABSENT-vs-EMPTY participant map keep
+    // the guild-info write-through and the ABSENT-vs-EMPTY participant map keep
     // behaving exactly as they already do on that path. Pinned by the DM/guild
     // seam pair in `ContextAssembler.test.ts`.
     const rawMessages = isolatedDm ? undefined : raw.rawExtendedContextMessages;
@@ -491,8 +493,6 @@ export class ContextAssembler {
       ...(raw.rawReactorUsers ?? []),
     ].map(u => ({
       discordId: u.discordId,
-      username: u.username,
-      displayName: u.displayName,
       // The envelope builder presence-encodes this field (isBot: true when a
       // bot, omitted otherwise), so absent ⇒ human — `?? false` reconstructs
       // the builder's contract exactly, not a lossy default.
@@ -550,8 +550,15 @@ export class ContextAssembler {
     // live copy whose stored row lies outside the window is caught by a message-id lookup.
     const liveScope = await withDeniedLiveMessageIds(deniedScope, this.deps.dataSource, messages);
     const permitted = applyDenylistToExtended(messages, liveScope);
+    // Marks live-only authors before the merge, which keeps the stored row for a shared id.
+    const marked = await markLiveOnlyMessages(
+      permitted,
+      dbHistory,
+      location.channelId,
+      this.deps.dataSource
+    );
 
-    return { history: mergeWithHistory(permitted, dbHistory), participantGuildInfo };
+    return { history: mergeWithHistory(marked, dbHistory), participantGuildInfo };
   }
 
   /**
