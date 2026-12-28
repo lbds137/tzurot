@@ -1,13 +1,12 @@
 ---
 id: TASK-675
 title: CI discards turbo cache every run; persisting it is blocked on TASK-136
-status: To Do
+status: Deferred
 assignee: []
 created_date: '2026-08-19 03:02'
 labels:
   - 'area:ci'
   - 'size:M'
-  - 'state:ready'
 dependencies: []
 priority: medium
 ordinal: 675000
@@ -16,6 +15,8 @@ ordinal: 675000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
+Deferred on 12-28 (Lila). Trigger: TASK-136 closed, and the council pass on invalidation correctness done. Re-check: after:2027-02-01.
+
 Why: owner asked whether lint can be split and parallelised in CI. Measured the critical path first, and the answer changed the target.
 
 MEASURED, run 32207113666 (all job/step figures from the GitHub API, not estimated):
