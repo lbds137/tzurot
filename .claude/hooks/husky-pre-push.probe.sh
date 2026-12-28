@@ -671,4 +671,62 @@ git -C "$repo" checkout -q --detach HEAD
 check_push_refs "tag-only push mixed with ref deletion exits 0 with empty stub log" \
     "$(printf '(delete) 0000000000000000000000000000000000000000 refs/heads/old-branch 1111111111111111111111111111111111111111\nrefs/tags/v3.0.0 %s refs/tags/v3.0.0 0000000000000000000000000000000000000000' "$tag_sha")" 0 no "$repo" yes
 
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+base_dev=$(git -C "$repo" rev-parse origin/develop)
+git -C "$repo" checkout -q -b fix/other "$base_dev"
+mkdir -p "$repo/services/z/src"
+echo other-code >"$repo/services/z/src/other.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "other branch code change"
+other_sha=$(git -C "$repo" rev-parse HEAD)
+other_tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+sf="$TMPDIR_PROBE/case-$n.stamp.tsv"
+printf '%s\t%s\t%s\t%s\n' "$other_tree" "case-$n" run-1 2026-11-29T01:02:03Z >"$sf"
+git -C "$repo" checkout -q fix/probe
+log="$TMPDIR_PROBE/case-$n.pnpm.log"
+out="$TMPDIR_PROBE/case-$n.out"
+rc=0
+(cd "$repo" && printf 'refs/heads/fix/other %s refs/heads/fix/other %s\n' "$other_sha" "$base_dev" \
+    | CLOUD_TEST_STAMP_FILE="$sf" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+touch "$log"
+if [ "$rc" = 1 ] \
+    && grep -qF 'Pushed ref tree differs from checked-out HEAD' "$out" \
+    && ! grep -qF 'ops guard:workflow-sync' "$log" \
+    && ! grep -qF 'turbo run build lint test' "$log"; then
+    echo "ok: stamped non-HEAD push with mismatched tree exits 1 before workflow-sync and turbo"
+else
+    echo "FAIL [exit=$rc want=1]: stamped non-HEAD push with mismatched tree"
+    sed 's/^/     log: /' "$log"
+    sed 's/^/     out: /' "$out"
+    fail=1
+fi
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+git -C "$repo" tag -a v3.0.0-wip -m "WIP tag on ancestor" HEAD
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0-wip)
+echo second >"$repo/services/x/src/b.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "second commit after tag"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "mixed follow-tags push from named branch with unmerged older tag runs turbo and exits 0" \
+    "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe %s\nrefs/tags/v3.0.0-wip %s refs/tags/v3.0.0-wip 0000000000000000000000000000000000000000' "$head_sha" "$old_dev" "$tag_sha")" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" config remote.origin.url "https://example.invalid/repo.git"
+git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+git -C "$repo" update-ref refs/remotes/origin/fix/probe "$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" branch --set-upstream-to=origin/fix/probe fix/probe >/dev/null
+[ "$(git -C "$repo" rev-parse --abbrev-ref '@{u}')" = "origin/fix/probe" ] \
+    || { echo "FAIL: probe setup upstream not configured"; fail=1; }
+[ -z "$(git -C "$repo" diff --name-only '@{u}' HEAD)" ] \
+    || { echo "FAIL: probe setup upstream diff not empty"; fail=1; }
+git -C "$repo" tag -a v3.0.0-unmerged -m "Unmerged tag" HEAD
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0-unmerged)
+check_push_refs "unmerged tag-only push from named branch with clean upstream runs turbo and exits 0" \
+    "refs/tags/v3.0.0-unmerged $tag_sha refs/tags/v3.0.0-unmerged 0000000000000000000000000000000000000000" 0 yes "$repo"
+
 exit $fail
