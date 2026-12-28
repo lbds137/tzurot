@@ -276,6 +276,7 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     why: 'resolves the real root ESLint config',
   },
   'eslint/raw-content-allowlist.test.ts': { reads: Object.keys(RAW_CONTENT_ALLOWLIST) },
+  'gh/claudeCodeReviewSigMatched.test.ts': { reads: ['.github/workflows/claude-code-review.yml'] },
   'gh/reviewCheckRun.test.ts': { reads: ['.github/workflows/claude-code-review.yml'] },
   'mutation/mutation-scoped-diff.test.ts': { exempt: EXEMPT.fsMock },
   'mutation/mutation-scoped-diff.ts': { exempt: EXEMPT.source },
