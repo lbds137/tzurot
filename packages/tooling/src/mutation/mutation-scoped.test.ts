@@ -479,7 +479,7 @@ describe('runMutationScoped', () => {
 
     expect(passed).toBe(false);
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
-      expect.stringContaining('❌ @tzurot/identity: Stryker failed')
+      expect.stringContaining('❌ @tzurot/identity: scoped check failed')
     );
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('no All files summary row in Stryker output')
@@ -568,16 +568,44 @@ describe('runMutationScoped', () => {
     );
   });
 
-  it('fails when a plan with non-comment ranges produces 0 generated and 0 ignored mutants', () => {
+  it('warns instead of failing when a plan with non-comment ranges produces 0 generated and 0 ignored mutants', () => {
     stubExec(DIFF_SAMPLE);
     stubFs({
       ...FS_STUB,
       [IDENTITY_REPORT_PATH]: JSON.stringify({ files: {} }),
     });
 
-    expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('0 mutants generated for plan with non-comment ranges')
+    );
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('warning: 0 mutants generated on a plan with non-comment ranges')
+    );
+    expect(vi.mocked(console.log)).not.toHaveBeenCalledWith(
+      expect.stringContaining('all 0 diff-scoped mutant(s) killed')
+    );
+  });
+
+  it('passes with a warning (not all-0-killed) when adding a field inside an existing interface', () => {
+    const interfaceFieldDiff = [
+      `diff --git a/${IDENTITY_FILE} b/${IDENTITY_FILE}`,
+      `+++ b/${IDENTITY_FILE}`,
+      '@@ -10,0 +11,1 @@',
+      '+  newField?: string;',
+    ].join('\n');
+    stubExec(interfaceFieldDiff);
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: JSON.stringify({ files: {} }),
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('warning: 0 mutants generated on a plan with non-comment ranges')
+    );
+    expect(vi.mocked(console.log)).not.toHaveBeenCalledWith(
+      expect.stringContaining('all 0 diff-scoped mutant(s) killed')
     );
   });
 
@@ -616,6 +644,9 @@ describe('runMutationScoped', () => {
 
     expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('❌ @tzurot/identity: scoped check failed')
+    );
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('Stryker matched no files for -m ranges')
     );
   });
@@ -628,6 +659,9 @@ describe('runMutationScoped', () => {
     });
 
     expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('❌ @tzurot/identity: scoped check failed')
+    );
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('failed to read/parse scoped report')
     );
@@ -894,7 +928,7 @@ describe('runMutationScoped', () => {
       'diff --git a/packages/identity/src/a.test.ts b/packages/identity/src/a.test.ts',
       'index 1111111..2222222 100644',
       '--- a/packages/identity/src/a.test.ts',
-      '+++ a/packages/identity/src/a.test.ts',
+      '+++ b/packages/identity/src/a.test.ts',
       '@@ -1,3 +1,0 @@',
       "-'diff --git a/x b/x'",
       "-'+++ b/x'",
@@ -996,5 +1030,28 @@ describe('runMutationScoped', () => {
     stubFs(FS_STUB);
 
     expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+  });
+
+  it('still succeeds and omits diff scope when git merge-base throws', () => {
+    mockExec.mockImplementation((file: unknown, argv?: unknown) => {
+      if (file === 'git') {
+        const subcommand = ((argv as string[]) ?? [])[0];
+        if (subcommand === 'merge-base') {
+          throw new Error('merge-base unavailable');
+        }
+        if (subcommand === 'status') {
+          return '';
+        }
+        return DIFF_SAMPLE;
+      }
+      return '';
+    });
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: ALL_KILLED_REPORT,
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    expect(vi.mocked(console.log)).not.toHaveBeenCalledWith(expect.stringContaining('diff scope:'));
   });
 });

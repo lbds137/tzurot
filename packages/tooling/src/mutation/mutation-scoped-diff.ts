@@ -124,16 +124,6 @@ function parseDiffPlusHeader(line: string): string | null {
 
 const DIFF_GIT_PREFIX = 'diff --git ';
 
-/** True on diff file-header boundaries that precede a `+++ ` header line. */
-function isDiffFileBoundary(line: string): boolean {
-  return (
-    line.startsWith(DIFF_GIT_PREFIX) ||
-    line === '--- /dev/null' ||
-    line.startsWith('--- a/') ||
-    line.startsWith('--- "a/')
-  );
-}
-
 /**
  * True when the raw diff text carries anchored file headers and at least one
  * hunk that adds lines — the shape that must always parse to at least one
@@ -183,7 +173,7 @@ function stripBlockComments(
 }
 
 const NON_MUTABLE_DECL_RE =
-  /^(?:import\b|export\s+type\b|export\s+interface\b|interface\b|type\s+[A-Za-z_$]|export\s+declare\b|declare\b)/;
+  /^(?:import\b|export\s+type\b|export\s+interface\b|export\s+\*|export\s+\{|interface\b|type\s+[A-Za-z_$]|export\s+declare\b|declare\b)/;
 
 interface NonMutableState {
   braceDepth: number;
@@ -240,13 +230,11 @@ interface NonCommentScanState {
 }
 
 function advanceScanHeader(line: string, state: NonCommentScanState): boolean {
-  if (isDiffFileBoundary(line)) {
+  if (line.startsWith(DIFF_GIT_PREFIX)) {
     state.inHunk = false;
-    if (line.startsWith(DIFF_GIT_PREFIX)) {
-      state.currentFile = null;
-      state.inBlockComment = false;
-      resetNonMutableState(state.nonMutable);
-    }
+    state.currentFile = null;
+    state.inBlockComment = false;
+    resetNonMutableState(state.nonMutable);
     return true;
   }
   if (!state.inHunk && line.startsWith('+++ ')) {
@@ -268,10 +256,10 @@ function advanceScanHeader(line: string, state: NonCommentScanState): boolean {
  * Pure (best-effort `--unified=0` heuristic): identify diffed files with at
  * least one added line that is not blank, a `//` comment, a `/* ... *\/` block
  * comment, a `*` JSDoc continuation, or a TypeScript `import`/`type`/
- * `interface`/`declare` declaration. Known limits: `/*` inside string/regex
- * literals, wrapped lines starting with `*` (e.g. `* factor`), and single-line
- * edits inside an existing multi-line `interface` whose opening header is
- * outside the hunk.
+ * `interface`/`declare` declaration or re-export (`export { ... }` /
+ * `export *`). Known limits: `/*` inside string/regex literals, wrapped lines
+ * starting with `*` (e.g. `* factor`), and single-line edits inside an
+ * existing multi-line `interface` whose opening header is outside the hunk.
  */
 export function collectNonCommentFiles(diffText: string): Set<string> {
   const nonComment = new Set<string>();
@@ -323,11 +311,9 @@ export function parseGitDiff(diffText: string): Map<string, LineRange[]> {
   let currentFile: string | null = null;
   let inHunk = false;
   for (const line of diffText.split('\n')) {
-    if (isDiffFileBoundary(line)) {
+    if (line.startsWith(DIFF_GIT_PREFIX)) {
       inHunk = false;
-      if (line.startsWith(DIFF_GIT_PREFIX)) {
-        currentFile = null;
-      }
+      currentFile = null;
       continue;
     }
     if (!inHunk && line.startsWith('+++ ')) {
