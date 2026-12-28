@@ -15,8 +15,8 @@ const logger = createLogger('liveOnlyMarking');
 
 /**
  * How far before the oldest live candidate the stored-turn lookup reaches. A
- * stored row for the same Discord message carries the same post time, so the
- * lookup only needs to cover the candidates' own span plus this slack.
+ * stored row is stamped with its message's post time, or with the time the bot
+ * handled it; only a row stamped earlier than this slack allows is missed.
  */
 const STORED_TURN_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
