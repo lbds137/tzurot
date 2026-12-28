@@ -24,6 +24,7 @@ import { getOutboundDmAllowlist } from '@tzurot/common-types/utils/outboundDmAll
 import type { BroadcastCompletionSummary } from '@tzurot/common-types/schemas/api/broadcast';
 import { addValidatedJob } from '../utils/validatedQueue.js';
 import { isPrismaUniqueConstraintError } from '@tzurot/common-types/utils/prismaErrors';
+import { NON_DELIVERY_ERROR_CODES } from './releaseSupersession.js';
 
 const logger = createLogger('ReleaseBroadcast');
 
@@ -113,21 +114,28 @@ export type EnqueueBroadcastResult =
 
 /**
  * Each recipient's most recent prior release DM still standing (sent, not
- * yet deleted). The DM worker deletes it before sending the new one, so a
- * user's DM channel holds at most one release note. One batched query —
- * newest-first scan, first row per user wins. Exported for the
- * incomplete-broadcast sweep, which rebuilds batches from ledger rows and
- * must preserve the same one-standing-DM invariant on retries.
+ * yet deleted) from a release created strictly before `releaseCreatedAt`. The
+ * DM worker deletes it before sending the new one, so a user's DM channel
+ * holds at most one release note and an older release never deletes a newer
+ * release's note. One batched query — newest-first scan, first row per user
+ * wins. Exported for the incomplete-broadcast sweep, which rebuilds batches
+ * from ledger rows and must preserve the same one-standing-DM invariant on
+ * retries.
  */
 export async function resolvePreviousDms(
   prisma: PrismaClient,
   releaseId: string,
+  releaseCreatedAt: Date,
   userIds: string[]
 ): Promise<Map<string, { deliveryLogId: string; messageId: string }>> {
+  if (userIds.length === 0) {
+    return new Map();
+  }
   const rows = await prisma.releaseDeliveryLog.findMany({
     where: {
       userId: { in: userIds },
       releaseId: { not: releaseId },
+      release: { createdAt: { lt: releaseCreatedAt } },
       sentMessageId: { not: null },
       messageDeletedAt: null,
     },
@@ -172,6 +180,7 @@ export async function enqueueBroadcast(
 
   const recipients = await resolveEligibleRecipients(prisma, level);
 
+  const createdAt = new Date();
   try {
     await prisma.releaseAnnouncement.create({
       data: {
@@ -180,8 +189,9 @@ export async function enqueueBroadcast(
         level,
         githubReleaseId: options.githubReleaseId ?? 'adhoc',
         body,
+        createdAt,
         // Nothing to deliver: the blast is complete at birth.
-        ...(recipients.length === 0 ? { completedAt: new Date() } : {}),
+        ...(recipients.length === 0 ? { completedAt: createdAt } : {}),
       },
     });
   } catch (error) {
@@ -211,6 +221,7 @@ export async function enqueueBroadcast(
   const previousDms = await resolvePreviousDms(
     prisma,
     releaseId,
+    createdAt,
     recipients.map(recipient => recipient.userId)
   );
 
@@ -253,10 +264,9 @@ export async function enqueueBroadcast(
  * Final tally for a completed blast — feeds the ops embed on the worker path
  * and the completion log on the resweep path (every completion route shares
  * this one computation). Grouped by (status, errorCode) so resweep
- * eligibility exclusions (errorCode 'opted_out') split into their own bucket
- * instead of inflating failedPermanent — that number must mean "DM genuinely
- * failed", both for the owner reading the tally and because it shares
- * vocabulary with the auto-disable streak.
+ * exclusions ('opted_out' and 'superseded') stay out of failedPermanent — that
+ * number must mean "DM genuinely failed", both for the owner reading the tally
+ * and because it shares vocabulary with the auto-disable streak.
  */
 export async function computeCompletionSummary(
   prisma: PrismaClient,
@@ -273,13 +283,16 @@ export async function computeCompletionSummary(
       _count: { _all: true },
     }),
   ]);
+  const nonDeliveryCodes: readonly string[] = NON_DELIVERY_ERROR_CODES;
   const countWhere = (match: (group: (typeof groups)[number]) => boolean): number =>
     groups.filter(match).reduce((sum, group) => sum + group._count._all, 0);
   return {
     version: announcement?.version ?? 'unknown',
     sent: countWhere(group => group.status === 'sent'),
     failedPermanent: countWhere(
-      group => group.status === 'failed_permanent' && group.errorCode !== 'opted_out'
+      group =>
+        group.status === 'failed_permanent' &&
+        (group.errorCode === null || !nonDeliveryCodes.includes(group.errorCode))
     ),
     failedTransient: countWhere(group => group.status === 'failed_transient'),
     failedBotLevel: countWhere(group => group.status === 'failed_bot_level'),

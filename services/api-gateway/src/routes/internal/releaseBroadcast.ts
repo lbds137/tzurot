@@ -19,6 +19,10 @@ import {
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { computeCompletionSummary } from '../../services/releaseBroadcast.js';
+import {
+  NON_DELIVERY_ERROR_CODES,
+  notSupersededDeliveryFilter,
+} from '../../services/releaseSupersession.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { getRequiredParam } from '../../utils/requestParams.js';
 import { sendContractSuccess } from '../../utils/responseHelpers.js';
@@ -28,7 +32,13 @@ import type { RouteDeps } from '../routeDeps.js';
 
 const logger = createLogger('internal-release-broadcast');
 
-/** POST /api/internal/release-broadcast/:releaseId/pending */
+/**
+ * POST /api/internal/release-broadcast/:releaseId/pending
+ *
+ * Returns requested delivery rows that are still pending AND not superseded by
+ * a newer release, so stalled or BullMQ-retried batches neither double-DM nor
+ * send older release notes after a newer release has a row for that user.
+ */
 export const handleReleaseBroadcastPending = (deps: RouteDeps): RequestHandler => {
   const { prisma } = deps;
   return asyncHandler(async (req: Request, res: Response) => {
@@ -38,11 +48,22 @@ export const handleReleaseBroadcastPending = (deps: RouteDeps): RequestHandler =
     }
     const releaseId = getRequiredParam(req.params.releaseId, 'releaseId');
 
+    const announcement = await prisma.releaseAnnouncement.findUnique({
+      where: { id: releaseId },
+      select: { createdAt: true },
+    });
+    if (announcement === null) {
+      return sendContractSuccess(res, ReleaseBroadcastPendingResponseSchema, {
+        pendingDeliveryLogIds: [],
+      });
+    }
+
     const rows = await prisma.releaseDeliveryLog.findMany({
       where: {
         releaseId,
         id: { in: parseResult.data.deliveryLogIds },
         status: 'pending',
+        ...notSupersededDeliveryFilter(announcement.createdAt),
       },
       select: { id: true },
       take: parseResult.data.deliveryLogIds.length,
@@ -58,9 +79,10 @@ export const handleReleaseBroadcastPending = (deps: RouteDeps): RequestHandler =
  * A permanent failure immediately after another permanent failure means the
  * user's DMs are durably closed — stop notifying them (council design: don't
  * hammer blocked users). Looks at the user's most recent OTHER delivery row.
- * Resweep terminalizations (errorCode 'opted_out') are invisible here: they
- * record an eligibility exclusion, not a delivery event — no send happened,
- * so they neither count toward the closed-DM streak nor break it.
+ * Resweep terminalizations (errorCode 'opted_out' or 'superseded') are
+ * invisible here: they record administrative exclusions, not delivery events —
+ * no send happened, so they neither count toward the closed-DM streak nor
+ * break it.
  */
 async function maybeAutoDisable(
   prisma: PrismaClient,
@@ -72,7 +94,9 @@ async function maybeAutoDisable(
       userId,
       id: { not: deliveryLogId },
       status: { not: 'pending' },
-      NOT: { errorCode: 'opted_out' },
+      // Explicit null branch keeps rows like status='sent' (errorCode IS NULL)
+      // visible instead of relying on SQL NOT IN null semantics.
+      OR: [{ errorCode: null }, { errorCode: { notIn: [...NON_DELIVERY_ERROR_CODES] } }],
     },
     orderBy: { updatedAt: 'desc' },
     select: { status: true },
