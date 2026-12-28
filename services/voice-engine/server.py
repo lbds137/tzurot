@@ -233,15 +233,19 @@ def _safe_voice_path(voices_dir: str, filename: str) -> str:
 models: dict[str, Any] = {}
 voice_cache: dict[str, Any] = {}
 
-# Per-voice locks — prevents duplicate computation when concurrent TTS requests
-# hit a cache miss for the same voice. Without this, both requests would redundantly
-# call get_state_for_audio_prompt (~2.5s each), wasting a semaphore slot.
+# Per-voice locks — serialize work on one voice_id across TTS cache-miss loads,
+# voice registration (file write through cache write) and deletion. Without the
+# TTS lock, concurrent requests would redundantly call get_state_for_audio_prompt
+# (~2.5s each), wasting a semaphore slot. Without the register/delete locks, a
+# delete could land between a registration's file write and its cache write.
 # Grows without bound but bounded by total voice count (~60-100 in practice).
 # Entries are cheap (asyncio.Lock is ~100 bytes) and cleared on shutdown.
 _voice_locks: dict[str, asyncio.Lock] = {}
 
 # Audio file extensions recognized when scanning the voices/ directory for lazy loading.
-_VOICE_FILE_EXTENSIONS: tuple[str, ...] = (".wav", ".mp3", ".flac", ".ogg")
+# Must cover every extension _AUDIO_EXTENSIONS can write, or a registered voice is persisted
+# but never found again after its cache entry is evicted.
+_VOICE_FILE_EXTENSIONS: tuple[str, ...] = (".wav", ".mp3", ".flac", ".ogg", ".m4a")
 
 # Concurrency cap for model inference — prevents OOM on Railway's 4GB ceiling.
 # Two concurrent Parakeet TDT passes on 1-min WAV ≈ 480MB audio + 1.2GB model.
@@ -297,6 +301,55 @@ def _find_voice_on_disk(voice_id: str) -> str | None:
         if name == voice_id and ext in _VOICE_FILE_EXTENSIONS:
             return os.path.join(voices_dir, filename)
     return None
+
+
+# Version suffix on a stored voice key: `<slug>_<8 lowercase hex>`. Matched with fullmatch
+# on the remainder after `<slug>_`, never as a prefix, so `foo` cannot claim `foo-bar`.
+_VOICE_VERSION_SUFFIX_RE: re.Pattern[str] = re.compile(r"[0-9a-f]{8}")
+
+
+def _key_belongs_to_slug(key: str, slug: str) -> bool:
+    """True when a stored voice key is the slug itself or one of its versioned keys."""
+    if key == slug:
+        return True
+    if not key.startswith(slug + "_"):
+        return False
+    return _VOICE_VERSION_SUFFIX_RE.fullmatch(key[len(slug) + 1 :]) is not None
+
+
+def _list_voice_stems(voices_dir: str) -> set[str]:
+    """Stems of every file in voices_dir (any extension). A missing directory yields none."""
+    try:
+        names = os.listdir(voices_dir)
+    except FileNotFoundError:
+        return set()
+    return {os.path.splitext(name)[0] for name in names}
+
+
+def _remove_voice_files(voices_dir: str, key: str) -> bool:
+    """Unlink every file in voices_dir whose stem is exactly `key`. Returns True if any was found.
+
+    Lists the directory at call time, so callers must invoke this while holding the key's lock.
+    A missing directory means there is nothing to remove.
+    """
+    try:
+        names = os.listdir(voices_dir)
+    except FileNotFoundError:
+        return False
+    found = False
+    for filename in names:
+        if os.path.splitext(filename)[0] != key:
+            continue
+        found = True
+        candidate = os.path.join(voices_dir, filename)
+        # Inline containment check (CodeQL py/path-injection): CodeQL does not follow
+        # _safe_voice_path, so the realpath + startswith pattern must sit beside the unlink.
+        real_dir = os.path.realpath(voices_dir)
+        real_candidate = os.path.realpath(candidate)
+        if real_candidate.startswith(real_dir + os.sep):
+            with suppress(FileNotFoundError):
+                os.unlink(candidate)
+    return found
 
 
 async def _load_voice(voice_id: str, tts_model: Any, loop: asyncio.AbstractEventLoop) -> Any:
@@ -940,22 +993,10 @@ async def register_voice(
         ext = _AUDIO_EXTENSIONS.get(audio.content_type or "", _DEFAULT_AUDIO_EXT)
         voice_path = _safe_voice_path(voices_dir, f"{voice_id}{ext}")
 
-        # Clean up stale files from prior registrations with different MIME types
-        # (e.g., re-registering "alice" as MP3 after it was WAV leaves alice.wav).
-        # FileNotFoundError guard prevents race when two concurrent registrations
-        # for the same voice_id both try to unlink the same stale file.
-        for existing in os.listdir(voices_dir):
-            if os.path.splitext(existing)[0] == voice_id:
-                existing_path = os.path.join(voices_dir, existing)
-                if existing_path != voice_path:
-                    with suppress(FileNotFoundError):
-                        os.unlink(existing_path)
-
-        # Write and process — clean up on any failure (disk full, model error).
-        # File write is offloaded to executor to avoid blocking the event loop
-        # for large uploads (up to MAX_AUDIO_UPLOAD_BYTES = 50MB).
-        # Atomic write (temp + rename) prevents corrupted reads if a TTS request
-        # tries to lazy-load this voice file mid-write.
+        # Hold the voice lock from the stale-file cleanup through the cache write, so a
+        # delete for this voice_id cannot run between the file write and the cache write.
+        # Lock order is voice lock, then _inference_semaphore (text_to_speech takes the
+        # voice lock only outside the semaphore, so the order cannot invert).
         loop = asyncio.get_running_loop()
 
         def _write_file_atomic(final_path: str, data: bytes) -> None:
@@ -970,21 +1011,40 @@ async def register_voice(
                     os.unlink(tmp_path)
                 raise
 
-        try:
-            await loop.run_in_executor(None, _write_file_atomic, voice_path, audio_bytes)
-            async with _inference_semaphore:
-                voice_state: Any = await loop.run_in_executor(None, tts_model.get_state_for_audio_prompt, voice_path)
-            _cache_voice(voice_id, voice_state)
-        except Exception:
-            # Inline containment check for cleanup (CodeQL py/path-injection #63/#64).
-            # voice_path was already validated by _safe_voice_path earlier in this handler, but
-            # CodeQL can't trace custom sanitizer functions — it only recognizes the
-            # realpath + startswith pattern when inlined in the same scope.
-            real_dir = os.path.realpath(voices_dir)
-            real_path = os.path.realpath(voice_path)
-            if real_path.startswith(real_dir + os.sep) and os.path.exists(real_path):
-                os.unlink(real_path)
-            raise
+        async with _voice_locks.setdefault(voice_id, asyncio.Lock()):
+            # Clean up stale files from prior registrations with different MIME types
+            # (e.g., re-registering "alice" as MP3 after it was WAV leaves alice.wav).
+            # FileNotFoundError guard prevents race when two concurrent registrations
+            # for the same voice_id both try to unlink the same stale file.
+            for existing in os.listdir(voices_dir):
+                if os.path.splitext(existing)[0] == voice_id:
+                    existing_path = os.path.join(voices_dir, existing)
+                    if existing_path != voice_path:
+                        with suppress(FileNotFoundError):
+                            os.unlink(existing_path)
+
+            # Write and process — clean up on any failure (disk full, model error).
+            # File write is offloaded to executor to avoid blocking the event loop
+            # for large uploads (up to MAX_AUDIO_UPLOAD_BYTES = 50MB).
+            # Atomic write (temp + rename) prevents corrupted reads if a TTS request
+            # tries to lazy-load this voice file mid-write.
+            try:
+                await loop.run_in_executor(None, _write_file_atomic, voice_path, audio_bytes)
+                async with _inference_semaphore:
+                    voice_state: Any = await loop.run_in_executor(
+                        None, tts_model.get_state_for_audio_prompt, voice_path
+                    )
+                _cache_voice(voice_id, voice_state)
+            except Exception:
+                # Inline containment check for cleanup (CodeQL py/path-injection #63/#64).
+                # voice_path was already validated by _safe_voice_path earlier in this handler, but
+                # CodeQL can't trace custom sanitizer functions — it only recognizes the
+                # realpath + startswith pattern when inlined in the same scope.
+                real_dir = os.path.realpath(voices_dir)
+                real_path = os.path.realpath(voice_path)
+                if real_path.startswith(real_dir + os.sep) and os.path.exists(real_path):
+                    os.unlink(real_path)
+                raise
 
         del audio_bytes
         gc.collect()
@@ -998,6 +1058,52 @@ async def register_voice(
         logger.error("Voice registration failed", exc_info=True, extra={"voice_id": voice_id})
         gc.collect()
         raise HTTPException(status_code=500, detail="Voice registration failed") from None
+
+
+@app.delete("/v1/voices/{slug}")
+async def delete_voice(slug: str, keep: str | None = None) -> dict[str, Any]:
+    """
+    Remove every stored copy of a character's voice (memory and disk) except `keep`.
+    Stored keys are the slug itself and its `slug_<8 hex>` versions. Nothing matching
+    is a success with deleted=0, so a 404 only ever means an engine without this route.
+    """
+    if not _is_valid_voice_id(slug):
+        raise HTTPException(
+            status_code=400,
+            detail="slug must be 1-80 alphanumeric characters, hyphens, or underscores",
+        )
+    if keep is not None and not (_is_valid_voice_id(keep) and _key_belongs_to_slug(keep, slug)):
+        raise HTTPException(
+            status_code=400,
+            detail="keep must be the slug or slug_<8 lowercase hex characters>",
+        )
+
+    try:
+        loop = asyncio.get_running_loop()
+        voices_dir = os.environ.get("VOICES_DIR", "./voices")
+        # Candidates come from memory, from in-flight registrations (a lock exists before
+        # the file or cache entry does), and from file stems of any extension.
+        disk_stems: set[str] = await loop.run_in_executor(None, _list_voice_stems, voices_dir)
+        candidates = {key for key in (*voice_cache, *_voice_locks, *disk_stems) if _key_belongs_to_slug(key, slug)}
+        if keep is not None:
+            candidates.discard(keep)
+
+        deleted = 0
+        for key in sorted(candidates):
+            async with _voice_locks.setdefault(key, asyncio.Lock()):
+                had_memory = key in voice_cache
+                voice_cache.pop(key, None)
+                had_file = await loop.run_in_executor(None, _remove_voice_files, voices_dir, key)
+                if had_memory or had_file:
+                    deleted += 1
+
+        logger.info("Voice deleted", extra={"slug": slug, "deleted": deleted})
+        return {"status": "ok", "deleted": deleted}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.error("Voice deletion failed", exc_info=True, extra={"slug": slug})
+        raise HTTPException(status_code=500, detail="Voice deletion failed") from None
 
 
 if __name__ == "__main__":
