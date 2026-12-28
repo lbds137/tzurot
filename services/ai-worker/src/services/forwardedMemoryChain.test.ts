@@ -39,6 +39,14 @@ import {
   MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE,
 } from './prompt/MemoryFormatter.js';
 
+// EXTERNAL BOUNDARY: the trigger-row writer (database). Its call arguments are
+// the stored references under test; the real persistence wrapper runs above it.
+const mockWriteTriggerReferences = vi.hoisted(() => vi.fn().mockResolvedValue(1));
+vi.mock('@tzurot/conversation-history', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tzurot/conversation-history')>()),
+  writeTriggerReferences: mockWriteTriggerReferences,
+}));
+
 const FORWARDED_TEXT = 'Book club moved to Maple Street Library at 2pm';
 const ASSISTANT_REPLY = 'Noted!';
 const REFERENCED_TEXT = 'Prior deleted reply';
@@ -267,14 +275,6 @@ describe('forwarded memory real chain', () => {
     }
   });
 });
-
-// EXTERNAL BOUNDARY: the trigger-row writer (database). Its call arguments are
-// the stored references under test; the real persistence wrapper runs above it.
-const mockWriteTriggerReferences = vi.hoisted(() => vi.fn().mockResolvedValue(1));
-vi.mock('@tzurot/conversation-history', async importOriginal => ({
-  ...(await importOriginal<typeof import('@tzurot/conversation-history')>()),
-  writeTriggerReferences: mockWriteTriggerReferences,
-}));
 
 describe('cross-channel quote storage: real formatter, input processor and persistence', () => {
   const TURN_CHANNEL = 'channel-1';
