@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-28T11:41:46Z'
+updated_date: '2026-12-28T12:10:52Z'
 labels:
   - area:ci
   - size:M
@@ -90,4 +90,6 @@ From PR #3135 (cloud-guard re-vendor e97571b00, 925725f6a, PASS): (1) rec_id pos
 PR #3160 round 2 lows: (1) packages/tooling/src/commands/test.ts:39-41 mutation:gate --base should read rawOptionValue like test:mutation-scoped (lines 72-76) to guard against numeric-looking SHA refs; (3) ci.yml Build common-types for the gate still runs on develop pushes/dispatches with missing/zero before.
 
 PR #3160 R2 low 1 (mutation:gate --base rawOptionValue) fixed in PR #3162 (c46629b1e). New actionable lows from PR #3162 R1 (PASS 07cc5fe634, 0M/5L): (1) commands.test.ts: add raw-argv all-digit --base test for mutation:gate; (2) mutation-gate.ts: trigger prefixes omit audits/baseline-io.ts and audits/baseline-meta.ts (or document gap); (3) tzurot-orchestration/SKILL.md: fix garbled 'when given a handful of tool calls' sentence and restore '(prompting guide § controlling subagent spawning)' cite; (4) tzurot-orchestration/SKILL.md: re-wrap long line in 'Calibrate written-deliverable length' bullet. (Low 5 informational: audit-version.test.ts is near-tautological.)
+
+PR #3164 R1 lows (PASS df543b03b1, 0M/3L, syncTables.test.ts): (1) move/merge orphaned 'deliberate sync decision' JSDoc (lines 20-36) onto schemaTableNames or completeness describe; (2) add unit test for single-line 'model X { ... }' declaration; (3) optional: note in doc comment that an indented '}' followed by an enum/view/type block is not flagged (or widen declaration scan).
 <!-- SECTION:NOTES:END -->
