@@ -37,10 +37,7 @@ import {
 } from './prompt/RenderableReference.js';
 import { deriveRefRole } from './prompt/referenceRole.js';
 import { toStoredReference } from './prompt/storedReference.js';
-import {
-  filterChannelScopedReferences,
-  type ChannelReferenceScope,
-} from './context/referenceScopeFilter.js';
+import { isReferenceInScope, type ChannelReferenceScope } from './context/referenceScopeFilter.js';
 import { processAttachmentsParallel } from './AttachmentProcessor.js';
 import { redactOwnVoiceTranscript } from './voice/ownVoiceGuard.js';
 import { extractXmlTextContent } from '../utils/xmlTextExtractor.js';
@@ -436,10 +433,7 @@ export class ReferencedMessageFormatter {
 
       // Decided here, from the stored form just pushed, so storage text and
       // durable rows come from one loop turn and never by index.
-      if (
-        storageScope !== undefined &&
-        filterChannelScopedReferences([storedRef], storageScope).length > 0
-      ) {
+      if (storageScope !== undefined && isReferenceInScope(storedRef, storageScope)) {
         storageParts.push(searchPart);
       }
     }

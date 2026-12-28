@@ -11,6 +11,7 @@ import {
   filterCrossChannelGroupReferences,
   filterHistoryMessageReferences,
   isDmChannelScope,
+  isReferenceInScope,
 } from './referenceScopeFilter.js';
 
 function makeRef(overrides: Partial<StoredReferencedMessage> = {}): StoredReferencedMessage {
@@ -80,6 +81,30 @@ describe('filterChannelScopedReferences', () => {
     });
 
     expect(result).toEqual([]);
+  });
+});
+
+describe('isReferenceInScope', () => {
+  const guildScope = { channelId: 'chan-1', isDm: false };
+
+  it('keeps every reference in a DM scope', () => {
+    const dmScope = { channelId: 'dm-1', isDm: true };
+
+    expect(isReferenceInScope(makeRef({ sourceChannelId: 'chan-1' }), dmScope)).toBe(true);
+    expect(isReferenceInScope(makeRef({ sourceChannelId: 'chan-2' }), dmScope)).toBe(true);
+    expect(isReferenceInScope(makeRef(), dmScope)).toBe(true);
+  });
+
+  it('keeps a guild reference whose source channel is the scope channel', () => {
+    expect(isReferenceInScope(makeRef({ sourceChannelId: 'chan-1' }), guildScope)).toBe(true);
+  });
+
+  it('drops a guild reference from another channel', () => {
+    expect(isReferenceInScope(makeRef({ sourceChannelId: 'chan-2' }), guildScope)).toBe(false);
+  });
+
+  it('drops a guild reference with no source channel', () => {
+    expect(isReferenceInScope(makeRef(), guildScope)).toBe(false);
   });
 });
 
