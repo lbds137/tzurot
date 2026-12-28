@@ -1,10 +1,11 @@
 ---
 id: TASK-1770
 title: ci.yml pull_request trigger runs fork PRs into main
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-14T16:03:51Z'
-updated_date: '2026-12-14T16:05:27Z'
+updated_date: '2026-12-28T08:44:12Z'
 labels:
   - ci
   - security
