@@ -78,7 +78,7 @@ jobs:
       board_only: ${{ steps.classify.outputs.board_only }}
       run_all: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.before) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Only develop pushes (and dispatches naming `before`) are classified,
           # and they need the full history so the before..sha diff resolves
@@ -134,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' && github.base_ref != 'main'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history so `git log origin/develop..HEAD` works regardless
           # of how many commits the branch has accumulated during review.
@@ -201,7 +201,7 @@ jobs:
     env:
       HOOKS: .husky/pre-commit .husky/pre-push .husky/commit-msg
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Parse lifecycle hooks with /bin/sh (dash)
         run: |
           for f in $HOOKS; do sh -n "$f" || exit 1; done
@@ -224,13 +224,13 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
@@ -495,18 +495,18 @@ jobs:
             flags: common-types
             junit: ./packages/*/junit.xml
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.board_only != 'true'
         with:
           fetch-depth: 2
 
       - name: Setup pnpm
         if: needs.changes.outputs.board_only != 'true'
-        uses: pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         if: needs.changes.outputs.board_only != 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
@@ -542,7 +542,7 @@ jobs:
 
       - name: Upload cell coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.coverage != '' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           # PyPI install path: the default binary download verifies its GPG
           # signature against a key fetched from keybase.io, which has gone
@@ -560,7 +560,7 @@ jobs:
         # test-utils gets its own upload under its own flag: a single upload
         # carrying two flags applies the whole report to both (Codecov flags docs).
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -574,7 +574,7 @@ jobs:
       # own flag so Codecov tracks unit coverage per package (TASK-1888).
       - name: Upload cache-invalidation coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -586,7 +586,7 @@ jobs:
 
       - name: Upload clients coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -598,7 +598,7 @@ jobs:
 
       - name: Upload config-resolver coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -610,7 +610,7 @@ jobs:
 
       - name: Upload conversation-history coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -622,7 +622,7 @@ jobs:
 
       - name: Upload embeddings coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -634,7 +634,7 @@ jobs:
 
       - name: Upload identity coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -646,7 +646,7 @@ jobs:
 
       - name: Upload cell test results to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_pypi: true
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -678,17 +678,17 @@ jobs:
       # not what the score measures.
       STRYKER_CONCURRENCY: '4'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history: mutation:gate diffs against the merge-base with
           # develop (same reason fixup-check fetches full history).
           fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
@@ -798,13 +798,13 @@ jobs:
           - 5432:5432
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
@@ -869,7 +869,7 @@ jobs:
       # skipped or failed component run reports once upstream.
       - name: Upload component coverage to Codecov
         if: ${{ !cancelled() && steps.component-tests.outcome == 'success' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           # PyPI install path: the default binary download verifies its GPG
           # signature against a key fetched from keybase.io, which has gone
@@ -891,7 +891,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.board_only != 'true'
         with:
           # Full history: paths-filter otherwise deepens a shallow clone on
@@ -909,7 +909,7 @@ jobs:
       # - main push: `base: main` matches head, so it diffs before..HEAD;
       # - bare manual dispatch & release PR (`pull_request`): `run_all` is true
       #   so every gated step runs (and `pull_request` skips this filter).
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: needs.changes.outputs.board_only != 'true' && github.event_name != 'pull_request'
         with:
@@ -920,7 +920,7 @@ jobs:
 
       - name: Setup Python
         if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true')
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: 'services/voice-engine/.python-version'
 
@@ -942,7 +942,7 @@ jobs:
 
       - name: Upload voice-engine coverage to Codecov
         if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && (steps.filter.outputs.voice-engine == 'true' || needs.changes.outputs.run_all == 'true') }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           # PyPI install path: the default binary download verifies its GPG
           # signature against a key fetched from keybase.io, which has gone
@@ -1003,7 +1003,7 @@ jobs:
             args: --build-arg SITE_BRAND=rotzot
             tag_suffix: -rotzot
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.board_only != 'true'
         with:
           # Full history: paths-filter otherwise deepens a shallow clone on
@@ -1016,7 +1016,7 @@ jobs:
       # diff before..HEAD; dispatches carrying `inputs.before` diff from that
       # SHA; bare dispatches and release PRs run every leg via `run_all`
       # (`pull_request` skips this filter).
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: needs.changes.outputs.board_only != 'true' && github.event_name != 'pull_request'
         with:
@@ -1109,13 +1109,13 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
