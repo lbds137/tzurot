@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { PathLike, PathOrFileDescriptor } from 'node:fs';
 import {
   parseGitDiff,
+  diffHasAddedLineHunks,
+  collectNonCommentFiles,
   isMutationTarget,
   resolveOwningPackage,
   buildPlans,
@@ -105,6 +107,77 @@ describe('parseGitDiff', () => {
   it('returns an empty map for an empty diff', () => {
     expect(parseGitDiff('').size).toBe(0);
   });
+
+  it('parses quoted +++ "b/..." headers with spaces and UTF-8 octal escapes', () => {
+    const diff = [
+      'diff --git "a/packages/identity/src/with space.ts" "b/packages/identity/src/with space.ts"',
+      '+++ "b/packages/identity/src/with space.ts"',
+      '@@ -1 +2,2 @@',
+      '+const a = 1;',
+      '+const b = 2;',
+      'diff --git "a/packages/identity/src/caf\\303\\251.ts" "b/packages/identity/src/caf\\303\\251.ts"',
+      '+++ "b/packages/identity/src/caf\\303\\251.ts"',
+      '@@ -3 +4 @@',
+      '+const c = 3;',
+    ].join('\n');
+    const parsed = parseGitDiff(diff);
+    expect(parsed.get('packages/identity/src/with space.ts')).toEqual([{ start: 2, end: 3 }]);
+    expect(parsed.get('packages/identity/src/café.ts')).toEqual([{ start: 4, end: 4 }]);
+  });
+});
+
+describe('diffHasAddedLineHunks', () => {
+  it('returns false for a delete-only diff whose deleted lines contain diff-fixture strings', () => {
+    const diff = [
+      'diff --git a/packages/identity/src/fixture.test.ts b/packages/identity/src/fixture.test.ts',
+      'index 1111111..2222222 100644',
+      '--- a/packages/identity/src/fixture.test.ts',
+      '+++ a/packages/identity/src/fixture.test.ts',
+      '@@ -1,3 +1,0 @@',
+      "-'diff --git a/x b/x'",
+      "-'+++ b/x'",
+      "-'@@ -0,0 +1,3 @@'",
+    ].join('\n');
+    expect(diffHasAddedLineHunks(diff)).toBe(false);
+  });
+
+  it('returns true for anchored headers with an added-line hunk (including noprefix)', () => {
+    const noprefix = [
+      'diff --git packages/identity/src/a.ts packages/identity/src/a.ts',
+      '+++ packages/identity/src/a.ts',
+      '@@ -0,0 +1,2 @@',
+      '+export const a = 1;',
+    ].join('\n');
+    expect(diffHasAddedLineHunks(noprefix)).toBe(true);
+  });
+});
+
+describe('collectNonCommentFiles', () => {
+  it('excludes comment-only and blank additions while keeping executable code and mixed lines', () => {
+    const diff = [
+      'diff --git a/packages/identity/src/commentOnly.ts b/packages/identity/src/commentOnly.ts',
+      '+++ b/packages/identity/src/commentOnly.ts',
+      '@@ -1,0 +2,6 @@',
+      '+// line comment',
+      '+',
+      '+/* single-line block */',
+      '+/** JSDoc start',
+      '+ * JSDoc body',
+      '+ */',
+      'diff --git a/packages/identity/src/code.ts b/packages/identity/src/code.ts',
+      '+++ b/packages/identity/src/code.ts',
+      '@@ -1 +2 @@',
+      '+export const live = true;',
+      'diff --git a/packages/identity/src/mixed.ts b/packages/identity/src/mixed.ts',
+      '+++ b/packages/identity/src/mixed.ts',
+      '@@ -1 +2 @@',
+      '+/* header */ export const after = 1;',
+    ].join('\n');
+    const files = collectNonCommentFiles(diff);
+    expect(files.has('packages/identity/src/commentOnly.ts')).toBe(false);
+    expect(files.has('packages/identity/src/code.ts')).toBe(true);
+    expect(files.has('packages/identity/src/mixed.ts')).toBe(true);
+  });
 });
 
 describe('isMutationTarget', () => {
@@ -203,13 +276,54 @@ describe('buildPlans', () => {
     },
   ];
 
-  it('groups per package with a comma-joined, package-relative --mutate value', () => {
+  it('groups per package with a comma-joined, package-relative --mutate value and merges overlapping ranges', () => {
     const plans = buildPlans(resolved);
     expect(plans).toHaveLength(2);
     const identity = plans.find(plan => plan.packageName === '@tzurot/identity');
-    expect(identity?.mutateArg).toBe('src/a.ts:1-2,src/a.ts:2-2,src/b.ts:5-5');
-    expect(identity?.rangeCount).toBe(3);
+    expect(identity?.mutateArg).toBe('src/a.ts:1-2,src/b.ts:5-5');
+    expect(identity?.rangeCount).toBe(2);
     expect(identity?.files).toEqual(['packages/identity/src/a.ts', 'packages/identity/src/b.ts']);
+    expect(identity?.hasNonCommentRanges).toBe(true);
+  });
+
+  it('merges overlapping and adjacent ranges while keeping separated ranges distinct', () => {
+    const plans = buildPlans([
+      {
+        file: 'packages/identity/src/a.ts',
+        packageName: '@tzurot/identity',
+        packageDir: 'packages/identity',
+        ranges: [
+          { start: 10, end: 12 },
+          { start: 1, end: 3 },
+          { start: 4, end: 5 },
+          { start: 2, end: 6 },
+        ],
+        hasNonCommentRanges: false,
+      },
+    ]);
+    expect(plans[0]?.mutateArg).toBe('src/a.ts:1-6,src/a.ts:10-12');
+    expect(plans[0]?.rangeCount).toBe(2);
+    expect(plans[0]?.hasNonCommentRanges).toBe(false);
+  });
+
+  it('marks a package plan hasNonCommentRanges=true when any contributing file has non-comment ranges', () => {
+    const plans = buildPlans([
+      {
+        file: 'packages/identity/src/comment.ts',
+        packageName: '@tzurot/identity',
+        packageDir: 'packages/identity',
+        ranges: [{ start: 1, end: 2 }],
+        hasNonCommentRanges: false,
+      },
+      {
+        file: 'packages/identity/src/code.ts',
+        packageName: '@tzurot/identity',
+        packageDir: 'packages/identity',
+        ranges: [{ start: 3, end: 4 }],
+        hasNonCommentRanges: true,
+      },
+    ]);
+    expect(plans[0]?.hasNonCommentRanges).toBe(true);
   });
 
   it('strips the @tzurot/ scope for the report-path short name', () => {
