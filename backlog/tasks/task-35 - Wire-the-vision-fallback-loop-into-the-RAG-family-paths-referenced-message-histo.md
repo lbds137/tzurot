@@ -1,10 +1,11 @@
 ---
 id: TASK-35
 title: Wire the vision fallback loop into RAG-family paths
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2026-07-01T00:00:00Z'
-updated_date: '2026-12-28T12:46:47Z'
+updated_date: '2026-12-28T16:07:14Z'
 labels:
   - area:conversation-history
   - area:ai-worker
