@@ -22,7 +22,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { RELEASE_LEVEL_SECTIONS } from '@tzurot/common-types/constants/releaseNotes';
 import chalk from 'chalk';
-import { hasNonEmptyMajorSection } from './notes-format.js';
+import {
+  BREAKING_CHANGES_DRAFT_COMMENT,
+  BREAKING_CHANGES_RULE_TEXT,
+  hasNonEmptyMajorSection,
+} from './notes-format.js';
 
 /**
  * The prerelease identifiers where the "newest holds latest, demote the
@@ -49,17 +53,29 @@ export function toTag(version: string): string {
 
 /**
  * Guard against publishing an UNFINALIZED or STALE notes file. `existsSync`
- * already catches a mistyped/nonexistent path; this catches the two content
+ * already catches a mistyped/nonexistent path; this catches the three content
  * misses that path-existence can't:
+ *  - An unremoved `BREAKING_CHANGES_DRAFT_COMMENT` emitted by `draft-notes`
+ *    (checked unconditionally, even when no `/compare/…` trailer is present
+ *    and regardless of `--broadcast-all`, so the HTML comment is not sent
+ *    verbatim in user DMs).
  *  - `draft-notes` emits `…/compare/vOLD...HEAD` where the human must replace
  *    `HEAD` with the new tag. Publishing with `HEAD` still present means the
  *    finalize step was skipped (a recurring release-notes miss).
  *  - A leftover previous-release notes file names the WRONG new tag in its
  *    compare trailer — the file exists but is stale.
- * Only asserts when a `/compare/…` trailer is present (hand-written notes
- * without one are allowed through — verify-notes covers their PR-ref accuracy).
+ * The compare-trailer checks only run when a `/compare/…` trailer is present
+ * (hand-written notes without one are allowed through — verify-notes covers
+ * their PR-ref accuracy).
  */
 export function assertNotesFinalized(notes: string, tag: string): void {
+  if (notes.includes(BREAKING_CHANGES_DRAFT_COMMENT)) {
+    throw new Error(
+      `Release notes still contain the draft "${RELEASE_LEVEL_SECTIONS.major}" HTML warning comment.\n` +
+        `Delete the draft warning comment (and the empty "${RELEASE_LEVEL_SECTIONS.major}" heading if nothing remains) before publishing, ` +
+        `or it will be sent verbatim in user DMs.`
+    );
+  }
   // Anchor to the "**Full Changelog**:" trailer line (release-notes format,
   // not any `/compare/…` substring — a hand-edited note can cite an upstream
   // changelog's compare link, and matching that instead would false-reject.
@@ -107,11 +123,8 @@ export function assertNoUnapprovedBroadcast(notes: string, broadcastAll: boolean
     throw new Error(
       `Release notes contain a non-empty "${RELEASE_LEVEL_SECTIONS.major}" section, which classifies ` +
         `the release as major and DMs every user at the default notify level.\n` +
-        `${RELEASE_LEVEL_SECTIONS.major} is for USER-FACING breaks only (a command removed or renamed, ` +
-        `a behaviour users relied on changed); move internal breaks (schema renames, destructive ` +
-        `migrations, deploy ordering) under "Database Migrations" or the deploy notes; or re-run ` +
-        `with --broadcast-all if every user really must be notified (resuming a publish that ` +
-        `already ran with --broadcast-all needs the flag again).`
+        `${BREAKING_CHANGES_RULE_TEXT} ` +
+        `(Resuming a publish that already ran with --broadcast-all needs the flag again.)`
     );
   }
   console.log(

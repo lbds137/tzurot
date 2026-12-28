@@ -298,7 +298,7 @@ describe('hasNonEmptyMajorSection', () => {
     expect(hasNonEmptyMajorSection('Breaking Changes: none\n\n### Features\n- y\n')).toBe(false);
   });
 
-  it('returns true when Breaking Changes contains only an HTML comment (fail-safe mirror)', () => {
+  it('returns true when Breaking Changes contains only an HTML comment (mirrors releaseNotes.ts non-blank check)', () => {
     const notes = `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n### Features\n- y\n`;
     expect(hasNonEmptyMajorSection(notes)).toBe(true);
   });
