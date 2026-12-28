@@ -16,6 +16,8 @@ export interface MutationSummary {
   noCoverage: number;
   /** Timeout/RuntimeError/CompileError mutants — reported, not gated on. */
   other: number;
+  /** Ignored mutants excluded from `generated` (e.g. logger calls, disable directives). */
+  ignored: number;
   /** Absent when Stryker reported no location for the mutant — no fake 0 is printed. */
   survivors: { file: string; line?: number }[];
   /** Where the NoCoverage mutants sit, printed beside the survivors on failure. */
@@ -39,6 +41,7 @@ export function summarizeReport(reportJson: string, packageDir: string): Mutatio
   let survived = 0;
   let noCoverage = 0;
   let other = 0;
+  let ignored = 0;
   const survivors: { file: string; line?: number }[] = [];
   const uncovered: { file: string; line?: number }[] = [];
   for (const [fileKey, entry] of Object.entries(report.files ?? {})) {
@@ -48,6 +51,7 @@ export function summarizeReport(reportJson: string, packageDir: string): Mutatio
     for (const mutant of entry.mutants ?? []) {
       const status = (mutant.status ?? '').toLowerCase();
       if (status === 'ignored') {
+        ignored += 1;
         continue;
       }
       generated += 1;
@@ -64,7 +68,7 @@ export function summarizeReport(reportJson: string, packageDir: string): Mutatio
       }
     }
   }
-  return { generated, killed, survived, noCoverage, other, survivors, uncovered };
+  return { generated, killed, survived, noCoverage, other, ignored, survivors, uncovered };
 }
 
 /**
@@ -111,7 +115,36 @@ export function parseTextSummary(stdout: string): MutationSummary | null {
     survived,
     noCoverage,
     other,
+    ignored: 0,
     survivors: [],
     uncovered: [],
   };
+}
+
+/**
+ * Extract the last `maxLines` non-trailing-empty lines from a thrown child
+ * process error's `stdout` (string or Buffer), so Stryker failure reasons
+ * survive in operator output.
+ */
+export function extractStdoutTail(error: unknown, maxLines = 40): string | undefined {
+  if (typeof error !== 'object' || error === null || !('stdout' in error)) {
+    return undefined;
+  }
+  const raw = (error as { stdout?: unknown }).stdout;
+  const text = Buffer.isBuffer(raw)
+    ? raw.toString('utf-8')
+    : typeof raw === 'string'
+      ? raw
+      : undefined;
+  if (text === undefined) {
+    return undefined;
+  }
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  while (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+  if (lines.length === 0) {
+    return undefined;
+  }
+  return lines.slice(-maxLines).join('\n');
 }

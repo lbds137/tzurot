@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTextSummary, summarizeReport } from './mutation-scoped-report.js';
+import { extractStdoutTail, parseTextSummary, summarizeReport } from './mutation-scoped-report.js';
 
 describe('summarizeReport', () => {
   it('counts killed/survived/noCoverage/other, excludes Ignored, and locates both failure kinds', () => {
@@ -22,6 +22,7 @@ describe('summarizeReport', () => {
       survived: 1,
       noCoverage: 1,
       other: 1,
+      ignored: 1,
       survivors: [{ file: 'packages/identity/src/x.ts', line: 3 }],
       uncovered: [{ file: 'packages/identity/src/x.ts', line: 7 }],
     });
@@ -41,6 +42,7 @@ describe('summarizeReport', () => {
       survived: 1,
       noCoverage: 1,
       other: 0,
+      ignored: 0,
       survivors: [{ file: 'packages/identity/src/x.ts' }],
       uncovered: [{ file: 'packages/identity/src/x.ts' }],
     });
@@ -56,6 +58,7 @@ describe('summarizeReport', () => {
       survived: 0,
       noCoverage: 0,
       other: 0,
+      ignored: 0,
       survivors: [],
       uncovered: [],
     });
@@ -78,6 +81,7 @@ describe('parseTextSummary', () => {
       survived: 1,
       noCoverage: 0,
       other: 0,
+      ignored: 0,
       survivors: [],
       uncovered: [],
     });
@@ -102,8 +106,31 @@ describe('parseTextSummary', () => {
       survived: 0,
       noCoverage: 0,
       other: 0,
+      ignored: 0,
       survivors: [],
       uncovered: [],
     });
+  });
+});
+
+describe('extractStdoutTail', () => {
+  it('returns only the last 40 lines from a longer string stdout and trims trailing blanks', () => {
+    const lines = Array.from({ length: 50 }, (_, index) => `line-${String(index + 1)}`);
+    const tail = extractStdoutTail({ stdout: `${lines.join('\n')}\n\n` });
+    expect(tail).toBe(lines.slice(10).join('\n'));
+    expect(tail).not.toContain('line-10');
+  });
+
+  it('decodes Buffer stdout and normalizes CRLF line endings', () => {
+    const tail = extractStdoutTail({ stdout: Buffer.from('first\r\nsecond\r\n', 'utf-8') });
+    expect(tail).toBe('first\nsecond');
+  });
+
+  it('returns undefined when stdout is missing, non-text, or blank', () => {
+    expect(extractStdoutTail(new Error('boom'))).toBeUndefined();
+    expect(extractStdoutTail({ stdout: '\n  \n' })).not.toBeUndefined();
+    expect(extractStdoutTail({ stdout: '\n\n' })).toBeUndefined();
+    expect(extractStdoutTail({ stdout: 123 })).toBeUndefined();
+    expect(extractStdoutTail(null)).toBeUndefined();
   });
 });

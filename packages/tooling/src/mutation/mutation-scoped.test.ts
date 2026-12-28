@@ -134,11 +134,17 @@ describe('runMutationScoped', () => {
     });
   }
 
+  const MERGE_BASE_SHA = 'abcdef1234567890abcdef1234567890abcdef12';
+
   function stubExec(diff: string, strykerStdout = '', gitStatus = ''): void {
     mockExec.mockImplementation((file: unknown, argv?: unknown) => {
       if (file === 'git') {
-        if (((argv as string[]) ?? [])[0] === 'status') {
+        const subcommand = ((argv as string[]) ?? [])[0];
+        if (subcommand === 'status') {
           return gitStatus;
+        }
+        if (subcommand === 'merge-base') {
+          return `${MERGE_BASE_SHA}\n`;
         }
         return diff;
       }
@@ -172,7 +178,7 @@ describe('runMutationScoped', () => {
     const passed = runMutationScoped({ base: 'origin/main', dryRun: true });
 
     expect(passed).toBe(true);
-    expect(mockExec).toHaveBeenCalledTimes(1);
+    expect(mockExec).toHaveBeenCalledTimes(2);
     expect(mockExec).toHaveBeenCalledWith(
       'git',
       [
@@ -186,8 +192,17 @@ describe('runMutationScoped', () => {
         'origin/main...HEAD',
         '--',
         ':(glob)packages/*/src/**/*.ts',
+        ':(glob)services/*/src/**/*.ts',
       ],
       expect.objectContaining({ encoding: 'utf-8' })
+    );
+    expect(mockExec).toHaveBeenCalledWith(
+      'git',
+      ['merge-base', 'origin/main', 'HEAD'],
+      expect.objectContaining({ encoding: 'utf-8' })
+    );
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      'ℹ diff scope: origin/main...HEAD (merge-base abcdef1234)'
     );
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('[dry-run] @tzurot/identity: 1 file(s), 1 range(s)')
@@ -311,6 +326,7 @@ describe('runMutationScoped', () => {
         'origin/develop...HEAD',
         '--',
         ':(glob)packages/*/src/**/*.ts',
+        ':(glob)services/*/src/**/*.ts',
       ],
       expect.objectContaining({ encoding: 'utf-8' })
     );
@@ -507,12 +523,14 @@ describe('runMutationScoped', () => {
     );
   });
 
-  it('passes a types-only diff: the scoped JSON report exists with 0 mutants (live-probed Stryker 10 shape)', () => {
-    // Live probe on a real comment-only diff (config-resolver):
-    // Stryker with --allowEmpty still wrote mutation.json (empty files map)
-    // and exited 0, so the gate took the JSON path — never the rowless
-    // error path — and printed the 0-mutant pass.
-    stubExec(DIFF_SAMPLE);
+  it('passes a comment-only diff: the scoped JSON report exists with 0 mutants (live-probed Stryker 10 shape)', () => {
+    const commentOnlyDiff = [
+      `diff --git a/${IDENTITY_FILE} b/${IDENTITY_FILE}`,
+      `+++ b/${IDENTITY_FILE}`,
+      '@@ -1,0 +2,1 @@',
+      '+// clarify contract',
+    ].join('\n');
+    stubExec(commentOnlyDiff);
     stubFs({
       ...FS_STUB,
       [IDENTITY_REPORT_PATH]: JSON.stringify({ files: {} }),
@@ -524,6 +542,71 @@ describe('runMutationScoped', () => {
     );
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
       expect.stringContaining('all 0 diff-scoped mutant(s) killed')
+    );
+  });
+
+  it('fails when a plan with non-comment ranges produces 0 generated and 0 ignored mutants', () => {
+    stubExec(DIFF_SAMPLE);
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: JSON.stringify({ files: {} }),
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('0 mutants generated for plan with non-comment ranges')
+    );
+  });
+
+  it('passes and prints the ignored count when all scoped mutants are Ignored', () => {
+    const allIgnoredReport = JSON.stringify({
+      files: {
+        [IDENTITY_REPORT_KEY]: {
+          mutants: [{ status: 'Ignored', location: { start: { line: 1, column: 1 } } }],
+        },
+      },
+    });
+    stubExec(DIFF_SAMPLE);
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: allIgnoredReport,
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('0 mutants — 0 killed, 0 survived, 1 ignored')
+    );
+  });
+
+  it('fails when Stryker stdout reports no files found for mutation', () => {
+    const commentOnlyDiff = [
+      `diff --git a/${IDENTITY_FILE} b/${IDENTITY_FILE}`,
+      `+++ b/${IDENTITY_FILE}`,
+      '@@ -1,0 +2,1 @@',
+      '+// clarify contract',
+    ].join('\n');
+    stubExec(commentOnlyDiff, 'Warning: No files found for mutation with the given glob');
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: JSON.stringify({ files: {} }),
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('Stryker matched no files for -m ranges')
+    );
+  });
+
+  it('fails cleanly with a parse error on a truncated JSON report instead of crashing', () => {
+    stubExec(DIFF_SAMPLE);
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: '{truncated',
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('failed to read/parse scoped report')
     );
   });
 
@@ -684,12 +767,101 @@ describe('runMutationScoped', () => {
     expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
     const lines = vi.mocked(console.log).mock.calls.map(call => String(call[0]));
     expect(lines).toEqual([
+      'ℹ diff scope: origin/develop...HEAD (merge-base abcdef1234)',
       '  • skipped package (no Stryker deps): @tzurot/common-types',
       expect.stringMatching(
         /changed files.*sit only in skipped packages.*nothing was checked.*not a pass/i
       ),
     ]);
     expect(lines.join('\n')).not.toContain('nothing to run');
+  });
+
+  it('skips service-only diffs and warns that nothing was checked', () => {
+    const serviceOnlyDiff = [
+      'diff --git a/services/ai-worker/src/foo.ts b/services/ai-worker/src/foo.ts',
+      '+++ b/services/ai-worker/src/foo.ts',
+      '@@ -1 +2 @@',
+      '-old',
+      '+new',
+    ].join('\n');
+    stubExec(serviceOnlyDiff);
+    stubFs({
+      ...FS_STUB,
+      [`${REPO_ROOT}/services/ai-worker/package.json`]: JSON.stringify({
+        name: '@tzurot/ai-worker',
+      }),
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    const lines = vi.mocked(console.log).mock.calls.map(call => String(call[0]));
+    expect(lines.join('\n')).toContain('skipped package (no Stryker deps): @tzurot/ai-worker');
+    expect(lines.join('\n')).toMatch(/sit only in skipped packages.*not a pass/i);
+    expect(mockExec.mock.calls.filter(call => call[0] === 'pnpm')).toHaveLength(0);
+  });
+
+  it('prints the last 40 lines of error.stdout when Stryker throws', () => {
+    const stdoutLines = Array.from({ length: 50 }, (_, index) => `line-${String(index + 1)}`);
+    stubFs(FS_STUB);
+    mockExec.mockImplementation((file: unknown, argv?: unknown) => {
+      if (file === 'git') {
+        const subcommand = ((argv as string[]) ?? [])[0];
+        if (subcommand === 'status') {
+          return '';
+        }
+        if (subcommand === 'merge-base') {
+          return `${MERGE_BASE_SHA}\n`;
+        }
+        return DIFF_SAMPLE;
+      }
+      const err = Object.assign(new Error('Command failed: stryker'), {
+        stdout: `${stdoutLines.join('\n')}\n`,
+      });
+      throw err;
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(false);
+    const printed = vi
+      .mocked(console.log)
+      .mock.calls.map(call => String(call[0]))
+      .join('\n');
+    expect(printed).toContain('Stryker stdout (last 40 line(s))');
+    expect(printed).toContain('line-11');
+    expect(printed).toContain('line-50');
+    expect(printed).not.toContain('line-10');
+  });
+
+  it('warns on staged or uncommitted source edits when the committed diff is empty', () => {
+    stubExec('', '', 'M  packages/identity/src/personality/PersonalityLoader.ts\n');
+    stubFs(FS_STUB);
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    const lines = vi
+      .mocked(console.log)
+      .mock.calls.map(call => String(call[0]))
+      .join('\n');
+    expect(lines).toContain('staged or uncommitted edits');
+    expect(lines).toContain('packages/identity/src/personality/PersonalityLoader.ts');
+    expect(lines).not.toContain('nothing to run');
+  });
+
+  it('does not falsely trip the blinding backstop on a delete-only diff containing diff-fixture text', () => {
+    const fixtureDeleteDiff = [
+      'diff --git a/packages/identity/src/a.test.ts b/packages/identity/src/a.test.ts',
+      'index 1111111..2222222 100644',
+      '--- a/packages/identity/src/a.test.ts',
+      '+++ a/packages/identity/src/a.test.ts',
+      '@@ -1,3 +1,0 @@',
+      "-'diff --git a/x b/x'",
+      "-'+++ b/x'",
+      "-'@@ -0,0 +1,3 @@'",
+    ].join('\n');
+    stubExec(fixtureDeleteDiff);
+    stubFs(FS_STUB);
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    expect(vi.mocked(console.error)).not.toHaveBeenCalledWith(
+      expect.stringContaining('could not diff against')
+    );
   });
 
   it('prints the warning when the only skip is a package with no scoped config', () => {
