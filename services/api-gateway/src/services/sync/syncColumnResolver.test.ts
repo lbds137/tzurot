@@ -87,8 +87,8 @@ describe('syncColumnResolver', () => {
   describe('resolveTableSyncColumns', () => {
     it('returns kind=all when both sides have identical columns', () => {
       const schemas = schemasFrom(
-        { system_prompts: ['id', 'name', 'content'] },
-        { system_prompts: ['id', 'name', 'content'] }
+        { system_prompts: ['id', 'name', 'content', 'updated_at'] },
+        { system_prompts: ['id', 'name', 'content', 'updated_at'] }
       );
       expect(resolveTableSyncColumns('system_prompts', baseConfig, schemas)).toEqual({
         kind: 'all',
@@ -98,8 +98,8 @@ describe('syncColumnResolver', () => {
 
     it('intersects differing columns from both sides and warns honestly once', () => {
       const schemas = schemasFrom(
-        { system_prompts: ['id', 'name', 'dev_only'] },
-        { system_prompts: ['id', 'name', 'prod_only'] }
+        { system_prompts: ['id', 'name', 'updated_at', 'dev_only'] },
+        { system_prompts: ['id', 'name', 'updated_at', 'prod_only'] }
       );
       const resolution = resolveTableSyncColumns('system_prompts', baseConfig, schemas);
 
@@ -107,7 +107,7 @@ describe('syncColumnResolver', () => {
       if (resolution.kind !== 'columns') {
         return;
       }
-      expect(resolution.columns).toEqual(['id', 'name']);
+      expect(resolution.columns).toEqual(['id', 'name', 'updated_at']);
       expect(resolution.warning).toContain('system_prompts');
       expect(resolution.warning).toContain('dev_only, prod_only');
       expect(resolution.warning).toContain('not copied later by themselves');
@@ -120,18 +120,18 @@ describe('syncColumnResolver', () => {
         excludeColumns: ['local_flag'],
       };
       const excludedOnly = schemasFrom(
-        { tts_configs: ['id', 'name', 'local_flag'] },
-        { tts_configs: ['id', 'name'] }
+        { tts_configs: ['id', 'name', 'updated_at', 'local_flag'] },
+        { tts_configs: ['id', 'name', 'updated_at'] }
       );
       expect(resolveTableSyncColumns('tts_configs', configWithExclude, excludedOnly)).toEqual({
         kind: 'columns',
-        columns: ['id', 'name'],
+        columns: ['id', 'name', 'updated_at'],
       });
       expect(mockWarn).not.toHaveBeenCalled();
 
       const mixed = schemasFrom(
-        { tts_configs: ['id', 'name', 'local_flag', 'extra_col'] },
-        { tts_configs: ['id', 'name'] }
+        { tts_configs: ['id', 'name', 'updated_at', 'local_flag', 'extra_col'] },
+        { tts_configs: ['id', 'name', 'updated_at'] }
       );
       const resolution = resolveTableSyncColumns('tts_configs', configWithExclude, mixed);
       expect(resolution.kind).toBe('columns');
@@ -144,7 +144,10 @@ describe('syncColumnResolver', () => {
     });
 
     it('throws naming table and column when a single primary-key column is skewed', () => {
-      const schemas = schemasFrom({ system_prompts: ['id', 'name'] }, { system_prompts: ['name'] });
+      const schemas = schemasFrom(
+        { system_prompts: ['id', 'name', 'updated_at'] },
+        { system_prompts: ['name', 'updated_at'] }
+      );
       expect(() => resolveTableSyncColumns('system_prompts', baseConfig, schemas)).toThrow(
         /system_prompts.*id/
       );
@@ -164,6 +167,32 @@ describe('syncColumnResolver', () => {
       expect(() => resolveTableSyncColumns('personality_owners', compositeConfig, schemas)).toThrow(
         /personality_owners.*user_id/
       );
+    });
+
+    it('throws naming table and column when updatedAt timestamp column is skewed', () => {
+      const schemas = schemasFrom(
+        { system_prompts: ['id', 'name', 'updated_at'] },
+        { system_prompts: ['id', 'name'] }
+      );
+      expect(() => resolveTableSyncColumns('system_prompts', baseConfig, schemas)).toThrow(
+        /system_prompts.*updated_at/
+      );
+    });
+
+    it('throws naming table and column when createdAt-only timestamp column is skewed', () => {
+      const createdOnlyConfig: TableSyncConfig = {
+        pk: 'id',
+        uuidColumns: ['id'],
+        timestampColumns: ['created_at'],
+        createdAt: 'created_at',
+      };
+      const schemas = schemasFrom(
+        { personality_aliases: ['id', 'alias', 'created_at'] },
+        { personality_aliases: ['id', 'alias'] }
+      );
+      expect(() =>
+        resolveTableSyncColumns('personality_aliases', createdOnlyConfig, schemas)
+      ).toThrow(/personality_aliases.*created_at/);
     });
 
     it.each([
