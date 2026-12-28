@@ -545,6 +545,29 @@ describe('runMutationScoped', () => {
     );
   });
 
+  it('passes a types-only and import-only diff: the scoped JSON report exists with 0 mutants', () => {
+    const typesOnlyDiff = [
+      `diff --git a/${IDENTITY_FILE} b/${IDENTITY_FILE}`,
+      `+++ b/${IDENTITY_FILE}`,
+      '@@ -1,0 +2,5 @@',
+      "+import type { Foo } from './foo.js';",
+      '+export type Bar = Foo;',
+      '+export interface Baz {',
+      '+  id: string;',
+      '+}',
+    ].join('\n');
+    stubExec(typesOnlyDiff);
+    stubFs({
+      ...FS_STUB,
+      [IDENTITY_REPORT_PATH]: JSON.stringify({ files: {} }),
+    });
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      expect.stringContaining('all 0 diff-scoped mutant(s) killed')
+    );
+  });
+
   it('fails when a plan with non-comment ranges produces 0 generated and 0 ignored mutants', () => {
     stubExec(DIFF_SAMPLE);
     stubFs({
@@ -842,6 +865,28 @@ describe('runMutationScoped', () => {
     expect(lines).toContain('staged or uncommitted edits');
     expect(lines).toContain('packages/identity/src/personality/PersonalityLoader.ts');
     expect(lines).not.toContain('nothing to run');
+  });
+
+  it('warns on both skipped packages and staged/uncommitted edits on the same stream', () => {
+    const skippedOnlyDiff = [
+      'diff --git a/packages/common-types/src/utils/dateUtils.ts b/packages/common-types/src/utils/dateUtils.ts',
+      '+++ b/packages/common-types/src/utils/dateUtils.ts',
+      '@@ -12 +13 @@',
+      '-old',
+      '+new',
+    ].join('\n');
+    stubExec(skippedOnlyDiff, '', 'M  packages/identity/src/personality/PersonalityLoader.ts\n');
+    stubFs(FS_STUB);
+
+    expect(runMutationScoped({ base: 'origin/develop' })).toBe(true);
+    const logOutput = vi
+      .mocked(console.log)
+      .mock.calls.map(call => String(call[0]))
+      .join('\n');
+    expect(logOutput).toMatch(/sit only in skipped packages.*not a pass/i);
+    expect(logOutput).toContain('staged or uncommitted edits');
+    expect(logOutput).toContain('packages/identity/src/personality/PersonalityLoader.ts');
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
   });
 
   it('does not falsely trip the blinding backstop on a delete-only diff containing diff-fixture text', () => {

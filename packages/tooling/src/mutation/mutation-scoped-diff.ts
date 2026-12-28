@@ -108,17 +108,30 @@ function unquoteGitPath(raw: string): string {
 
 /** Parse a `+++ ...` diff header line into a repo-relative path, or null. */
 function parseDiffPlusHeader(line: string): string | null {
-  if (line === '+++ /dev/null') {
+  const normalized = line.endsWith('\t') ? line.slice(0, -1) : line;
+  if (normalized === '+++ /dev/null') {
     return null;
   }
-  if (line.startsWith('+++ b/')) {
-    return line.slice('+++ b/'.length);
+  if (normalized.startsWith('+++ b/')) {
+    return normalized.slice('+++ b/'.length);
   }
-  if (line.startsWith('+++ "') && line.endsWith('"')) {
-    const unquoted = unquoteGitPath(line.slice('+++ "'.length, -1));
+  if (normalized.startsWith('+++ "') && normalized.endsWith('"')) {
+    const unquoted = unquoteGitPath(normalized.slice('+++ "'.length, -1));
     return unquoted.startsWith('b/') ? unquoted.slice('b/'.length) : null;
   }
   return null;
+}
+
+const DIFF_GIT_PREFIX = 'diff --git ';
+
+/** True on diff file-header boundaries that precede a `+++ ` header line. */
+function isDiffFileBoundary(line: string): boolean {
+  return (
+    line.startsWith(DIFF_GIT_PREFIX) ||
+    line === '--- /dev/null' ||
+    line.startsWith('--- a/') ||
+    line.startsWith('--- "a/')
+  );
 }
 
 /**
@@ -130,7 +143,7 @@ function parseDiffPlusHeader(line: string): string | null {
 export function diffHasAddedLineHunks(diffText: string): boolean {
   const lines = diffText.split('\n');
   return (
-    lines.some(line => line.startsWith('diff --git ')) &&
+    lines.some(line => line.startsWith(DIFF_GIT_PREFIX)) &&
     lines.some(line => line.startsWith('+++ ') && line !== '+++ /dev/null') &&
     lines.some(line => {
       const match = HUNK_HEADER.exec(line);
@@ -169,37 +182,117 @@ function stripBlockComments(
   return { remainder, inBlockComment: inside };
 }
 
+const NON_MUTABLE_DECL_RE =
+  /^(?:import\b|export\s+type\b|export\s+interface\b|interface\b|type\s+[A-Za-z_$]|export\s+declare\b|declare\b)/;
+
+interface NonMutableState {
+  braceDepth: number;
+  inImportOrTypeStmt: boolean;
+}
+
+function resetNonMutableState(state: NonMutableState): void {
+  state.braceDepth = 0;
+  state.inImportOrTypeStmt = false;
+}
+
+function braceDelta(text: string): number {
+  let delta = 0;
+  for (const ch of text) {
+    if (ch === '{') {
+      delta += 1;
+    } else if (ch === '}') {
+      delta -= 1;
+    }
+  }
+  return delta;
+}
+
+/** Return true when `trimmed` belongs to a non-mutable import/type/interface declaration. */
+function consumeNonMutableLine(trimmed: string, state: NonMutableState): boolean {
+  if (state.braceDepth > 0) {
+    state.braceDepth = Math.max(0, state.braceDepth + braceDelta(trimmed));
+    return true;
+  }
+  if (state.inImportOrTypeStmt) {
+    state.braceDepth = Math.max(0, state.braceDepth + braceDelta(trimmed));
+    if (state.braceDepth === 0 && (trimmed.includes(';') || /\bfrom\s+['"]/.test(trimmed))) {
+      state.inImportOrTypeStmt = false;
+    }
+    return true;
+  }
+  if (!NON_MUTABLE_DECL_RE.test(trimmed)) {
+    return false;
+  }
+  const delta = braceDelta(trimmed);
+  if (delta > 0) {
+    state.braceDepth = delta;
+  } else if (!trimmed.includes(';') && !/\bfrom\s+['"]/.test(trimmed) && !trimmed.includes('}')) {
+    state.inImportOrTypeStmt = true;
+  }
+  return true;
+}
+
+interface NonCommentScanState {
+  currentFile: string | null;
+  inHunk: boolean;
+  inBlockComment: boolean;
+  nonMutable: NonMutableState;
+}
+
+function advanceScanHeader(line: string, state: NonCommentScanState): boolean {
+  if (isDiffFileBoundary(line)) {
+    state.inHunk = false;
+    if (line.startsWith(DIFF_GIT_PREFIX)) {
+      state.currentFile = null;
+      state.inBlockComment = false;
+      resetNonMutableState(state.nonMutable);
+    }
+    return true;
+  }
+  if (!state.inHunk && line.startsWith('+++ ')) {
+    state.currentFile = parseDiffPlusHeader(line);
+    state.inBlockComment = false;
+    resetNonMutableState(state.nonMutable);
+    return true;
+  }
+  if (HUNK_HEADER.test(line)) {
+    state.inHunk = true;
+    state.inBlockComment = false;
+    resetNonMutableState(state.nonMutable);
+    return true;
+  }
+  return false;
+}
+
 /**
- * Pure: identify diffed files with at least one added line that is not blank,
- * a `//` comment, a `/* ... *\/` block comment, or a `*` JSDoc continuation.
+ * Pure (best-effort `--unified=0` heuristic): identify diffed files with at
+ * least one added line that is not blank, a `//` comment, a `/* ... *\/` block
+ * comment, a `*` JSDoc continuation, or a TypeScript `import`/`type`/
+ * `interface`/`declare` declaration. Known limits: `/*` inside string/regex
+ * literals, wrapped lines starting with `*` (e.g. `* factor`), and single-line
+ * edits inside an existing multi-line `interface` whose opening header is
+ * outside the hunk.
  */
 export function collectNonCommentFiles(diffText: string): Set<string> {
   const nonComment = new Set<string>();
-  let currentFile: string | null = null;
-  let inBlockComment = false;
+  const state: NonCommentScanState = {
+    currentFile: null,
+    inHunk: false,
+    inBlockComment: false,
+    nonMutable: { braceDepth: 0, inImportOrTypeStmt: false },
+  };
   for (const line of diffText.split('\n')) {
-    if (line.startsWith('diff --git ')) {
-      currentFile = null;
-      inBlockComment = false;
+    if (advanceScanHeader(line, state) || state.currentFile === null || !line.startsWith('+')) {
       continue;
     }
-    if (line.startsWith('+++ ')) {
-      currentFile = parseDiffPlusHeader(line);
-      inBlockComment = false;
-      continue;
-    }
-    if (HUNK_HEADER.test(line)) {
-      inBlockComment = false;
-      continue;
-    }
-    if (currentFile === null || !line.startsWith('+')) {
-      continue;
-    }
-    const stripped = stripBlockComments(line.slice(1), inBlockComment);
-    inBlockComment = stripped.inBlockComment;
+    const stripped = stripBlockComments(line.slice(1), state.inBlockComment);
+    state.inBlockComment = stripped.inBlockComment;
     const trimmed = stripped.remainder.trim();
-    if (trimmed !== '' && !trimmed.startsWith('//') && !trimmed.startsWith('*')) {
-      nonComment.add(currentFile);
+    if (trimmed === '' || trimmed.startsWith('//') || trimmed.startsWith('*')) {
+      continue;
+    }
+    if (!consumeNonMutableLine(trimmed, state.nonMutable)) {
+      nonComment.add(state.currentFile);
     }
   }
   return nonComment;
@@ -228,8 +321,16 @@ function mergeRanges(ranges: LineRange[]): LineRange[] {
 export function parseGitDiff(diffText: string): Map<string, LineRange[]> {
   const result = new Map<string, LineRange[]>();
   let currentFile: string | null = null;
+  let inHunk = false;
   for (const line of diffText.split('\n')) {
-    if (line.startsWith('+++ ')) {
+    if (isDiffFileBoundary(line)) {
+      inHunk = false;
+      if (line.startsWith(DIFF_GIT_PREFIX)) {
+        currentFile = null;
+      }
+      continue;
+    }
+    if (!inHunk && line.startsWith('+++ ')) {
       currentFile = parseDiffPlusHeader(line);
       continue;
     }
@@ -237,6 +338,7 @@ export function parseGitDiff(diffText: string): Map<string, LineRange[]> {
     if (match === null || currentFile === null) {
       continue;
     }
+    inHunk = true;
     const start = Number(match[1]);
     const count = match[2] === undefined ? 1 : Number(match[2]);
     if (count > 0) {
