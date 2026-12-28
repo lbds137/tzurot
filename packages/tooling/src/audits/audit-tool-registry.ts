@@ -82,12 +82,12 @@ export const AUDIT_TOOL_REGISTRY: readonly AuditToolEntry[] = [
   },
   {
     command: 'test:audit',
-    whyPath: 'packages/tooling/src/test/audit-unified.WHY.md',
+    whyPath: 'packages/tooling/src/audits/audit-unified.WHY.md',
     description: 'Service + contract test coverage ratchet',
   },
   {
     command: 'mutation:check',
-    whyPath: 'packages/tooling/src/test/mutation-check.WHY.md',
+    whyPath: 'packages/tooling/src/mutation/mutation-check.WHY.md',
     description: 'Mutation-score ratchet over Stryker reports (per-package floors)',
   },
   {

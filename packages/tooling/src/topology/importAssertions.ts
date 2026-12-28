@@ -32,7 +32,7 @@
 
 import { Project } from 'ts-morph';
 
-import { fileExists, readFile } from '../test/audit-utils.js';
+import { fileExists, readFile } from '../audits/audit-utils.js';
 
 /** A named import paired with the module specifier it came from. */
 export interface NamedImport {

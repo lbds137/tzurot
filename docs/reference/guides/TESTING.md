@@ -64,7 +64,7 @@
 > skill (`/tzurot-testing`) link _here_ rather than re-defining the tiers —
 > `pnpm ops guard:test-taxonomy` fails CI if either stops linking, or if this
 > table drops a tier. Change a tier here AND in `CANONICAL_TEST_TIERS`
-> (`packages/tooling/src/test/test-tiers.ts`); the guard keeps the two in sync.
+> (`packages/tooling/src/testing/test-tiers.ts`); the guard keeps the two in sync.
 
 Tzurot adopts Toby Clemson's microservice testing taxonomy ([martinfowler.com](https://martinfowler.com/articles/microservice-testing/)).
 Five tiers, ordered most-isolated → most-integrated:

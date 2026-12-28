@@ -80,7 +80,7 @@ ignore:
   - '**/*.test.ts'
   - '**/*.spec.ts'
   - '**/tests/**'
-  # Test-support helpers, mocks and setup (packages/tooling/src/test/ is gate source and stays measured)
+  # Test-support helpers, mocks and setup
   - 'services/*/src/test/**'
   - 'packages/conversation-history/src/test/**'
   - '**/dist/**'

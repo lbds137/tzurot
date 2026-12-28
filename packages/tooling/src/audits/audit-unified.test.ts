@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { hashConfigSlice } from '../audits/baseline-meta.js';
+import { hashConfigSlice } from './baseline-meta.js';
 import { TEST_AUDIT_IMPL_VERSION } from './audit-version.js';
 
 /**

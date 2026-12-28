@@ -358,7 +358,7 @@ export function collectUnifiedAuditData(
  * complexity inside the lint budget.
  */
 async function checkBaselineDrift(baseline: UnifiedBaseline): Promise<boolean> {
-  const { checkMetaDrift, hashConfigSlice } = await import('../audits/baseline-meta.js');
+  const { checkMetaDrift, hashConfigSlice } = await import('./baseline-meta.js');
   const { getTestAuditConfigFingerprint } = await import('./audit-utils.js');
   const currentConfigHash = hashConfigSlice(getTestAuditConfigFingerprint());
   const drift = checkMetaDrift(baseline.meta, currentConfigHash);
@@ -387,7 +387,7 @@ async function writeUpdatedBaseline(
   category: 'services' | 'contracts' | undefined
 ): Promise<void> {
   console.log('📝 Updating baseline file...\n');
-  const { buildBaselineMeta, hashConfigSlice } = await import('../audits/baseline-meta.js');
+  const { buildBaselineMeta, hashConfigSlice } = await import('./baseline-meta.js');
   const { getTestAuditConfigFingerprint } = await import('./audit-utils.js');
   const configHash = hashConfigSlice(getTestAuditConfigFingerprint());
   const meta = buildBaselineMeta('test-audit/1.0', configHash);
