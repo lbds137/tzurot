@@ -31,7 +31,7 @@ export interface UnifiedBaseline {
    * a missing meta block as drift, forcing an explicit refresh via
    * `test:audit --update`.
    */
-  meta?: import('../audits/baseline-meta.js').BaselineMeta;
+  meta?: import('./baseline-meta.js').BaselineMeta;
 }
 
 export interface ServiceAuditResult {

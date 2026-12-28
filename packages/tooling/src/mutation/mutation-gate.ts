@@ -47,7 +47,7 @@ const GLOBAL_TRIGGER_EXACT = new Set([
  * and root tsconfigs (`tsconfig` only matches root-level files — package
  * tsconfigs live under `packages/<name>/` and are covered by turbo).
  */
-const GLOBAL_TRIGGER_PREFIXES = ['packages/tooling/src/test/mutation-', 'tsconfig'];
+const GLOBAL_TRIGGER_PREFIXES = ['packages/tooling/src/mutation/', 'tsconfig'];
 
 const TRACKED_SCOPED = new Set(MUTATED_PACKAGES.map(name => `@tzurot/${name}`));
 

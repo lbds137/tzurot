@@ -23,7 +23,7 @@ function registerMutationCommands(cli: CAC): void {
     .option('--summary', 'Emit one JSONL summary line (aggregator contract)')
     .example('pnpm ops mutation:check')
     .action(async (options: { baseline: string; summary?: boolean }) => {
-      const { runMutationCheck } = await import('../test/mutation-check.js');
+      const { runMutationCheck } = await import('../mutation/mutation-check.js');
       runMutationCheck(options);
     });
 
@@ -37,8 +37,9 @@ function registerMutationCommands(cli: CAC): void {
     })
     .example('pnpm ops mutation:gate')
     .action(async (options: { base: string }) => {
-      const { runMutationGate } = await import('../test/mutation-gate.js');
-      runMutationGate({ base: options.base });
+      const { runMutationGate } = await import('../mutation/mutation-gate.js');
+      const base = rawOptionValue(process.argv, '--base') ?? options.base;
+      runMutationGate({ base });
     });
 
   cli
@@ -52,7 +53,7 @@ function registerMutationCommands(cli: CAC): void {
     .option('--dry-run', 'Show the diff without writing the file')
     .example('pnpm ops mutation:update-baseline --dry-run')
     .action(async (options: { baseline: string; dryRun?: boolean }) => {
-      const { runMutationUpdateBaseline } = await import('../test/mutation-check.js');
+      const { runMutationUpdateBaseline } = await import('../mutation/mutation-check.js');
       runMutationUpdateBaseline(options);
     });
 
@@ -87,7 +88,7 @@ export function registerTestCommands(cli: CAC): void {
     .option('--output <path>', 'Output file path')
     .example('pnpm ops test:generate-schema')
     .action(async (options: { output?: string }) => {
-      const { generateSchema } = await import('../test/generate-schema.js');
+      const { generateSchema } = await import('../testing/generate-schema.js');
       await generateSchema(options);
     });
 
@@ -110,7 +111,7 @@ function registerTestLaneCommand(cli: CAC): void {
     .example('pnpm ops test:lane')
     .example('pnpm ops test:lane --provision')
     .action(async (options: { provision?: boolean }) => {
-      const { runTestLane } = await import('../test/test-lane.js');
+      const { runTestLane } = await import('../testing/test-lane.js');
       runTestLane({ provision: options.provision });
     });
 }
@@ -134,7 +135,7 @@ function registerAuditAndTierCommands(cli: CAC): void {
         category?: string;
         verbose?: boolean;
       }) => {
-        const { auditUnified } = await import('../test/audit-unified.js');
+        const { auditUnified } = await import('../audits/audit-unified.js');
 
         // Validate category option
         const category = options.category as 'services' | 'contracts' | undefined;
@@ -163,7 +164,7 @@ function registerAuditAndTierCommands(cli: CAC): void {
     .option('--summary', 'Emit only the informational JSONL summary line')
     .example('pnpm ops test:tiers')
     .action(async (options: { summary?: boolean }) => {
-      const { runTierReport } = await import('../test/tier-report.js');
+      const { runTierReport } = await import('../testing/tier-report.js');
       await runTierReport({ summary: options.summary });
     });
 
@@ -176,7 +177,7 @@ function registerAuditAndTierCommands(cli: CAC): void {
     .action(async (options: { update?: boolean; strict?: boolean }) => {
       console.warn('⚠️  DEPRECATED: Use "pnpm ops test:audit --category=contracts"\n');
 
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const passed = await auditUnified({
         update: options.update,
         strict: options.strict,
@@ -196,7 +197,7 @@ function registerAuditAndTierCommands(cli: CAC): void {
     .action(async (options: { update?: boolean; strict?: boolean }) => {
       console.warn('⚠️  DEPRECATED: Use "pnpm ops test:audit --category=services"\n');
 
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const passed = await auditUnified({
         update: options.update,
         strict: options.strict,

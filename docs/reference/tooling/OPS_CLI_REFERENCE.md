@@ -492,13 +492,13 @@ Ratchet audits to enforce test coverage (CI runs these automatically):
 - Use `--update` to accept current state after closing gaps
 - Use `--strict` to see ALL gaps (existing + new)
 
-**Drift detection (Layer 3):** `test:audit` hard-fails when the baseline's stored `configHash` doesn't match the current measurement-affecting config. Bumping `TEST_AUDIT_IMPL_VERSION` (in `packages/tooling/src/test/audit-version.ts`) invalidates baselines and forces an explicit `--update` refresh. The `--update` path is the only sanctioned way to refresh the meta block; hand-editing the baseline JSON skips meta updates and produces subtle staleness.
+**Drift detection (Layer 3):** `test:audit` hard-fails when the baseline's stored `configHash` doesn't match the current measurement-affecting config. Bumping `TEST_AUDIT_IMPL_VERSION` (in `packages/tooling/src/audits/audit-version.ts`) invalidates baselines and forces an explicit `--update` refresh. The `--update` path is the only sanctioned way to refresh the meta block; hand-editing the baseline JSON skips meta updates and produces subtle staleness.
 
 See `tzurot-testing` skill for chip-away workflow details and [`docs/reference/audit-enforcement.md`](../audit-enforcement.md) for the audit-tool infrastructure.
 
 ## Mutation-Score Commands
 
-Stryker ratchet over the tracked packages (`MUTATED_PACKAGES` in `packages/tooling/src/test/mutation-check.ts`):
+Stryker ratchet over the tracked packages (`MUTATED_PACKAGES` in `packages/tooling/src/mutation/mutation-check.ts`):
 
 | Command                                   | Description                                                                                                                                                      |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

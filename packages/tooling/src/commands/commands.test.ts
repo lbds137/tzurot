@@ -22,7 +22,7 @@ vi.mock('../deployment/logs.js', () => ({
   fetchLogs: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../test/audit-unified.js', () => ({
+vi.mock('../audits/audit-unified.js', () => ({
   auditUnified: vi.fn().mockReturnValue(true),
 }));
 
@@ -194,7 +194,7 @@ describe('command handlers', () => {
   describe('test commands', () => {
     it('should call auditUnified for test:audit command', async () => {
       const { registerTestCommands } = await import('./test.js');
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const cli = cac('test');
       registerTestCommands(cli);
 
@@ -207,7 +207,7 @@ describe('command handlers', () => {
 
     it('should call auditUnified with --category=services', async () => {
       const { registerTestCommands } = await import('./test.js');
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const cli = cac('test');
       registerTestCommands(cli);
 
@@ -222,7 +222,7 @@ describe('command handlers', () => {
 
     it('should call auditUnified with --strict flag', async () => {
       const { registerTestCommands } = await import('./test.js');
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const cli = cac('test');
       registerTestCommands(cli);
 
@@ -235,7 +235,7 @@ describe('command handlers', () => {
 
     it('should call auditUnified with --update flag', async () => {
       const { registerTestCommands } = await import('./test.js');
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const cli = cac('test');
       registerTestCommands(cli);
 
@@ -248,7 +248,7 @@ describe('command handlers', () => {
 
     it('should call deprecated test:audit-contracts and delegate to auditUnified', async () => {
       const { registerTestCommands } = await import('./test.js');
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const cli = cac('test');
       registerTestCommands(cli);
 
@@ -263,7 +263,7 @@ describe('command handlers', () => {
 
     it('should call deprecated test:audit-services and delegate to auditUnified', async () => {
       const { registerTestCommands } = await import('./test.js');
-      const { auditUnified } = await import('../test/audit-unified.js');
+      const { auditUnified } = await import('../audits/audit-unified.js');
       const cli = cac('test');
       registerTestCommands(cli);
 

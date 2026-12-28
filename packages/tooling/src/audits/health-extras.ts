@@ -25,13 +25,13 @@ import { resolve } from 'node:path';
 import { loadJscpdReport, filterReport } from '../cpd/postFilter.js';
 import { parseLinesBaseline, DEFAULT_LINES_BASELINE_PATH } from './lines-check.js';
 import { measureSurfaces, trackedSurfaceNames, type SurfaceMeasurement } from './lines-surfaces.js';
-import { parseMutationBaseline } from '../test/mutation-check.js';
+import { parseMutationBaseline } from '../mutation/mutation-check.js';
 import { RAW_CONTENT_ALLOWLIST, rawContentBudgetTotal } from '../eslint/raw-content-allowlist.js';
 import {
   ENTITY_GLYPH_ALLOWLIST,
   entityGlyphBudgetTotal,
 } from '../eslint/entity-glyph-allowlist.js';
-import { loadUnifiedBaseline, collectUnifiedAuditData } from '../test/audit-unified.js';
+import { loadUnifiedBaseline, collectUnifiedAuditData } from './audit-unified.js';
 import { scanDocsOrphans, type DocsOrphanResult } from './docs-orphan-scan.js';
 
 /** One security metric, degraded independently of its siblings. */

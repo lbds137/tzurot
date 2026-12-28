@@ -71,7 +71,7 @@ export function createTestPGlite(): PGlite {
  * Load the pre-generated PGLite schema SQL.
  * This SQL is generated from Prisma schema using `prisma migrate diff`
  * plus a sweep of migration SQL for CHECK constraints (see
- * `packages/tooling/src/test/generate-schema.ts`).
+ * `packages/tooling/src/testing/generate-schema.ts`).
  * Regenerate with: pnpm ops test:generate-schema
  */
 export function loadPGliteSchema(): string {

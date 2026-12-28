@@ -251,7 +251,7 @@ describe('audit-canary: mutation:check', () => {
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { runMutationCheck, getMutationConfigFingerprint } =
-      await import('../test/mutation-check.js');
+      await import('../mutation/mutation-check.js');
     const { buildBaselineMeta, hashConfigSlice } = await import('./baseline-meta.js');
 
     // The fixture report is the static DO-NOT-FIX artifact (score 50%). The

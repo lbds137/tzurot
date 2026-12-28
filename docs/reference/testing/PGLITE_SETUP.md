@@ -88,4 +88,4 @@ afterAll(async () => {
 
 - Setup: `packages/test-utils/src/setup-pglite.ts`
 - Schema: `packages/test-utils/schema/pglite-schema.sql`
-- Generator: `packages/tooling/src/test/generate-schema.ts` (invoked via `pnpm ops test:generate-schema`)
+- Generator: `packages/tooling/src/testing/generate-schema.ts` (invoked via `pnpm ops test:generate-schema`)

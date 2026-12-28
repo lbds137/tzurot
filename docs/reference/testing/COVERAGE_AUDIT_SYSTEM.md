@@ -203,5 +203,5 @@ pnpm ops test:audit-services
 ## Related Files
 
 - Unified baseline: `test-coverage-baseline.json`
-- Audit implementation: `packages/tooling/src/test/audit-unified.ts`
+- Audit implementation: `packages/tooling/src/audits/audit-unified.ts`
 - CLI commands: `packages/tooling/src/commands/test.ts`
