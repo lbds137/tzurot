@@ -304,7 +304,7 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     reads: STRYKER_CONFIGS,
     why: 'probes packages/* and services/* for stryker.config.mjs; the inventory test pins the set',
   },
-  'test/tier-report.ts': { exempt: EXEMPT.source },
+  'testing/tier-report.ts': { exempt: EXEMPT.source },
   'topology/coverageTopology.ts': {
     reads: [
       'services/api-gateway/src',

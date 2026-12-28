@@ -49,7 +49,7 @@ describe('evaluateMutationGate', () => {
     '.npmrc',
     '.github/workflows/ci.yml',
     '.github/baselines/mutation-baseline.json',
-    'packages/tooling/src/test/mutation-check.ts',
+    'packages/tooling/src/mutation/mutation-check.ts',
     'packages/tooling/src/commands/test.ts',
     'tsconfig.base.json',
   ])('runs on global trigger %s even with no affected packages', file => {

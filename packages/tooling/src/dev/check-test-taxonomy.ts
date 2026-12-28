@@ -27,7 +27,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CANONICAL_TEST_TIERS } from '../test/test-tiers.js';
+import { CANONICAL_TEST_TIERS } from '../testing/test-tiers.js';
 
 /** Repo-relative path to the canonical-taxonomy doc (the single source). */
 const CANONICAL_DOC = 'docs/reference/guides/TESTING.md';

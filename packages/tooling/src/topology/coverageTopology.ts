@@ -30,8 +30,8 @@ import { resolve, dirname, join } from 'node:path';
 
 import { ROUTE_MANIFEST } from '@tzurot/clients';
 import { JobType } from '@tzurot/common-types/constants/queue';
-import { findFiles, fileExists, readFile } from '../test/audit-utils.js';
-import type { TestTier } from '../test/test-tiers.js';
+import { findFiles, fileExists, readFile } from '../audits/audit-utils.js';
+import type { TestTier } from '../testing/test-tiers.js';
 import { fileImportsSymbol } from './importAssertions.js';
 
 /** How a surface's contract coverage is provided. */

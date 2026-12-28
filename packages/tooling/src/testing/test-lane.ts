@@ -67,7 +67,7 @@ export function provisionLaneDatabase(dbName: string): { created: boolean } {
         '-U',
         POSTGRES_USER,
         '-tAc',
-        // validateIntegrationDbName above restricts dbName to /^[a-z0-9_]+$/ (`packages/tooling/src/test/test-lane.test.ts`).
+        // validateIntegrationDbName above restricts dbName to /^[a-z0-9_]+$/ (`packages/tooling/src/testing/test-lane.test.ts`).
         `SELECT 1 FROM pg_database WHERE datname = '${dbName}'`,
       ],
       { encoding: 'utf-8' }

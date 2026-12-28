@@ -31,12 +31,12 @@ lists every declaration. `--format md` is the LLM-consumable form;
 package; `pnpm ops mutation:check --summary` is the CI gate;
 `pnpm ops mutation:update-baseline` is the only sanctioned refresh and needs a
 fresh LOCAL report for EVERY tracked package. Tracked set: `MUTATED_PACKAGES`
-(`packages/tooling/src/test/mutation-check.ts`). On a genuine score drop,
+(`packages/tooling/src/mutation/mutation-check.ts`). On a genuine score drop,
 close the test gaps — never hand-edit the baseline. Measurement-basis refreshes
 (tool/impl bump, package onboarding) state per-package deltas in the PR.
 `ignoreStatic` stays OFF. Services are not per-PR viable (30-70min); don't
 re-attempt without new data. Adding a package: 4-step checklist in
-`packages/tooling/src/test/mutation-check.WHY.md` § Onboarding.
+`packages/tooling/src/mutation/mutation-check.WHY.md` § Onboarding.
 
 ## Test Audits
 
@@ -44,7 +44,7 @@ re-attempt without new data. Adding a package: 4-step checklist in
 sanctioned baseline refresh, run only after closing coverage gaps behind a
 genuine drop or for a measurement-basis change (tool bump, package onboarding,
 or a `TEST_AUDIT_IMPL_VERSION` bump in
-`packages/tooling/src/test/audit-version.ts`), with per-package deltas stated in
+`packages/tooling/src/audits/audit-version.ts`), with per-package deltas stated in
 the PR. Bump `TEST_AUDIT_IMPL_VERSION` whenever measurement-affecting logic
 changes.
 
