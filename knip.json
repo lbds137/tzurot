@@ -7,13 +7,18 @@
       "vitest": false
     },
     "services/bot-client": {
-      "entry": ["src/**/*.test.ts", "src/commands/*.ts", "src/commands/*/index.ts"]
+      "entry": [
+        "src/**/*.test.ts",
+        "src/test/setup.ts",
+        "src/commands/*.ts",
+        "src/commands/*/index.ts"
+      ]
     },
     "services/api-gateway": {
-      "entry": ["src/**/*.test.ts"]
+      "entry": ["src/**/*.test.ts", "src/test/setup.ts"]
     },
     "services/ai-worker": {
-      "entry": ["src/**/*.test.ts", "src/scripts/*.ts"],
+      "entry": ["src/**/*.test.ts", "src/test/setup.ts", "src/scripts/*.ts"],
       "ignoreDependencies": ["langchain", "onnxruntime-node"]
     },
     "services/website": {
@@ -71,7 +76,6 @@
   "ignore": [
     "tzurot-legacy/**",
     "**/vitest.config.ts",
-    "**/test/setup.ts",
     "**/__mocks__/**",
     "audit.config.ts",
     "**/test-fixtures/audit-canaries/**"
