@@ -281,6 +281,7 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
       'no All files summary row in Stryker output (no JSON report was written)'
     );
   }
+  // Exact phrase verified in @stryker-mutator/core 10 (dist/src/fs/project.js:44, Project.logFiles).
   if (stdout.includes('No files found for mutation')) {
     return {
       plan,
@@ -373,7 +374,7 @@ function printNoPlansOutcome(base: string, skippedPackages: boolean, dirtySource
       `⚠ test:mutation-scoped: changed files vs ${base} sit only in skipped packages, so nothing was checked — this is not a pass`
     );
     if (dirtySources.length > 0) {
-      console.error(
+      console.log(
         `⚠ working tree has staged or uncommitted edits in ${dirtySources.join(', ')} — committed ${base}...HEAD only was checked`
       );
     }

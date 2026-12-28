@@ -128,7 +128,7 @@ describe('extractStdoutTail', () => {
 
   it('returns undefined when stdout is missing, non-text, or blank', () => {
     expect(extractStdoutTail(new Error('boom'))).toBeUndefined();
-    expect(extractStdoutTail({ stdout: '\n  \n' })).not.toBeUndefined();
+    expect(extractStdoutTail({ stdout: '\n  \n' })).toBeUndefined();
     expect(extractStdoutTail({ stdout: '\n\n' })).toBeUndefined();
     expect(extractStdoutTail({ stdout: 123 })).toBeUndefined();
     expect(extractStdoutTail(null)).toBeUndefined();
