@@ -39,12 +39,32 @@ so a real session/token layer resolving to an internal user UUID must land
 BEFORE any public route tree mounts, and the CORS/error-verbosity/route-mount
 review in the brief's risk 6 belongs here rather than at the end.
 
+**Owner sign-in design direction (2026-12-28; direction only, not scheduled or
+approved to build):**
+
+- Sign in through Discord, Google, and Machloket; Tzurot stores no passwords.
+- One person may link more than one provider so losing one does not lock them
+  out.
+- Accounts are linked only by signing in to both providers, never by matching
+  email addresses.
+- Discord goes first, because users are already keyed by their Discord id.
+- Machloket's sign-in flow for outside apps has not yet been tested against an
+  external app and still needs to be verified.
+
 ## Phase 1 — solo web fallback
 
 Minimal chat frontend, one user, fresh conversations only (no Discord history
 binding yet). Proves the job pipeline is genuinely platform-free — ai-worker
-already imports no discord.js. Not Discord OAuth: the whole point is surviving
-Discord account loss.
+already imports no discord.js. ~~Not Discord OAuth: the whole point is surviving
+Discord account loss.~~ *(Outdated as of 2026-12-28: see note below and the
+Phase 0 sign-in direction above.)*
+
+**Update (2026-12-28; direction only, no go to build, no priority or date):**
+Surviving the loss of a Discord account is now covered elsewhere (Machloket),
+so the web page is no longer a safety measure — it is a nice extra for anyone
+who wants to chat outside Discord or Machloket. **Open design question:** Phase
+1 above is scoped to one user only; whether chatting outside Discord or
+Machloket should cover other users too remains open.
 
 ## Phase 2 — platform-neutral identity and conversation keys
 

@@ -1,11 +1,10 @@
 ---
 id: TASK-2014
 title: Pin every GitHub Action to a full commit SHA
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-28T13:21:02Z'
-updated_date: '2026-12-28T23:23:10Z'
+updated_date: '2026-12-28T23:56:27Z'
 labels:
   - area:ci
   - size:S
@@ -24,3 +23,9 @@ What: replace each tag with the SHA it resolves to and keep the version in a tra
 
 Acceptance: that listing shows no line without a 40-character SHA, CI is green, and Deck Platform is told once the pins are on main. The GitHub setting that enforces pins stays off until then; turning it on is the owner decision.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3175 (134097eba, all 45 uses: lines across .github/ now pinned to 40-char commit SHAs; 7 in claude workflows were already pinned). Notify Deck Platform once pins reach main on next release.
+<!-- SECTION:NOTES:END -->
