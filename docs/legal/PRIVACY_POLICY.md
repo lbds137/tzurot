@@ -14,7 +14,7 @@ Tzurot is a Discord bot that lets you talk with AI characters. It is operated by
 
 **Server membership details.** For servers where you talk with characters, the bot keeps your last-observed role names, role color, and join date, used to describe conversation participants to the AI consistently between messages. These are deleted with your account.
 
-**People nearby.** If you have never used the bot, speaking in a channel it can read does not give you an account, unless a character replies to you (in some channels a character replies to every message). Characters can still see your recent messages and display name there as part of the conversation, which is sent to the AI provider that writes the reply. Voice messages posted in those channels may be transcribed. If you have an account but have not talked with a character in the conversation, characters get your messages, name and pronouns, but not your description, timezone or server details.
+**People nearby.** If you have never used the bot, speaking in a channel it can read does not give you an account, unless a character replies to you (in some channels a character replies to every message). Characters can still see your recent messages and display name there as part of the conversation, which is sent to the AI provider that writes the reply. Images you post there may be described by an AI model. Voice messages may be transcribed by our own voice engine or by the voice provider chosen by the person the character is replying to. Your messages can also appear in that person's diagnostic log for 7 days, and what the character remembers about the conversation may mention them. If you have an account but have not talked with a character in the conversation, characters get your messages, name and pronouns, but not your description, timezone or server details.
 
 **Memories and facts.** The bot builds long-term memory for characters: conversation summaries and short factual statements extracted from what is said (for example, "this user's cat is named Miso"), stored with embeddings for retrieval. These are derived from your messages and are about you. Each conversation memory also keeps the character's reasoning text for that reply when the model produced one (which may paraphrase other messages from the conversation it was replying to), so it outlives the 30-day history sweep; it is never shown to the character, and you can read it in `/memory` and in your data export. What you tell a character in one place, such as a DM, can come up when you talk to the same character somewhere else, such as a server.
 
@@ -78,9 +78,10 @@ One narrow exception to the notice: accounts with no sign of direct use. If
 your row shows no trace of actually using the bot — no conversations with its
 characters, no characters or personas you created, no keys or notification
 settings you configured — it holds nothing you made, and it is removed without notice once
-inactive. Such rows usually exist only because you spoke in a channel the bot
-could see. There is nothing to export, and a deletion notice from a bot you
-never really used would be noise, not information.
+inactive. Such rows usually exist only because a character replied to you in a
+channel, or because you spoke in a channel the bot could see back when that
+alone created an account. There is nothing to export, and a deletion notice from
+a bot you never really used would be noise, not information.
 
 Erasure is complete — everything `/settings data delete` removes, this removes.
 As with self-serve deletion, a character you created that **other users have
@@ -96,6 +97,10 @@ We keep a record that an erasure happened (your Discord ID, the date, and how
 many rows were removed) so we can answer questions about it. That record
 contains no message content, memories, or character definitions.
 
+If you have been blocked from using the bot, the block and your Discord ID are
+kept after your account is deleted, so that deleting an account does not lift a
+block.
+
 ## Where your data goes (third parties)
 
 Your conversation content is sent to AI providers to generate responses. Which provider depends on your configuration:
@@ -103,7 +108,7 @@ Your conversation content is sent to AI providers to generate responses. Which p
 - **OpenRouter** — the primary AI provider (a router across many models). Receives the assembled conversation context (character definition, recent history, retrieved memories, your message, and any images) when it generates a response.
 - **z.ai** — an alternative AI provider. Receives the same class of conversation context when it generates a response. Free-tier requests are served by OpenRouter or z.ai depending on operator configuration and available capacity at the time.
 - **z.ai (memory summaries)** — memories may also be sent to z.ai asynchronously, after a conversation, to produce the short summaries the bot recalls instead of the full text. The same z.ai API terms apply.
-- **Mistral / ElevenLabs** — optional voice providers, used only if you connect your own key. Each can provide both transcription (receiving your voice messages and the audio files you attach) and speech synthesis (receiving the character's response text), and both can receive your uploaded voice-reference audio for voice cloning.
+- **Mistral / ElevenLabs** — optional voice providers, used only when someone connects their own key. Each can provide both transcription (receiving that person's voice messages and the audio files they attach, and voice messages from people nearby when a character replies to that person) and speech synthesis (receiving the character's response text), and both can receive your uploaded voice-reference audio for voice cloning.
 - **PluralKit** — a separate Discord bot that some people use to post under other names; it replaces their message with a new post. If a message the bot stored disappears and PluralKit may have replaced it, the bot may ask PluralKit's public API about it, so the conversation and its memory can be kept. The bot sends only a Discord message ID: that of a post that could be the replacement or, if none is confirmed, that of the message that disappeared. If the answer isn't clear, it asks again about every hour. A message that turns out not to be replaced, or still has no answer after about a day, is forgotten along with its memory. PluralKit's answer also includes the Discord account that wrote the message and any details of their PluralKit profile that aren't private; the bot uses only the two message IDs and doesn't store or log the rest. This can happen whether or not you use PluralKit.
 - **Self-hosted voice engine** — the default voice pipeline runs on our own infrastructure, not a third party: your voice messages and attached audio files are transcribed and response audio is synthesized there.
 - **Railway** — hosts the bot's services and databases. All stored data described above lives there.
