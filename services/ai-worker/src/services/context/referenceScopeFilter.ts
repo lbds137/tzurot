@@ -27,6 +27,24 @@ export function isDmChannelScope(serverId: string | null | undefined): boolean {
 }
 
 /**
+ * The storage scope for a turn's references, or `undefined` without a channel.
+ *
+ * Shared by the reference write (`persistBuiltReferences`) and the memory
+ * storage text (`ConversationInputProcessor`), so the two stores decide "which
+ * quotes persist" from one definition and cannot drift apart. `undefined` means
+ * nothing is stored: a reference with no channel to scope it against is dropped.
+ */
+export function channelReferenceScopeFor(turn: {
+  channelId?: string;
+  serverId?: string;
+}): ChannelReferenceScope | undefined {
+  if (turn.channelId === undefined || turn.channelId.length === 0) {
+    return undefined;
+  }
+  return { channelId: turn.channelId, isDm: isDmChannelScope(turn.serverId) };
+}
+
+/**
  * Scope stored references to same-channel messages in guild channels.
  *
  * DM channels return `references` unchanged. Guild channels retain only

@@ -372,7 +372,13 @@ export interface ProcessedInputs {
   processedAttachments: ProcessedAttachment[];
   userMessage: string;
   referencedMessagesDescriptions: string | undefined;
+  /** Feeds the retrieval query only; never written to memory (see the storage field). */
   referencedMessagesTextForSearch: string | undefined;
+  /**
+   * The quotes memory may store: the same channel scope the reference write
+   * applies. Kept apart from the search text, which carries every quote.
+   */
+  referencedMessagesTextForStorage: string | undefined;
   searchQuery: string;
   /**
    * The turn's references in durable form, for the trigger history row. Empty

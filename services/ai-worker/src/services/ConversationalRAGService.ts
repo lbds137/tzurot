@@ -347,7 +347,7 @@ export class ConversationalRAGService {
             personalityId: personality.id,
             contentForStorage: budgetResult.contentForStorage,
             responseContent: finalContent,
-            referencedMessagesTextForSearch: inputs.referencedMessagesTextForSearch,
+            referencedMessagesTextForStorage: inputs.referencedMessagesTextForStorage,
             thinkingContent: modelResult.thinkingContent,
           })) ?? undefined;
         if (deferredMemoryData !== undefined) {
@@ -363,7 +363,7 @@ export class ConversationalRAGService {
           context,
           contentForStorage: budgetResult.contentForStorage,
           responseContent: finalContent,
-          referencedMessagesTextForSearch: inputs.referencedMessagesTextForSearch,
+          referencedMessagesTextForStorage: inputs.referencedMessagesTextForStorage,
           thinkingContent: modelResult.thinkingContent,
         });
       }

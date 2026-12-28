@@ -2158,6 +2158,89 @@ describe('ReferencedMessageFormatter', () => {
     });
   });
 
+  describe('storageText (the memory storage rendering)', () => {
+    const TURN_CHANNEL = 'chan-A';
+
+    function makeRef(overrides: Partial<ReferencedMessage> = {}): ReferencedMessage {
+      return {
+        referenceNumber: 1,
+        discordMessageId: 'msg-123',
+        discordUserId: 'user-123',
+        authorUsername: 'testuser',
+        authorDisplayName: 'Test User',
+        content: 'quote text',
+        embeds: '',
+        timestamp: '2025-12-06T00:00:00Z',
+        locationContext: '<location type="guild"/>',
+        ...overrides,
+      };
+    }
+
+    const mixedRefs = (): ReferencedMessage[] => [
+      makeRef({ referenceNumber: 1, sourceChannelId: TURN_CHANNEL, content: 'same channel' }),
+      makeRef({ referenceNumber: 2, sourceChannelId: 'chan-B', content: 'other channel' }),
+      makeRef({ referenceNumber: 3, content: 'no source channel' }),
+    ];
+
+    it('keeps only the same-channel quotes in a server turn, while searchText keeps all', async () => {
+      const result = await formatter.formatReferencedMessages(
+        mixedRefs(),
+        mockPersonality,
+        false,
+        undefined,
+        { storageScope: { channelId: TURN_CHANNEL, isDm: false } }
+      );
+
+      expect(result.searchText).toBe('same channel\n\nother channel\n\nno source channel');
+      expect(result.storageText).toBe('same channel');
+    });
+
+    it('keeps every quote in a DM turn, in both renderings', async () => {
+      const result = await formatter.formatReferencedMessages(
+        mixedRefs(),
+        mockPersonality,
+        false,
+        undefined,
+        { storageScope: { channelId: TURN_CHANNEL, isDm: true } }
+      );
+
+      expect(result.storageText).toBe(result.searchText);
+      expect(result.storageText).toBe('same channel\n\nother channel\n\nno source channel');
+    });
+
+    it('is empty when no storage scope is threaded (fails closed)', async () => {
+      const result = await formatter.formatReferencedMessages(mixedRefs(), mockPersonality);
+
+      expect(result.searchText).toBe('same channel\n\nother channel\n\nno source channel');
+      expect(result.storageText).toBe('');
+    });
+
+    it('keeps a deduplicated and a forwarded quote from the same channel', async () => {
+      const result = await formatter.formatReferencedMessages(
+        [
+          makeRef({
+            referenceNumber: 1,
+            sourceChannelId: TURN_CHANNEL,
+            content: 'capped copy',
+            isDeduplicated: true,
+          }),
+          makeRef({
+            referenceNumber: 2,
+            sourceChannelId: TURN_CHANNEL,
+            content: 'forwarded quote',
+            isForwarded: true,
+          }),
+        ],
+        mockPersonality,
+        false,
+        undefined,
+        { storageScope: { channelId: TURN_CHANNEL, isDm: false } }
+      );
+
+      expect(result.storageText).toBe('capped copy\n\nforwarded quote');
+    });
+  });
+
   /**
    * Enrichment traceability — the economic invariant: PAID WORK MUST APPEAR.
    *

@@ -19,6 +19,7 @@ import {
   type ProcessedAttachment,
 } from './MultimodalProcessor.js';
 import { extractRecentHistoryWindow } from './RAGUtils.js';
+import { channelReferenceScopeFor } from './context/referenceScopeFilter.js';
 import { shouldFoldSearchQuery } from './prompt/queryFoldGate.js';
 import {
   buildHistoryEntryIndex,
@@ -35,6 +36,13 @@ import type {
 } from './ConversationalRAGTypes.js';
 
 const logger = createLogger('ConversationInputProcessor');
+
+/**
+ * A stub-only reference renders no text, so an empty string must count as no text.
+ */
+function nonEmptyText(text: string | undefined): string | undefined {
+  return text !== undefined && text.length > 0 ? text : undefined;
+}
 
 /**
  * The key provenance + routing opt-out `describeImage` gates on, taken from the
@@ -288,15 +296,19 @@ export class ConversationInputProcessor {
               // This turn's user zone, so a quote's timestamp renders in the
               // same zone as the rest of the prompt.
               timezone: context.userTimezone,
+              // Same scope the reference write uses, so the memory's stored
+              // quotes match the history row's stored quotes.
+              storageScope: channelReferenceScopeFor(context),
             }
           )
         : undefined;
     const referencedMessagesDescriptions = formattedReferences?.formatted;
 
-    const referencedMessagesTextForSearch =
-      formattedReferences !== undefined && formattedReferences.searchText.length > 0
-        ? formattedReferences.searchText
-        : undefined;
+    const referencedMessagesTextForSearch = nonEmptyText(formattedReferences?.searchText);
+    // Memory storage text: only the quotes the history row keeps. Kept apart
+    // from the search text above so a cross-channel quote can still steer this
+    // turn's retrieval without being written into the stored memory.
+    const referencedMessagesTextForStorage = nonEmptyText(formattedReferences?.storageText);
 
     // Build the search query for memory retrieval. The recent conversation
     // window is folded in ONLY when the unfolded query is content-poor: the
@@ -324,6 +336,7 @@ export class ConversationInputProcessor {
       userMessage,
       referencedMessagesDescriptions,
       referencedMessagesTextForSearch,
+      referencedMessagesTextForStorage,
       searchQuery,
       durableReferences: formattedReferences?.durable ?? [],
     };

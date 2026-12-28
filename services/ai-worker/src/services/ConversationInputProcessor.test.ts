@@ -77,6 +77,7 @@ describe('ConversationInputProcessor', () => {
       formatReferencedMessages: vi.fn().mockResolvedValue({
         formatted: '<references>formatted</references>',
         searchText: 'reference text for search',
+        storageText: 'reference text for storage',
         durable: [{ discordMessageId: 'ref-1', content: 'SENTINEL_DURABLE_REFERENCE' }],
       }),
     } as unknown as ReferencedMessageFormatter;
@@ -392,6 +393,7 @@ describe('ConversationInputProcessor', () => {
           // chat log has no copy of it to defer to.
           carriedByChatLog: new Map(),
           realMessagesEnabled: false,
+          storageScope: { channelId: 'channel-123', isDm: false },
         }
       );
       expect(result.referencedMessagesDescriptions).toBe('<references>formatted</references>');
@@ -559,6 +561,52 @@ describe('ConversationInputProcessor', () => {
       expect(result.referencedMessagesTextForSearch).toBe('reference text for search');
     });
 
+    it('keeps another channel quote in the search query but not in the memory storage text', async () => {
+      (
+        mockReferencedMessageFormatter.formatReferencedMessages as ReturnType<typeof vi.fn>
+      ).mockResolvedValueOnce({
+        formatted: '<references>formatted</references>',
+        searchText: 'same channel quote\n\nother channel quote',
+        storageText: 'same channel quote',
+        durable: [],
+      });
+      const referencedMessages: ReferencedMessage[] = [
+        {
+          referenceNumber: 1,
+          discordMessageId: 'msg1',
+          discordUserId: 'user1',
+          authorUsername: 'user1',
+          authorDisplayName: 'User One',
+          content: 'same channel quote',
+          embeds: '',
+          timestamp: '2025-01-01T00:00:00Z',
+          locationContext: '<location/>',
+        },
+      ];
+      const context = createMockContext({ referencedMessages });
+
+      const result = await processor.processInputs(mockPersonality, mockMessage, context, {
+        realMessagesEnabled: false,
+        isGuestMode: false,
+      });
+
+      expect(result.referencedMessagesTextForSearch).toBe(
+        'same channel quote\n\nother channel quote'
+      );
+      expect(result.referencedMessagesTextForStorage).toBe('same channel quote');
+      // The storage scope is this turn's channel, the same one the reference
+      // write uses (createMockContext: a guild channel, so not a DM).
+      expect(mockReferencedMessageFormatter.formatReferencedMessages).toHaveBeenCalledWith(
+        referencedMessages,
+        mockPersonality,
+        false,
+        undefined,
+        expect.objectContaining({
+          storageScope: { channelId: 'channel-123', isDm: false },
+        })
+      );
+    });
+
     it('contributes NOTHING to search when the reference yields empty searchText (stub-only reply)', async () => {
       // A reply to the bot's own message dedups to a content-less stub: the
       // prompt still carries the quote block, but the search query must not —
@@ -566,7 +614,11 @@ describe('ConversationInputProcessor', () => {
       // instruction boilerplate into every reply-shaped embedding query.
       (
         mockReferencedMessageFormatter.formatReferencedMessages as ReturnType<typeof vi.fn>
-      ).mockResolvedValue({ formatted: '<references>stub only</references>', searchText: '' });
+      ).mockResolvedValue({
+        formatted: '<references>stub only</references>',
+        searchText: '',
+        storageText: '',
+      });
       const referencedMessages: ReferencedMessage[] = [
         {
           referenceNumber: 1,
@@ -698,6 +750,7 @@ describe('ConversationInputProcessor', () => {
           allPersonalityNames: new Set(['Test Bot']),
           carriedByChatLog: new Map(),
           realMessagesEnabled: false,
+          storageScope: { channelId: 'channel-123', isDm: false },
         }
       );
     });

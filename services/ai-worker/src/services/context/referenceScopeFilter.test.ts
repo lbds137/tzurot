@@ -6,6 +6,7 @@ import type {
 } from '@tzurot/common-types/types/conversationMessage';
 import type { StoredReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import {
+  channelReferenceScopeFor,
   filterChannelScopedReferences,
   filterCrossChannelGroupReferences,
   filterHistoryMessageReferences,
@@ -244,6 +245,27 @@ describe('filterCrossChannelGroupReferences', () => {
     });
     expect(result[1].messages[0].messageMetadata).toEqual({
       referencedMessages: [dmOtherRef, dmLegacyRef],
+    });
+  });
+});
+
+describe('channelReferenceScopeFor', () => {
+  it('returns undefined without a channel, so nothing is storable', () => {
+    expect(channelReferenceScopeFor({ serverId: 'guild-1' })).toBeUndefined();
+    expect(channelReferenceScopeFor({ channelId: '', serverId: 'guild-1' })).toBeUndefined();
+  });
+
+  it('scopes a guild channel to its own channel id', () => {
+    expect(channelReferenceScopeFor({ channelId: 'chan-1', serverId: 'guild-1' })).toEqual({
+      channelId: 'chan-1',
+      isDm: false,
+    });
+  });
+
+  it('marks a channel without a server as a DM', () => {
+    expect(channelReferenceScopeFor({ channelId: 'dm-1' })).toEqual({
+      channelId: 'dm-1',
+      isDm: true,
     });
   });
 });
