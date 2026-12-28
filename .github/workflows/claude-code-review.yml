@@ -459,7 +459,7 @@ jobs:
 
             The PR's title, description and earlier discussion are in `.review-context/discussion.md`, and its diff is in `.review-context/diff.patch`; read both files. `.review-context/history.txt` lists recent base-branch commits for the first 30 changed files. Read the whole diff, in parts with offset and limit if it is long. If you could not read all of it, say so and end with the BLOCK verdict. The `gh` command is not available to you.
 
-            Leave your review as a comment on the PR: write the text to `.review-context/review.md` with the Write tool, then run `post-review` with your Bash tool, as a command of exactly `post-review` with no arguments and nothing before or after it. Post a comment even if everything looks fine; silence is indistinguishable from a failed review.
+            Leave your review as a comment on the PR: write the text to `.review-context/review.md` with the Write tool, then run `post-review` with your Bash tool, as a command of exactly `post-review` with no arguments and nothing before or after it. Post a comment even if everything looks fine; silence is indistinguishable from a failed review. Post ONE complete comment — never post test probes or partial fragments.
 
             Your tools are Read, Grep, Glob, Write and Bash. Search with Grep and Glob. For lines of context around a match use Grep's `-B`, `-A` or `-C` (and `-n` for line numbers); a shell `grep` is refused. Glob cannot start at the repository top, so give it a folder (as in `src/**/*.ts`, or with `path`). Grep's `glob` takes extension forms only (`*.ext`, `**/*.ext`, `*.{a,b}`); otherwise narrow with `path`. The only command Bash runs is `post-review`. Write is only for `.review-context/review.md`; there is no Edit tool, so to change the text, Read the file and Write it again. A refused command does not end the review: get the same thing with Read, Grep or Glob and carry on. The run counts only if `post-review` succeeded, so check its result before you finish; if it has not succeeded, run it.
 
@@ -524,17 +524,26 @@ jobs:
           not allowed
           unauthorized'
           # Prints the first signature from $1 that matches $2, if any. Numeric signatures
-          # match with a whitespace start and a non-alphanumeric end, so a request id that
-          # merely contains the digits (req_429abc, req_01429abc) never counts as its error
-          # class while "HTTP 429" and "error 429." do.
+          # match after start-of-line, whitespace, or a colon (with optional space and quote,
+          # covering compact JSON like status:401 and "status":"401") and before a non-word
+          # boundary, so request ids (req_429abc, req_01429abc, req-429) never match while
+          # "HTTP 429", "error 429.", and {"status":401} do. Returns 0 on match, 1 on no
+          # match, and >1 on grep error.
           sig_matched() {
-            local sig
+            local sig rc
             while IFS= read -r sig; do
               [ -n "$sig" ] || continue
+              rc=0
               case "$sig" in
-                *[!0-9]*) grep -qiF -- "$sig" <<< "$2" && { printf '%s\n' "$sig"; return 0; } ;;
-                *)        grep -qEi -- "(^|[[:space:]])$sig([^0-9A-Za-z]|\$)" <<< "$2" && { printf '%s\n' "$sig"; return 0; } ;;
+                *[!0-9]*) LC_ALL=C grep -qiF -- "$sig" <<< "$2" || rc=$? ;;
+                *)        LC_ALL=C grep -qEi -- "(^|[[:space:]]|:[[:space:]]*\"?)$sig([^0-9A-Za-z_-]|\$)" <<< "$2" || rc=$? ;;
               esac
+              if [ "$rc" -eq 0 ]; then
+                printf '%s\n' "$sig"
+                return 0
+              elif [ "$rc" -gt 1 ]; then
+                return "$rc"
+              fi
             done <<< "$1"
             return 1
           }
@@ -543,23 +552,37 @@ jobs:
             exit 0
           fi
           f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
-          if [ ! -s "$f" ]; then
+          if [ ! -f "$f" ] || [ ! -r "$f" ] || [ ! -s "$f" ]; then
             echo "No readable execution file at $f; not falling back to z.ai."
             exit 0
           fi
-          if ! text=$(jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring' "$f" 2>/dev/null); then
+          if ! text=$(jq -r '[.[]? | select(.type == "result")] | last | select(type == "object" and .is_error == true) | .result // "" | tostring' "$f" 2>/dev/null); then
             echo "The execution file is not the expected JSON; not falling back to z.ai."
+            exit 0
+          fi
+          if [ -z "$text" ]; then
+            echo "No error result text in execution file; not falling back to z.ai."
             exit 0
           fi
           # Auth/config-shaped failures are decided FIRST and never fall back, whatever else
           # the text contains (an auth error whose request id holds "429" is still auth).
-          if auth=$(sig_matched "$AUTH_SIGNS" "$text"); then
+          auth_rc=0
+          auth=$(sig_matched "$AUTH_SIGNS" "$text") || auth_rc=$?
+          if [ "$auth_rc" -eq 0 ]; then
             echo "Auth/config-shaped failure (matched: $auth); not falling back to z.ai. Fix the review setup instead."
             exit 0
+          elif [ "$auth_rc" -gt 1 ]; then
+            echo "Auth signature check errored (exit $auth_rc); not falling back to z.ai."
+            exit 0
           fi
-          if quota=$(sig_matched "$QUOTA_SIGNS" "$text"); then
+          quota_rc=0
+          quota=$(sig_matched "$QUOTA_SIGNS" "$text") || quota_rc=$?
+          if [ "$quota_rc" -eq 0 ]; then
             echo "Quota-shaped failure (matched: $quota); falling back to the z.ai lane."
             echo "fallback=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$quota_rc" -gt 1 ]; then
+            echo "Quota signature check errored (exit $quota_rc); not falling back to z.ai."
             exit 0
           fi
           echo "Failure is not quota-shaped; not falling back to z.ai."
@@ -644,7 +667,8 @@ jobs:
             the Write tool, then run `post-review` (no arguments) with your Bash
             tool. Post a comment EVEN IF everything looks fine — a short
             "holistic release pass, no findings" comment is the expected success
-            output; silence is indistinguishable from a failed review.
+            output; silence is indistinguishable from a failed review. Post ONE
+            complete comment — never post test probes or partial fragments.
 
           # Every tool call passes the review guard. The command wrapper turns any failure, timeout
           # or output other than `ok` into exit 2, which refuses the call.
@@ -731,7 +755,8 @@ jobs:
             the Write tool, then run `post-review` (no arguments) with your Bash
             tool. Post a comment EVEN IF everything looks fine — a short
             "holistic release pass, no findings" comment is the expected success
-            output; silence is indistinguishable from a failed review.
+            output; silence is indistinguishable from a failed review. Post ONE
+            complete comment — never post test probes or partial fragments.
 
             LANE NOTE: This review is running on the z.ai fallback lane (model glm-5.4), the lane this repo keeps so a review still lands when the Anthropic lane is out of quota. The FIRST line of the comment you post must be exactly:
             _This review ran on the z.ai fallback lane (glm-5.4)._
@@ -775,7 +800,7 @@ jobs:
           EXEC_FILE: ${{ steps.claude-review.outputs.execution_file || steps.claude-review-release.outputs.execution_file || steps.claude-review-release-zai.outputs.execution_file }}
         run: |
           f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
-          if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
+          if [ ! -f "$f" ] || [ ! -r "$f" ] || [ ! -s "$f" ]; then echo "No readable execution file at $f."; exit 0; fi
           jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring | .[0:500]' "$f" \
             || echo "The execution file is not the expected JSON."
 
@@ -790,7 +815,7 @@ jobs:
         run: |
           if [ -s .review-context/review.md ]; then echo "review.md: written"; else echo "review.md: absent or empty"; fi
           f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
-          if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
+          if [ ! -f "$f" ] || [ ! -r "$f" ] || [ ! -s "$f" ]; then echo "No readable execution file at $f."; exit 0; fi
           jq -r '
             def first: .[0:4096] | [scan("[^ \t\n]+")][0] // "";
             def tools: ["Bash","Edit","Glob","Grep","LS","MultiEdit","NotebookEdit","Read","Task","TodoWrite","WebFetch","WebSearch","Write"];
@@ -869,7 +894,7 @@ jobs:
 
             The PR's title, description and earlier discussion are in `.review-context/discussion.md`, and its diff is in `.review-context/diff.patch`; read both files. `.review-context/history.txt` lists recent base-branch commits for the first 30 changed files. Read the whole diff, in parts with offset and limit if it is long. If you could not read all of it, say so and end with the BLOCK verdict. The `gh` command is not available to you.
 
-            Leave your review as a comment on the PR: write the text to `.review-context/review.md` with the Write tool, then run `post-review` with your Bash tool, as a command of exactly `post-review` with no arguments and nothing before or after it. Post a comment even if everything looks fine; silence is indistinguishable from a failed review.
+            Leave your review as a comment on the PR: write the text to `.review-context/review.md` with the Write tool, then run `post-review` with your Bash tool, as a command of exactly `post-review` with no arguments and nothing before or after it. Post a comment even if everything looks fine; silence is indistinguishable from a failed review. Post ONE complete comment — never post test probes or partial fragments.
 
             Your tools are Read, Grep, Glob, Write and Bash. Search with Grep and Glob. For lines of context around a match use Grep's `-B`, `-A` or `-C` (and `-n` for line numbers); a shell `grep` is refused. Glob cannot start at the repository top, so give it a folder (as in `src/**/*.ts`, or with `path`). Grep's `glob` takes extension forms only (`*.ext`, `**/*.ext`, `*.{a,b}`); otherwise narrow with `path`. The only command Bash runs is `post-review`. Write is only for `.review-context/review.md`; there is no Edit tool, so to change the text, Read the file and Write it again. A refused command does not end the review: get the same thing with Read, Grep or Glob and carry on. The run counts only if `post-review` succeeded, so check its result before you finish; if it has not succeeded, run it.
 
@@ -913,7 +938,7 @@ jobs:
           EXEC_FILE: ${{ steps.claude-review-zai.outputs.execution_file }}
         run: |
           f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
-          if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
+          if [ ! -f "$f" ] || [ ! -r "$f" ] || [ ! -s "$f" ]; then echo "No readable execution file at $f."; exit 0; fi
           jq -r '[.[]? | select(.type == "result")] | last | .result // "no result text" | tostring | .[0:500]' "$f" \
             || echo "The execution file is not the expected JSON."
 
@@ -924,7 +949,7 @@ jobs:
         run: |
           if [ -s .review-context/review.md ]; then echo "review.md: written"; else echo "review.md: absent or empty"; fi
           f=${EXEC_FILE:-$RUNNER_TEMP/claude-execution-output.json}
-          if [ ! -s "$f" ]; then echo "No execution file at $f."; exit 0; fi
+          if [ ! -f "$f" ] || [ ! -r "$f" ] || [ ! -s "$f" ]; then echo "No readable execution file at $f."; exit 0; fi
           jq -r '
             def first: .[0:4096] | [scan("[^ \t\n]+")][0] // "";
             def tools: ["Bash","Edit","Glob","Grep","LS","MultiEdit","NotebookEdit","Read","Task","TodoWrite","WebFetch","WebSearch","Write"];
@@ -1021,19 +1046,27 @@ jobs:
               echo "::error::Could not inspect the PR's changed files (got '$wf_state')."
               exit 1 ;;
           esac
+          if [ -z "$SINCE" ]; then echo "::error::No review start timestamp; cannot verify a comment was posted. Re-run this job."; exit 1; fi
           comments=$(gh api "$COMMENTS" --paginate --slurp)
+          count=$(jq --arg since "$SINCE" '[.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)] | length' <<< "$comments")
+          if [ "$count" -gt 2 ]; then
+            echo "::warning::claude[bot] posted $count comments since $SINCE (expected 1; >2 warns); check for probe or fragment posts."
+          fi
           # One line per claude[bot] comment from $1 on: its LAST non-empty line, where the prompt
           # puts the verdict. Two strips, because the two checks want different strictness:
           #  - lasts_all (BLOCK recognition) strips CR, bold and backtick markers everywhere
           #    BEFORE the last non-empty line is picked, so a BLOCK verdict survives interior
-          #    bold, a CRLF ending, or a closing fence under it (a stripped fence line is empty
-          #    and filtered out); the verdict grep's [[:space:]]* absorbs trailing ASCII whitespace.
+          #    bold, a CRLF ending, or a closing backtick fence under it (a stripped fence line
+          #    is empty and filtered out); the verdict grep runs with LC_ALL=C so [[:space:]]*
+          #    absorbs trailing ASCII whitespace only.
           #  - lasts_fresh (PASS matching) strips trailing ASCII whitespace (space, tab, CR —
-          #    an NBSP suffix refuses) and then only outer bold/backtick wrappers off the
-          #    last non-empty line AFTER it is picked, so a PASS quoted mid-comment, inside a
-          #    closed trailing fence, bold-wrapped only in the middle, or indented does not
-          #    match (no leading-whitespace strip). It also reads only the NEWEST comment since $1,
-          #    so an older comment's PASS cannot stand when the newest carries no verdict.
+          #    an NBSP or U+2003 suffix refuses under LC_ALL=C), rejects leading triple-backtick
+          #    fence lines (including info strings), and then strips only outer bold/backtick
+          #    wrappers off the last non-empty line AFTER it is picked, so a PASS quoted
+          #    mid-comment, inside a closed trailing fence, bold-wrapped only in the middle, or
+          #    indented does not match (no leading-whitespace strip). It also reads only the
+          #    NEWEST comment since $1, so an older comment's PASS cannot stand when the newest
+          #    carries no verdict.
           # Nothing is piped after jq, so a jq failure ends the step instead of dropping comments.
           lasts_all() {
             jq -r --arg since "$1" '
@@ -1045,7 +1078,7 @@ jobs:
             jq -r --arg since "$1" '
               [.[][] | select(.user.login == "claude[bot]" and .created_at >= $since)]
               | sort_by(.created_at, .id) | last // empty
-              | (.body // "") | split("\n") | map(select(test("\\S"))) | (last // "") | sub("[ \\t\\r]+$"; "") | gsub("^[*`]+|[*`]+$"; "")' <<< "$comments"
+              | (.body // "") | split("\n") | map(select(test("\\S"))) | (last // "") | sub("[ \\t\\r]+$"; "") | if test("^[*]*`{3,}") then "" else gsub("^[*`]+|[*`]+$"; "") end' <<< "$comments"
           }
           all=$(lasts_all "")
           fresh=$(lasts_fresh "$SINCE")
@@ -1054,14 +1087,14 @@ jobs:
           # see — e.g. a short sha, a tilde fence, leading indent — is not recognized, and a re-run
           # can then pass over it). A PASS must come from this run.
           sha=$SHA
-          if grep -qE "^VERDICT: BLOCK $sha[[:space:]]*\$" <<< "$all"; then
+          if LC_ALL=C grep -qE "^VERDICT: BLOCK ${sha}[[:space:]]*\$" <<< "$all"; then
             echo "::error::The review found critical, high or medium issues. Fix them and push; the new review decides."; exit 1
-          elif [ -z "$fresh" ]; then
+          elif [ "$count" -eq 0 ]; then
             echo "::error::claude-review completed without posting a comment (no claude[bot] comment since $SINCE). Re-run this job."; exit 1
-          elif grep -qE "^VERDICT: PASS $sha[[:space:]]*\$" <<< "$fresh"; then
+          elif LC_ALL=C grep -qE "^VERDICT: PASS ${sha}[[:space:]]*\$" <<< "$fresh"; then
             echo "Review of $sha passed."
           else
-            echo "::error::No VERDICT line naming $sha, so this review can't gate a merge. Re-run this job."; exit 1
+            echo "::error::No recognized VERDICT line naming $sha (check the review comment; if it is not a BLOCK, re-run this job)."; exit 1
           fi
 
       # The action can complete green having posted nothing (observed twice on
@@ -1096,6 +1129,9 @@ jobs:
           if [ "$count" -eq 0 ]; then
             echo "::error::claude-review completed without posting a comment (no claude[bot] comment since $SINCE). Re-run this job."
             exit 1
+          fi
+          if [ "$count" -gt 2 ]; then
+            echo "::warning::claude[bot] posted $count comments since $SINCE (expected 1; >2 warns); check for probe or fragment posts."
           fi
           echo "Review verified: $count claude[bot] comment(s) posted since $SINCE."
 
