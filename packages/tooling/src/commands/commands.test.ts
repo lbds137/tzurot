@@ -309,6 +309,7 @@ describe('command handlers', () => {
 
     async function importMutationGateWithMockedRunner(): Promise<{
       runMutationGate: ReturnType<typeof vi.fn>;
+      DEFAULT_BASE: string;
     }> {
       vi.doMock('../mutation/mutation-gate.js', async () => {
         const actual = await vi.importActual<typeof import('../mutation/mutation-gate.js')>(
@@ -317,8 +318,10 @@ describe('command handlers', () => {
         return { ...actual, runMutationGate: vi.fn() };
       });
       const mod = await import('../mutation/mutation-gate.js');
+      const shared = await import('../mutation/mutation-scoped-shared.js');
       return {
         runMutationGate: vi.mocked(mod.runMutationGate) as unknown as ReturnType<typeof vi.fn>,
+        DEFAULT_BASE: shared.DEFAULT_BASE,
       };
     }
 
@@ -375,6 +378,21 @@ describe('command handlers', () => {
       });
 
       expect(runMutationGate).toHaveBeenCalledWith({ base: digitRef });
+    });
+
+    it('defaults mutation:gate --base to the module DEFAULT_BASE (single-sourced)', async () => {
+      const { registerTestCommands } = await import('./test.js');
+      const { runMutationGate, DEFAULT_BASE } = await importMutationGateWithMockedRunner();
+      expect(DEFAULT_BASE).toBe('origin/develop');
+      const cli = cac('test');
+      registerTestCommands(cli);
+
+      await withArgv(['node', 'test', 'mutation:gate'], async () => {
+        cli.parse(process.argv, { run: false });
+        await (cli.runMatchedCommand() as Promise<void>);
+      });
+
+      expect(runMutationGate).toHaveBeenCalledWith({ base: DEFAULT_BASE });
     });
   });
 

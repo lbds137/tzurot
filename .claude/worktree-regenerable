@@ -1,0 +1,44 @@
+# Regenerable gitignored build, test, and install outputs for safe-worktree-clean.
+# safe-clean already covers node_modules, .turbo, __pycache__, .pytest_cache,
+# .mypy_cache, .ruff_cache, htmlcov, and .coverage.
+# Never add secrets (.env*), local notes (docs/local), dispatch scratch, or data/.
+
+# Husky install stubs (rebuilt by pnpm install)
+.husky/_
+
+# TypeScript / package / service build outputs
+dist
+packages/*/dist
+services/*/dist
+scripts/dist
+tsconfig.tsbuildinfo
+tsconfig.*.tsbuildinfo
+packages/*/tsconfig.tsbuildinfo
+packages/*/tsconfig.*.tsbuildinfo
+services/*/tsconfig.tsbuildinfo
+services/*/tsconfig.*.tsbuildinfo
+
+# Prisma generated client (rebuilt by prisma generate / postinstall)
+packages/common-types/src/generated/prisma
+
+# Test coverage and JUnit reports
+coverage
+packages/*/coverage
+services/*/coverage
+junit.xml
+packages/*/junit.xml
+services/*/junit.xml
+
+# Website Astro generated cache/types
+services/website/.astro
+
+# Stryker mutation-testing scratch
+.stryker-tmp
+.stryker-scoped-tmp
+.stryker-scoped.config.mjs
+packages/*/.stryker-tmp
+services/*/.stryker-tmp
+
+# Python voice-engine virtualenv & coverage output
+services/voice-engine/.venv
+services/voice-engine/coverage.xml

@@ -104,9 +104,11 @@ Only the first means CI finished:
   check-runs view showed a `Claude Code Review` run for the SHA within the
   5-min grace, or the cross-check errored (the message says which) →
   re-query with `gh pr checks <N>` or the run by id before concluding
-  non-dispatch; if it is still absent the workflow never dispatched, so
-  `gh run rerun` has nothing to rerun and a re-push is not a reliable lever —
-  check its `on:` filter against the PR event
+  non-dispatch; if it is still absent, close and reopen the PR
+  (`gh pr close <N> && gh pr reopen <N>`) to re-dispatch the review
+  (`.github/workflows/claude-code-review.yml` triggers on `reopened` in
+  `on.pull_request.types`). If that still does not dispatch a run, check the
+  workflow's `on:` filter against the PR event
 - _none of them_ — the Monitor's own 30-min `timeout_ms` killed the process →
   re-arm
 

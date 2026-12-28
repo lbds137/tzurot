@@ -33,7 +33,7 @@ function registerMutationCommands(cli: CAC): void {
       'Decide whether the diff can have moved any tracked mutation score (CI skip gate; fail-open)'
     )
     .option('--base <ref>', 'Git ref to diff against (merge-base semantics)', {
-      default: 'origin/develop',
+      default: DEFAULT_BASE,
     })
     .example('pnpm ops mutation:gate')
     .action(async (options: { base: string }) => {

@@ -86,8 +86,8 @@ value for a repeated flag", "the timeout means it was delivered": probe (a
 
 In CODE files the VALUE half (`never null`, `always populated`, `cannot be
 <value>`) is caught mechanically by `claim-shape-guard.sh`, which skips `*.md`
-and the `.claude/` tree. The
-rest (behavioral, algorithmic, security) is judgment.
+and the `.claude/` tree. The rest (behavioral, algorithmic, security) is
+judgment.
 
 ## A New Branch Beside an Old One Needs a Two-Way Sweep
 
@@ -135,7 +135,7 @@ presentation-only flag that no stage's reads or writes depend on is not one.
 - **Reviewing** — no table, or a mode-sensitive input or side effect with no
   row (touched by the diff or not), is a finding.
 
-General form: `seyag:testing-discipline` §5; this rule governs in this repo.
+General form (where the seyag plugin is installed): `seyag:testing-discipline` §5; this rule governs in this repo.
 
 ## TypeScript Strict Rules
 
@@ -156,10 +156,10 @@ Tzurot uses Toby Clemson's 5-tier model. **The canonical definitions live in one
 1. Test behavior, not implementation
 2. Colocated tests - `MyService.test.ts` next to `MyService.ts`
 3. **When extracting code to a new file, extract/create the `.test.ts` file too** - Do NOT add `structure.test.ts` exclusions for modules with logic
-4. Mock all external dependencies - Discord, Redis, Prisma, AI (exception: the real-chain test of § A New Mode Into an Existing Pipeline Needs a Mode Contract)
+4. Mock all external dependencies - Discord, Redis, Prisma, AI (exceptions: the CP7 wiring test below and the real-chain test of § A New Mode Into an Existing Pipeline Needs a Mode Contract)
 5. Use fake timers - No real delays in tests
 6. **Tests must be self-contained** - Each `it()` block sets up its own data; never depend on side effects from prior tests. Use `beforeAll`/`beforeEach` in a sub-describe for shared fixtures.
-7. **Assert what crosses a mocked seam** - When you `vi.mock` a downstream module/collaborator, at least one test MUST assert the arguments that cross that seam (`expect(mockX).toHaveBeenCalledWith(...)`), not only the orchestrator's return value. A test that mocks the seam it's meant to verify **cannot catch a wiring bug at that seam** — the mocked collaborator returns the same thing whether the caller forwarded the right data or silently dropped it. For a multi-module flow (A → B → C where each is unit-tested with the next mocked), also keep ONE **wiring/seam test** that runs the real chain end-to-end and mocks ONLY the external boundary (network/DB/Redis/model client). Reference: `services/ai-worker/src/services/multimodal/visionFallbackChain.test.ts`. General form: `seyag:testing-discipline` §4. Elaborations (render-mode coverage, shared-mutable-context seams, the RESPONSE Zod-strip seam): `/tzurot-testing` § Seam-assertion elaborations.
+7. **Assert what crosses a mocked seam** - When you `vi.mock` a downstream module/collaborator, at least one test MUST assert the arguments that cross that seam (`expect(mockX).toHaveBeenCalledWith(...)`), not only the orchestrator's return value. A test that mocks the seam it's meant to verify **cannot catch a wiring bug at that seam** — the mocked collaborator returns the same thing whether the caller forwarded the right data or silently dropped it. For a multi-module flow (A → B → C where each is unit-tested with the next mocked), also keep ONE **wiring/seam test** that runs the real chain end-to-end and mocks ONLY the external boundary (network/DB/Redis/model client). Reference: `services/ai-worker/src/services/multimodal/visionFallbackChain.test.ts`. General form (where the seyag plugin is installed): `seyag:testing-discipline` §4. Elaborations (render-mode coverage, shared-mutable-context seams, the RESPONSE Zod-strip seam): `/tzurot-testing` § Seam-assertion elaborations.
 8. **Interface changes must sweep UNTYPED fixtures — and new fixtures should be typed** - When a shared type's shape changes, grep by a distinctive FIELD name in addition to the type name: untyped mock payloads (`vi.fn().mockResolvedValue({...})`) never reference the type, so both a type-name grep AND the compiler miss them — and a fail-soft catch downstream can hide the breakage entirely. Prevent the class at authoring time by typing fixture payloads: `mockResolvedValue({...} satisfies ExtractionModelResult)` makes the compiler break the test when the interface moves. The sweep must cover every test TIER, not just the ones covered locally: `/tzurot-testing` § Seam-assertion elaborations.
 9. **Prove a new assertion can fail** - before trusting it, mutate the code it covers and confirm the test goes red; a test that passes either way reports coverage while verifying nothing.
 
@@ -188,7 +188,7 @@ list is a floor, not a ceiling.
 | Content                | Add to Common-Types? | Location                |
 | ---------------------- | -------------------- | ----------------------- |
 | Value used in 2+ files | ✅ Yes               | `constants/<domain>.ts` |
-| BullMQ job payloads    | ✅ Yes               | `types/queue-types.ts`  |
+| BullMQ job payloads    | ✅ Yes               | `types/jobs.ts`         |
 | HTTP API contracts     | ✅ Yes               | `types/schemas.ts`      |
 | Service-internal types | ❌ No                | Keep in service         |
 
