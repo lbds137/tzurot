@@ -94,7 +94,7 @@ Split across three places by design, each owning the part it can see:
 1. `ApiKeyResolver` decides `isGuestMode` (it fell to the system key).
 2. `AuthStep.applyGuestModeOverrides` handles the **text** downgrade (→ `freeDefaultLlmConfigId`
    or the hardcoded guest model).
-3. `resolveVisionConfig` / `resolveBroadFreeFallback` handle the **vision** downgrade: an
+3. `resolveVisionAuth` / `resolveBroadFreeFallback` handle the **vision** downgrade: an
    authenticated user with no key for the vision provider downgrades to the free vision model on
    the **system** OpenRouter key (gated by `VisionFallbackQuota`, a per-user daily cap, fail-open).
 
@@ -141,8 +141,13 @@ advances too.
 
 **Per-tier auth** — each fallback model may need a different provider/key, so the loop resolves
 auth per tier via `resolveVisionAuth(targetModel, options, quotaTracker)` (model-parameterized,
-Slice C1). The system-key free-tier daily quota is consumed **at most once per request** via a
-request-scoped `createVisionQuotaTracker`, never per-tier-per-image.
+Slice C1). The system-key free-tier daily quota is consumed **at most once per image walk** via a
+`createVisionQuotaTracker` scoped to that walk, never per tier. A describe already settled by a
+cached result or an honoured cached failure is not charged.
+
+Every image walks this chain, including quoted, history and inline current-message images. For
+quoted and history images, fallback tiers stay off the user's own z.ai coding plan (the primary
+tier is unaffected, and so is guest mode).
 
 **Cost guards** — each tier is a ~1–3s + $ API call, so: hard cap of 3, dedup by resolved model
 (the free-fallback can collapse several tiers onto one model), negative-cache skip, and the loop

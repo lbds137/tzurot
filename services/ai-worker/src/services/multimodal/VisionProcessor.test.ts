@@ -515,7 +515,7 @@ describe('VisionProcessor', () => {
       });
 
       it('uses options.model directly and SKIPS selectVisionModel when provided', async () => {
-        // The unified `resolveVisionConfig` may force a free-tier model that
+        // Per-tier auth resolution may force a free-tier model that
         // selectVisionModel would not reproduce for an authenticated user. When
         // a pre-resolved model is passed, describeImage must honor it verbatim
         // and not re-run the (Redis-touching) selection logic.

@@ -2,20 +2,19 @@
  * Real-chain seam test for RAG vision auth fail-fast and error isolation.
  *
  * Runs the REAL chain end-to-end:
- *   resolveVisionConfig -> resolveRagVisionAuth -> enrichRagHistory (real enrichConversationHistory)
- *   + ConversationInputProcessor -> real processAttachments -> real describeImage
- *   + ConversationInputProcessor -> real ReferencedMessageFormatter -> real AttachmentProcessor -> real describeImage
+ *   buildRagVisionAuth -> enrichRagHistory (real enrichConversationHistory)
+ *   + ConversationInputProcessor -> real processAttachments
+ *   + ConversationInputProcessor -> real ReferencedMessageFormatter -> real AttachmentProcessor
+ * each -> real describeImageWithFallback -> real resolveVisionAuth -> real describeImage
  *
- * External boundaries mocked: `createChatModel`, `redis` (`visionFallbackQuota`,
- * `visionDescriptionCache`, `checkModelVisionSupport`, `zaiFreeTierAdmission`),
- * `downloadImageToDataUrl`, `AudioProcessor`, and the `apiKeyResolver` passed into
- * `resolveRagVisionAuth`. Internal test-isolation mocks: `../reference/BatchResolvers.js`
- * (avoids Prisma persona lookups) and `@tzurot/common-types/utils/dateFormatting`
- * (pins deterministic prompt timestamps).
+ * External boundaries mocked: `createChatModel`, `redis`, `downloadImageToDataUrl`,
+ * `AudioProcessor`, and the `apiKeyResolver`. Internal test-isolation mocks:
+ * `../reference/BatchResolvers.js` (avoids Prisma persona lookups) and
+ * `@tzurot/common-types/utils/dateFormatting` (pins deterministic prompt timestamps).
  *
- * Verifies that when `resolveVisionConfig` fails fast (e.g., `VisionFallbackQuota`
- * daily cap exhausted, no system fallback key) or throws, NO RAG vision call site
- * leaks a main-provider key cross-provider or reaches `createChatModel` (which
+ * Verifies that when no tier can get a key (`VisionFallbackQuota` daily cap
+ * exhausted, no system fallback key) or the key lookup throws, NO RAG vision call
+ * site leaks a main-provider key cross-provider or reaches `createChatModel` (which
  * would otherwise take `config.OPENROUTER_API_KEY` for a free model and bypass quota).
  */
 
@@ -27,7 +26,7 @@ import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/disc
 import type { ReferencedMessage } from '@tzurot/common-types/types/schemas/message';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { generateFromInvokeMock } from '@tzurot/test-utils/invokeMockChatModel';
-import { resolveRagVisionAuth, enrichRagHistory } from './ragVisionAuth.js';
+import { buildRagVisionAuth, enrichRagHistory } from './ragVisionAuth.js';
 import { visionAuthFailFastDescription } from './visionAuthResolver.js';
 import { ConversationInputProcessor } from '../ConversationInputProcessor.js';
 import { ReferencedMessageFormatter } from '../ReferencedMessageFormatter.js';
@@ -45,7 +44,9 @@ const {
   mockVisionCacheGetCanonical,
   mockVisionCacheGet,
   mockVisionCacheStoreFailure,
+  mockAdmit,
 } = vi.hoisted(() => ({
+  mockAdmit: vi.fn(),
   mockCreateChatModel: vi.fn(),
   mockModelInvoke: vi.fn(),
   mockQuotaTryConsume: vi.fn(),
@@ -66,9 +67,11 @@ vi.mock('../../redis.js', () => ({
   visionFallbackQuota: {
     tryConsume: (...args: unknown[]) => mockQuotaTryConsume(...args),
   },
+  zaiFreeTierFailureReactor: vi.fn().mockResolvedValue(undefined),
   zaiFreeTierAdmission: {
-    admit: vi.fn().mockResolvedValue({ admitted: false, reason: 'disabled' }),
+    admit: (...args: unknown[]) => mockAdmit(...args),
     systemKey: vi.fn().mockReturnValue(undefined),
+    isEnabled: vi.fn().mockReturnValue(false),
   },
   visionDescriptionCache: {
     getCanonical: (...args: unknown[]) => mockVisionCacheGetCanonical(...args),
@@ -251,7 +254,7 @@ function createFullRagContext(): ConversationContext {
   } as unknown as ConversationContext;
 }
 
-describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 3 RAG vision sites)', () => {
+describe('RAG vision auth fail-fast real-chain seam (all 3 RAG vision sites)', () => {
   let inputProcessor: ConversationInputProcessor;
 
   beforeEach(() => {
@@ -260,6 +263,7 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
     mockVisionCacheGetCanonical.mockResolvedValue(null);
     mockVisionCacheGet.mockResolvedValue(null);
     mockVisionCacheStoreFailure.mockResolvedValue(undefined);
+    mockAdmit.mockResolvedValue({ admitted: false, reason: 'disabled' });
     mockModelInvoke.mockResolvedValue({ content: 'A detailed image description' });
     mockCreateChatModel.mockReturnValue({
       model: { generate: generateFromInvokeMock(mockModelInvoke) },
@@ -275,7 +279,7 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
     inputProcessor = new ConversationInputProcessor(createPromptBuilderStub(), formatter);
   });
 
-  it('Scenario A: daily VisionFallbackQuota exhausted -> unavailable, zero createChatModel calls across all 3 RAG sites', async () => {
+  it('Scenario A: daily VisionFallbackQuota exhausted -> zero createChatModel calls across all 3 RAG sites', async () => {
     mockQuotaTryConsume.mockResolvedValue(false);
     const apiKeyResolver = {
       tryResolveUserKey: vi.fn().mockResolvedValue(null),
@@ -287,7 +291,7 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     } as unknown as ApiKeyResolver;
 
-    const visionAuth = await resolveRagVisionAuth({
+    const visionAuth = buildRagVisionAuth({
       personality: PERSONALITY,
       userId: 'user-1',
       isGuestMode: false,
@@ -297,8 +301,8 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       apiKeyResolver,
     });
 
-    expect(visionAuth).toEqual({ unavailable: true });
-    expect(mockQuotaTryConsume).toHaveBeenCalledWith('user-1');
+    // Building the bundle spends nothing: quota is charged per image, in the walk.
+    expect(mockQuotaTryConsume).not.toHaveBeenCalled();
 
     const context = createFullRagContext();
     await enrichRagHistory({
@@ -324,7 +328,8 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
     // Zero cross-provider key exposure AND zero system OpenRouter call across all 3 RAG sites
     expect(mockCreateChatModel).not.toHaveBeenCalled();
     expect(mockVisionCacheStoreFailure).not.toHaveBeenCalled();
-    expect(mockQuotaTryConsume).toHaveBeenCalledTimes(1);
+    // One charge attempt per image the walk had to key: history, inline, quoted.
+    expect(mockQuotaTryConsume.mock.calls).toEqual([['user-1'], ['user-1'], ['user-1']]);
 
     // Site 1 (history enrichment): extended-context preprocessed descriptions still inject
     expect(context.rawConversationHistory?.[0]?.messageMetadata?.imageDescriptions).toEqual([
@@ -350,14 +355,14 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
     expect(mockTranscribeAudio).toHaveBeenCalledTimes(2);
   });
 
-  it('Scenario B: piggyback guest with no system OpenRouter key -> unavailable, owner z.ai key never leaks to createChatModel', async () => {
+  it('Scenario B: piggyback guest with no system OpenRouter key -> the owner z.ai key never leaks to createChatModel', async () => {
     const apiKeyResolver = {
       tryResolveUserKey: vi.fn().mockResolvedValue(null),
       resolveApiKey: vi.fn().mockRejectedValue(new Error('No OPENROUTER_API_KEY configured')),
       resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     } as unknown as ApiKeyResolver;
 
-    const visionAuth = await resolveRagVisionAuth({
+    const visionAuth = buildRagVisionAuth({
       personality: PERSONALITY,
       userId: 'guest-1',
       isGuestMode: true,
@@ -366,8 +371,6 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       requestId: 'req-guest-1',
       apiKeyResolver,
     });
-
-    expect(visionAuth).toEqual({ unavailable: true });
 
     const context = createFullRagContext();
     await enrichRagHistory({
@@ -395,11 +398,17 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       inputs.processedAttachments.find(a => a.type === AttachmentType.Image)?.description
     ).toBe(visionAuthFailFastDescription('photo.png'));
     expect(inputs.referencedMessagesDescriptions).toContain('status="undescribed"');
+    // All three images asked for piggyback admission under the one request anchor.
+    expect(mockAdmit.mock.calls).toEqual([
+      ['guest-1', 'req-guest-1'],
+      ['guest-1', 'req-guest-1'],
+      ['guest-1', 'req-guest-1'],
+    ]);
   });
 
-  it('Scenario C: unexpected throw from resolveVisionConfig -> unavailable, zero createChatModel calls', async () => {
-    // Trigger a genuine throw out of resolveVisionConfig (same-provider fast path calls
-    // resolveProviderRoutingOptOut outside resolveVisionAuth's internal try/catch).
+  it('Scenario C: unexpected throw from auth resolution -> zero createChatModel calls', async () => {
+    // Trigger a genuine throw out of resolveVisionAuth (same-provider fast path calls
+    // resolveProviderRoutingOptOut outside its internal try/catch).
     const sameProviderPersonality = {
       ...PERSONALITY,
       visionModel: 'glm-4.6v',
@@ -410,7 +419,7 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       resolveProviderRoutingOptOut: vi.fn().mockRejectedValue(new Error('db pool exhausted')),
     } as unknown as ApiKeyResolver;
 
-    const visionAuth = await resolveRagVisionAuth({
+    const visionAuth = buildRagVisionAuth({
       personality: sameProviderPersonality,
       userId: 'user-1',
       isGuestMode: false,
@@ -418,8 +427,6 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       mainProvider: AIProvider.ZaiCoding,
       apiKeyResolver,
     });
-
-    expect(visionAuth).toEqual({ unavailable: true });
 
     const context = createFullRagContext();
     await enrichRagHistory({
@@ -430,7 +437,7 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       isGuestMode: false,
     });
 
-    await inputProcessor.processInputs(
+    const inputs = await inputProcessor.processInputs(
       sameProviderPersonality,
       'check these attachments',
       context,
@@ -443,6 +450,12 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
     );
 
     expect(mockCreateChatModel).not.toHaveBeenCalled();
+    // Each of the three images reached the throwing lookup and degraded on its own.
+    expect(apiKeyResolver.resolveProviderRoutingOptOut).toHaveBeenCalledTimes(3);
+    expect(
+      inputs.processedAttachments.find(a => a.type === AttachmentType.Image)?.description
+    ).toContain('photo.png');
+    expect(inputs.referencedMessagesDescriptions).toContain('status="undescribed"');
   });
 
   it('Scenario D: primed positive cache still serves all 3 RAG vision sites when quota is exhausted (0 model calls, 0 negative-cache writes)', async () => {
@@ -465,7 +478,7 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       resolveProviderRoutingOptOut: vi.fn().mockResolvedValue(false),
     } as unknown as ApiKeyResolver;
 
-    const visionAuth = await resolveRagVisionAuth({
+    const visionAuth = buildRagVisionAuth({
       personality: PERSONALITY,
       userId: 'user-1',
       isGuestMode: false,
@@ -474,9 +487,6 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
       requestId: 'req-quota-cached',
       apiKeyResolver,
     });
-
-    expect(visionAuth).toEqual({ unavailable: true });
-    expect(mockQuotaTryConsume).toHaveBeenCalledTimes(1);
 
     const context = createFullRagContext();
     await enrichRagHistory({
@@ -501,6 +511,8 @@ describe('RAG vision auth fail-fast real-chain seam (resolveVisionConfig -> all 
 
     expect(mockCreateChatModel).not.toHaveBeenCalled();
     expect(mockVisionCacheStoreFailure).not.toHaveBeenCalled();
+    // A served cache entry is returned before any key or quota is looked at.
+    expect(mockQuotaTryConsume).not.toHaveBeenCalled();
 
     // Site 1 (history hydration via visionDescriptionCache.get)
     expect(

@@ -13,8 +13,8 @@
  * - `DownloadAttachmentsStep` is skipped: originals are hand-shaped (`downloaded`)
  *   as that step leaves them, not produced by it.
  * - `referenceEnricher` is skipped: `isDeduplicated` is set by hand on the quote.
- * - Enrichment and input processing run in guest mode with an empty `visionAuth`,
- *   so the BYOK path is not exercised.
+ * - Enrichment and input processing run in guest mode with no `visionAuth`,
+ *   so the BYOK path and the vision fallback walk are not exercised.
  * - The sticker row depends on the stickers gate at its registry default; the
  *   gate setting is not pinned.
  *
@@ -445,7 +445,7 @@ async function runTurn(turn: TurnInputs): Promise<{
     prisma,
     context,
     personality: PERSONALITY,
-    visionAuth: {},
+    visionAuth: undefined,
     isGuestMode: true,
   });
   const processor = new ConversationInputProcessor(
@@ -532,7 +532,7 @@ async function renderCell(row: Row, column: Column): Promise<string> {
         prisma,
         context: replayContext,
         personality: PERSONALITY,
-        visionAuth: {},
+        visionAuth: undefined,
         isGuestMode: true,
       });
       return formatConversationHistoryAsXml(replayContext.rawConversationHistory, PERSONALITY.name);

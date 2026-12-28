@@ -6,7 +6,6 @@
  */
 
 import type { Logger } from 'pino';
-import { type AIProvider } from '@tzurot/common-types/constants/ai';
 import {
   type ReferencedMessage,
   type ReferenceAuthorRole,
@@ -15,6 +14,7 @@ import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/perso
 import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
 import type { ProcessedAttachment } from './MultimodalProcessor.js';
 import type { VisionLoggingContext } from './multimodal/VisionProcessor.js';
+import type { ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
 
 /**
  * Options for processing a single attachment
@@ -30,7 +30,7 @@ export interface ProcessSingleAttachmentOptions {
   isGuestMode: boolean;
   /** Pre-processed attachments for this reference (optional) */
   preprocessedAttachments?: ProcessedAttachment[];
-  /** User's BYOK API key (resolved for the **vision provider**) */
+  /** Main-model key, used only when there is no `visionAuth`. */
   userApiKey?: string;
   /** Resolved STT dispatch (provider + matching BYOK key when applicable). */
   sttDispatch?: SttDispatch;
@@ -43,12 +43,8 @@ export interface ProcessSingleAttachmentOptions {
   authorRole?: ReferenceAuthorRole;
   /** Diagnostic context for vision-failure logging (see VisionLoggingContext in VisionProcessor.ts) */
   loggingContext?: VisionLoggingContext;
-  /** Explicit provider for vision calls (from `detectVisionProvider` on the personality's vision model) */
-  visionProvider?: AIProvider;
-  /** Pre-resolved vision model (from `resolveVisionConfig`); honored over `selectVisionModel`. */
-  model?: string;
-  /** Upstream vision auth failed fast or threw — skip un-preprocessed image vision calls. */
-  visionUnavailable?: boolean;
+  /** Vision auth inputs; image walks resolve their own key per tier. */
+  visionAuth?: ResolveVisionConfigOptions;
   /** Logger bound to the request (or the module logger when no id was threaded) */
   log: Logger;
 }
@@ -62,16 +58,12 @@ export interface ProcessImageOptions {
   personality: LoadedPersonality;
   isGuestMode: boolean;
   preprocessed?: ProcessedAttachment;
-  /** User's BYOK API key (resolved for the **vision provider**) */
+  /** Main-model key, used only when there is no `visionAuth`. */
   userApiKey?: string;
   /** Diagnostic context for vision-failure logging */
   loggingContext?: VisionLoggingContext;
-  /** Explicit provider for vision calls */
-  visionProvider?: AIProvider;
-  /** Pre-resolved vision model (from `resolveVisionConfig`); honored over `selectVisionModel`. */
-  model?: string;
-  /** Upstream vision auth failed fast or threw — skip un-preprocessed image vision calls. */
-  visionUnavailable?: boolean;
+  /** Vision auth inputs; image walks resolve their own key per tier. */
+  visionAuth?: ResolveVisionConfigOptions;
   /** Logger bound to the request (or the module logger when no id was threaded) */
   log: Logger;
 }
@@ -85,7 +77,7 @@ export interface ProcessAttachmentsOptions {
   personality: LoadedPersonality;
   isGuestMode: boolean;
   preprocessedAttachments?: ProcessedAttachment[];
-  /** User's BYOK API key (resolved for the **vision provider**) */
+  /** Main-model key, used only when there is no `visionAuth`. */
   userApiKey?: string;
   /** Resolved STT dispatch (provider + matching BYOK key when applicable). */
   sttDispatch?: SttDispatch;
@@ -98,12 +90,8 @@ export interface ProcessAttachmentsOptions {
   authorRole?: ReferenceAuthorRole;
   /** Diagnostic context for vision-failure logging */
   loggingContext?: VisionLoggingContext;
-  /** Explicit provider for vision calls (from `detectVisionProvider` on the personality's vision model) */
-  visionProvider?: AIProvider;
-  /** Pre-resolved vision model (from `resolveVisionConfig`); honored over `selectVisionModel`. */
-  model?: string;
-  /** Upstream vision auth failed fast or threw — skip un-preprocessed image vision calls. */
-  visionUnavailable?: boolean;
+  /** Vision auth inputs; image walks resolve their own key per tier. */
+  visionAuth?: ResolveVisionConfigOptions;
   /**
    * Pure correlation: it never changes what is rendered, it only lets this
    * module's logs name the request whose attachment enrichment failed. Undefined

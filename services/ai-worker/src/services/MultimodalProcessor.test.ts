@@ -10,10 +10,7 @@ import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { SYSTEM_SETTINGS_FALLBACKS } from '@tzurot/common-types/schemas/api/systemSettingsRegistry';
 import { AttachmentType, CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { UnsupportedAudioFormatError } from '@tzurot/common-types/utils/errors';
-import {
-  visionAuthFailFastDescription,
-  type ResolveVisionConfigOptions,
-} from './multimodal/visionAuthResolver.js';
+import { type ResolveVisionConfigOptions } from './multimodal/visionAuthResolver.js';
 import type { ApiKeyResolver } from './ApiKeyResolver.js';
 import { generateFromInvokeMock } from '@tzurot/test-utils/invokeMockChatModel';
 import {
@@ -639,44 +636,6 @@ describe('MultimodalProcessor', () => {
       );
     });
 
-    it('forwards an explicit caller model to the fallback chain for a NON-sticker', async () => {
-      // Latent coupling, pinned so it can't drift: the shared-dispatch refactor
-      // made this branch forward `model` to describeImageWithFallback, which it
-      // previously never received. No caller supplies `model` AND `visionAuth`
-      // together today, so this is a no-op in production — but if one ever does,
-      // the explicit model must win over selectVisionModel's dynamic resolution,
-      // which is what the field's own contract promises.
-      vi.useRealTimers();
-      const imageAttachment: AttachmentMetadata = {
-        url: 'https://cdn.discordapp.com/image1.png',
-        name: 'image1.png',
-        contentType: CONTENT_TYPES.IMAGE_PNG,
-      };
-
-      await processAttachments([imageAttachment], mockPersonality, {
-        isGuestMode: false,
-        model: 'caller/explicit-model',
-        visionAuth: {
-          personality: mockPersonality,
-          mainProvider: AIProvider.OpenRouter,
-          mainApiKey: 'sk-user-byok-key',
-          isGuestMode: false,
-          userId: 'user-1',
-          apiKeyResolver: {
-            resolveApiKey: vi.fn(),
-            tryResolveUserKey: vi.fn(),
-          } as unknown as ApiKeyResolver,
-        },
-      });
-
-      expect(mockDescribeImageWithFallback).toHaveBeenCalledWith(
-        imageAttachment,
-        mockPersonality,
-        expect.anything(),
-        expect.objectContaining({ model: 'caller/explicit-model' })
-      );
-    });
-
     it('leaves a NON-sticker image on the caller-resolved auth', async () => {
       // The mirror case: clearing auth for ordinary attachments would silently
       // move every user's image description onto the system key.
@@ -1281,12 +1240,11 @@ describe('MultimodalProcessor', () => {
       expect(constructorArg.apiKey).not.toBe('user-test-key-12345');
     });
 
-    it('does not pair a STICKER with the personality-resolved provider', async () => {
-      // The caller resolves `visionProvider` for the PERSONALITY's vision model.
-      // A shared asset uses the operator's model instead, so carrying that
-      // provider through pairs a model with the wrong route — describeImage
-      // prefers an explicit provider over deriving one, so the mismatch reaches
-      // createChatModel and fails at the API rather than describing anything.
+    it('does not pair a STICKER with the provider of the personality vision model', async () => {
+      // A shared asset uses the operator's model, so the provider must be
+      // derived from THAT model. A z.ai personality vision model makes a leak
+      // of the personality's route observable at createChatModel.
+      const zaiVisionPersonality = { ...mockPersonality, visionModel: 'glm-5.3-flash' };
       const attachments: AttachmentMetadata[] = [
         {
           id: '111222333444555666',
@@ -1297,11 +1255,9 @@ describe('MultimodalProcessor', () => {
         },
       ];
 
-      const promise = processAttachments(attachments, mockPersonality, {
+      const promise = processAttachments(attachments, zaiVisionPersonality, {
         isGuestMode: false,
         userApiKey: 'user-test-key-12345',
-        visionProvider: AIProvider.ZaiCoding,
-        model: 'personality/own-vision-model',
       });
 
       await vi.runAllTimersAsync();
@@ -1385,118 +1341,6 @@ describe('MultimodalProcessor', () => {
           apiKey: userApiKey,
         })
       );
-    });
-
-    it('skips describeImage and returns visionAuthFailFastDescription when visionUnavailable is true', async () => {
-      const imageAttachment: AttachmentMetadata = {
-        url: 'https://cdn.discordapp.com/photo.png',
-        name: 'photo.png',
-        contentType: CONTENT_TYPES.IMAGE_PNG,
-        size: 1024,
-      };
-      const audioAttachment: AttachmentMetadata = {
-        url: 'https://cdn.discordapp.com/voice.ogg',
-        name: 'voice.ogg',
-        contentType: CONTENT_TYPES.AUDIO_OGG,
-        size: 2048,
-        isVoiceMessage: true,
-        duration: 4,
-      };
-      const fileAttachment: AttachmentMetadata = {
-        url: 'https://cdn.discordapp.com/doc.pdf',
-        name: 'doc.pdf',
-        contentType: 'application/pdf',
-        size: 4096,
-      };
-      mockTranscribeAudio.mockResolvedValue({
-        text: 'hello voice',
-        actualProvider: 'voice-engine',
-      });
-
-      const promise = processAttachments(
-        [imageAttachment, audioAttachment, fileAttachment],
-        mockPersonality,
-        {
-          isGuestMode: false,
-          visionUnavailable: true,
-        }
-      );
-
-      await vi.runAllTimersAsync();
-      const results = await promise;
-
-      expect(mockCreateChatModel).not.toHaveBeenCalled();
-      expect(mockDescribeImageWithFallback).not.toHaveBeenCalled();
-      expect(results[0]).toEqual({
-        type: AttachmentType.Image,
-        description: visionAuthFailFastDescription('photo.png'),
-        originalUrl: imageAttachment.url,
-        metadata: imageAttachment,
-        attribution: null,
-        processingFailed: true,
-      });
-      expect(results[1]).toMatchObject({
-        type: AttachmentType.Audio,
-        description: 'hello voice',
-      });
-      expect(results[2]).toMatchObject({
-        type: AttachmentType.File,
-      });
-    });
-
-    it('serves a valid canonical positive cache hit when visionUnavailable is true without calling any model', async () => {
-      mockVisionCacheGet.mockResolvedValue({
-        description: 'A warm sunset over mountains',
-        model: 'google/gemma-4-31b-it',
-      });
-      const imageAttachment: AttachmentMetadata = {
-        id: '123456789012345678',
-        url: 'https://cdn.discordapp.com/sunset.png',
-        name: 'sunset.png',
-        contentType: CONTENT_TYPES.IMAGE_PNG,
-        size: 1024,
-      };
-
-      const promise = processAttachments([imageAttachment], mockPersonality, {
-        isGuestMode: false,
-        visionUnavailable: true,
-      });
-
-      await vi.runAllTimersAsync();
-      const results = await promise;
-
-      expect(mockCreateChatModel).not.toHaveBeenCalled();
-      expect(mockDescribeImageWithFallback).not.toHaveBeenCalled();
-      expect(results[0]).toEqual({
-        type: AttachmentType.Image,
-        description: 'A warm sunset over mountains',
-        originalUrl: imageAttachment.url,
-        metadata: imageAttachment,
-        attribution: { model: 'google/gemma-4-31b-it', fromCache: true },
-      });
-    });
-
-    it('still processes instance-funded stickers even when visionUnavailable is true', async () => {
-      systemSettingMock.mockImplementation(key =>
-        key === 'fallbackVisionModel' ? SYSTEM_SETTINGS_FALLBACKS.fallbackVisionModel : undefined
-      );
-      const sticker: AttachmentMetadata = {
-        url: 'https://media.discordapp.net/stickers/999.png',
-        name: 'wave.png',
-        contentType: CONTENT_TYPES.IMAGE_PNG,
-        size: 512,
-        isSticker: true,
-      };
-
-      const promise = processAttachments([sticker], mockPersonality, {
-        isGuestMode: false,
-        visionUnavailable: true,
-      });
-
-      await vi.runAllTimersAsync();
-      await promise;
-
-      expect(mockCreateChatModel).toHaveBeenCalledTimes(1);
     });
   });
 

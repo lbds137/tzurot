@@ -1,9 +1,9 @@
 /**
  * Extended-context cross-provider vision processing.
  *
- * Extracted from `DependencyStep` so the cross-provider vision path (resolve
- * auth + model atomically via `resolveVisionConfig`, then process) lives in its
- * own testable unit. The split is along the apiKeyResolver-present boundary —
+ * Extracted from `DependencyStep` so the cross-provider vision path (hand the
+ * auth inputs to the fallback walk, which resolves auth + model per tier) lives
+ * in its own testable unit. The split is along the apiKeyResolver-present boundary —
  * DependencyStep keeps the legacy fallback inline and delegates the
  * cross-provider case here.
  */

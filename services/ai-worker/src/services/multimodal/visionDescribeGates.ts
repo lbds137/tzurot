@@ -230,6 +230,25 @@ async function checkNegativeCache(
   return failureEntry.category;
 }
 
+/**
+ * Whether `model` has a cached failure for this attachment that the gates honour
+ * even on the retry path (the attachment-bound, long-lived ones), so a describe
+ * with that model would be refused without a provider call. Pinned by the
+ * `hasHonouredCachedFailure` tests in visionDescribeGates.test.ts.
+ */
+export async function hasHonouredCachedFailure(
+  attachment: { id?: string; url: string },
+  model: string
+): Promise<boolean> {
+  const category = await checkNegativeCache(
+    { attachmentId: attachment.id, url: attachment.url, model },
+    attachment.id,
+    undefined,
+    { longTtlOnly: true }
+  );
+  return category !== null;
+}
+
 /** Cache-identity options shared with VisionDescriptionCache. */
 interface DescribeGateKeyOptions {
   attachmentId?: string;

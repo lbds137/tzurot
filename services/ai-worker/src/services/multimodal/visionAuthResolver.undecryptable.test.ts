@@ -14,7 +14,8 @@ import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { encryptApiKey } from '@tzurot/common-types/utils/encryption';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import { ApiKeyResolver } from '../ApiKeyResolver.js';
-import { createVisionQuotaTracker, resolveVisionAuth } from './visionAuthResolver.js';
+import { resolveVisionAuth } from './visionAuthResolver.js';
+import { createVisionQuotaTracker } from './visionQuotaTracker.js';
 
 vi.mock('@tzurot/common-types/config/config', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/config/config')>(
