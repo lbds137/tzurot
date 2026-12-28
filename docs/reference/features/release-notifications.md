@@ -38,8 +38,8 @@ All three must hold at enqueue time (`resolveEligibleRecipients`):
 
 1. `notifyEnabled: true` — the `/notifications disable` opt-out flag.
 2. `notifyOptedInAt` is non-null — the **deliberate-use gate**. A `users` row
-   alone means the bot has _seen_ someone (extended-context participants get
-   provisioned rows); only deliberate use stamps the timestamp: a successful
+   alone is not proof of use (older rows include people the bot had only
+   _seen_ in a channel); only deliberate use stamps the timestamp: a successful
    generation (ai-worker), BYOK key setup, or an explicit `/notifications`
    preference update. Passive bystanders are never eligible.
 3. `notifyLevel` at or above the release's classified level. Default `major`
