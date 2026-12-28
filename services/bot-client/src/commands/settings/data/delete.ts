@@ -277,7 +277,15 @@ async function executeDeleteHandshake(
   }
   descriptionLines.push(
     `- **${summary.conversationMessages}** conversation message(s)`,
-    `- **${summary.memories}** memories and **${summary.facts}** facts`,
+    `- **${summary.memories}** memories and **${summary.facts}** facts`
+  );
+  if (summary.providerVoicesIncomplete) {
+    descriptionLines.push(
+      '',
+      'Some voice copies in your own ElevenLabs or Mistral account could not be removed. Delete the voices whose names start with `tzurot-` there.'
+    );
+  }
+  descriptionLines.push(
     '',
     'If you message the bot again, a fresh empty account is created automatically.'
   );

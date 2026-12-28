@@ -25,15 +25,32 @@ const VOICE_CLEANUP_BACKOFF_MS = 30_000;
  */
 const VOICE_CLEANUP_DELAY_MS = 60_000;
 
+/** Extra tries after a failed add, each after the wait given here (1 s, then 3 s apart). */
+const VOICE_CLEANUP_RETRY_WAITS_MS = [1_000, 3_000];
+
+/** Options for {@link enqueueVoiceCleanup}. */
+export interface VoiceCleanupEnqueueOptions {
+  /**
+   * Two more add tries, 1 s then 3 s after a failed add, with the SAME jobId
+   * and payload, so an add that timed out after landing is deduped, not doubled.
+   * Only the self-serve erase passes this: it has no audit row, so a failed
+   * enqueue is never replayed. The default stays one try: a Redis command
+   * times out after 30 s, and the other callers await this before their cache
+   * invalidation. The retention purge has its own replay.
+   */
+  retry?: boolean;
+}
+
 /**
  * Enqueue a voice cleanup for the given slugs.
  *
  * @returns true when the job was added (or there was nothing to clean); false
- *   when the queue is unavailable or the add failed. Never throws.
+ *   when the queue is unavailable or every add try failed. Never throws.
  */
 export async function enqueueVoiceCleanup(
   queue: Queue | undefined,
-  slugs: string[]
+  slugs: string[],
+  options: VoiceCleanupEnqueueOptions = {}
 ): Promise<boolean> {
   if (slugs.length === 0) {
     return true;
@@ -43,30 +60,48 @@ export async function enqueueVoiceCleanup(
     return false;
   }
 
-  try {
-    await addValidatedJob(
-      queue,
-      JobType.VoiceCleanup,
-      {
-        requestId: randomUUID(),
-        jobType: JobType.VoiceCleanup,
-        responseDestination: { type: 'api' },
-        slugs,
-      },
-      {
-        // Never derived from the slugs: a second event for the same slug must not dedupe.
-        jobId: `${JOB_PREFIXES.VOICE_CLEANUP}${randomUUID()}`,
-        attempts: VOICE_CLEANUP_ATTEMPTS,
-        backoff: { type: 'exponential', delay: VOICE_CLEANUP_BACKOFF_MS },
-        delay: VOICE_CLEANUP_DELAY_MS,
-      }
-    );
-    return true;
-  } catch (error) {
-    logger.warn(
-      { slugCount: slugs.length, errorName: error instanceof Error ? error.name : 'unknown' },
-      'Voice cleanup enqueue failed'
-    );
-    return false;
+  // One requestId and one jobId for every try, so a retried add carries the same job.
+  const requestId = randomUUID();
+  // Never derived from the slugs: a second event for the same slug must not dedupe.
+  const jobId = `${JOB_PREFIXES.VOICE_CLEANUP}${randomUUID()}`;
+  const retryWaits = options.retry === true ? VOICE_CLEANUP_RETRY_WAITS_MS : [];
+  const tryWaits = [0, ...retryWaits];
+  let lastError: unknown;
+  for (const waitMs of tryWaits) {
+    if (waitMs > 0) {
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, waitMs);
+      });
+    }
+    try {
+      await addValidatedJob(
+        queue,
+        JobType.VoiceCleanup,
+        {
+          requestId,
+          jobType: JobType.VoiceCleanup,
+          responseDestination: { type: 'api' },
+          slugs,
+        },
+        {
+          jobId,
+          attempts: VOICE_CLEANUP_ATTEMPTS,
+          backoff: { type: 'exponential', delay: VOICE_CLEANUP_BACKOFF_MS },
+          delay: VOICE_CLEANUP_DELAY_MS,
+        }
+      );
+      return true;
+    } catch (error) {
+      lastError = error;
+    }
   }
+  logger.warn(
+    {
+      slugCount: slugs.length,
+      tries: tryWaits.length,
+      errorName: lastError instanceof Error ? lastError.name : 'unknown',
+    },
+    'Voice cleanup enqueue failed'
+  );
+  return false;
 }

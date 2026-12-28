@@ -295,6 +295,40 @@ describe('handleDataDeleteModal', () => {
     expect(embed.data.description).toContain('XBot');
     expect(embed.data.description).not.toContain('shared character(s) kept');
     expect(embed.data.description).toContain('fresh empty account');
+    expect(embed.data.description).not.toContain('could not be removed');
+  });
+
+  it('tells the user to delete their tzurot- voices when provider voices could not be removed', async () => {
+    stub.issueAccountDeleteToken.mockResolvedValue(makeOk({ deleteToken: 'acctdel_tok' }));
+    stub.deleteAccount.mockResolvedValue(
+      makeOk({
+        success: true,
+        summary: {
+          personas: 1,
+          characters: 0,
+          conversationMessages: 0,
+          memories: 0,
+          facts: 0,
+          factsSweptByTag: 0,
+          pendingMemories: 0,
+          diagnosticLogs: 0,
+          commandEvents: 0,
+          characterNames: [],
+          keptCharacterNames: [],
+          charactersReHomed: 0,
+          providerVoicesIncomplete: true,
+        },
+      })
+    );
+
+    const interaction = makeModal('delete my account');
+    await handleDataDeleteModal(interaction as unknown as ModalSubmitInteraction);
+
+    const embed = mockEditReply.mock.calls[0][0].embeds[0];
+    expect(embed.data.description).toContain(
+      'Some voice copies in your own ElevenLabs or Mistral account could not be removed. Delete the voices whose names start with `tzurot-` there.'
+    );
+    expect(embed.data.description).toContain('fresh empty account');
   });
 
   it('lists kept shared characters in the completion embed when keptCharacterNames is non-empty', async () => {

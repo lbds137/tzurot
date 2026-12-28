@@ -64,14 +64,38 @@ export class VoiceReferenceChangedError extends Error {
   }
 }
 
-/** The gateway answered with a non-2xx status. */
+/** The gateway's `error` code for a voice reference it does not have (api-gateway `voiceReferences.ts`). */
+const GATEWAY_NOT_FOUND_CODE = 'NOT_FOUND';
+
+/**
+ * The gateway answered with a non-2xx status. `gatewayErrorCode` is set only
+ * for a 404 whose JSON body carries an `error` code, so a proxy's 404 can be
+ * told apart from the gateway's own "no sample" answer.
+ */
 class GatewayStatusError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    readonly gatewayErrorCode?: string
   ) {
     super(message);
     this.name = 'GatewayStatusError';
+  }
+}
+
+/**
+ * The `error` code of a JSON error body, or undefined when the body has none
+ * (a proxy's HTML page, an empty body). Never throws.
+ */
+async function readGatewayErrorCode(response: globalThis.Response): Promise<string | undefined> {
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === 'object' && body !== null && 'error' in body) {
+      return typeof body.error === 'string' ? body.error : undefined;
+    }
+    return undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -131,7 +155,8 @@ async function getFromGateway(
   if (!response.ok) {
     throw new GatewayStatusError(
       `Failed to fetch ${what} for "${slug}": ${response.status} ${response.statusText}`,
-      response.status
+      response.status,
+      response.status === 404 ? await readGatewayErrorCode(response) : undefined
     );
   }
   return response;
@@ -147,7 +172,8 @@ function isTransientGatewayFailure(error: unknown): boolean {
 
 /**
  * Fetch the current version of a slug's voice sample, retrying transient
- * failures. Rejects when the slug has no sample (404).
+ * failures. Rejects when the slug has no sample (the gateway's NOT_FOUND 404),
+ * and with the 404 itself for any other 404.
  */
 export async function fetchVoiceVersion(slug: string): Promise<string> {
   const access = resolveGatewayAccess();
@@ -181,14 +207,20 @@ export async function fetchVoiceVersion(slug: string): Promise<string> {
 
 /**
  * Current version of a slug's voice sample, or null when the gateway has no
- * sample (or no such character). Only a 404 maps to null; every other failure
- * rethrows so a cleanup never mistakes an outage for "nothing to keep".
+ * sample (or no such character). Only the gateway's own NOT_FOUND 404 maps to
+ * null. Every other failure rethrows, including a 404 from a proxy or any
+ * other non-gateway source, so a cleanup never mistakes an outage for "nothing
+ * to keep". A rethrown failure fails the cleanup job, which BullMQ then retries.
  */
 export async function findVoiceVersion(slug: string): Promise<string | null> {
   try {
     return await fetchVoiceVersion(slug);
   } catch (error) {
-    if (error instanceof GatewayStatusError && error.status === 404) {
+    if (
+      error instanceof GatewayStatusError &&
+      error.status === 404 &&
+      error.gatewayErrorCode === GATEWAY_NOT_FOUND_CODE
+    ) {
       return null;
     }
     throw error;

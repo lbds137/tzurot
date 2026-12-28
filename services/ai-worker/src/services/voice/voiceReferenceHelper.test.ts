@@ -384,6 +384,26 @@ describe('fetchVoiceVersion', () => {
 describe('findVoiceVersion', () => {
   const ok = (version: unknown) => ({ ok: true, json: () => Promise.resolve({ version }) });
   const status = (code: number) => ({ ok: false, status: code, statusText: 'Nope' });
+  /** A non-2xx answer whose body parses to `body` (the gateway's JSON error shape). */
+  const jsonStatus = (code: number, statusText: string, body: unknown) => ({
+    ok: false,
+    status: code,
+    statusText,
+    json: () => Promise.resolve(body),
+  });
+  /** A non-2xx answer whose body is not JSON, like a proxy's HTML error page. */
+  const htmlStatus = (code: number, statusText: string) => ({
+    ok: false,
+    status: code,
+    statusText,
+    json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+  });
+  /** The gateway's own "no sample" body, as api-gateway `voiceReferences.ts` sends it. */
+  const gatewayNotFound = {
+    error: 'NOT_FOUND',
+    message: 'Voice reference not found',
+    timestamp: '2026-12-28T00:00:00.000Z',
+  };
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -413,9 +433,38 @@ describe('findVoiceVersion', () => {
   });
 
   it('returns null without retrying when the gateway has no sample (404)', async () => {
-    mockFetch.mockResolvedValue(status(404));
+    mockFetch.mockResolvedValue(jsonStatus(404, 'Not Found', gatewayNotFound));
 
     await expect(settle('alpha')).resolves.toBeNull();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a proxy 404 with a non-JSON body instead of reporting no sample', async () => {
+    mockFetch.mockResolvedValue(htmlStatus(404, 'Not Found'));
+
+    await expect(settle('alpha')).resolves.toMatchObject({
+      message: 'Failed to fetch voice reference version for "alpha": 404 Not Found',
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a 404 whose JSON body is not the gateway NOT_FOUND error', async () => {
+    mockFetch.mockResolvedValue(
+      jsonStatus(404, 'Not Found', { error: 'INTERNAL_ERROR', message: 'Route not found' })
+    );
+
+    await expect(settle('alpha')).resolves.toMatchObject({
+      message: 'Failed to fetch voice reference version for "alpha": 404 Not Found',
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a 404 whose JSON body has no error field', async () => {
+    mockFetch.mockResolvedValue(jsonStatus(404, 'Not Found', { message: 'nope' }));
+
+    await expect(settle('alpha')).resolves.toMatchObject({
+      message: 'Failed to fetch voice reference version for "alpha": 404 Not Found',
+    });
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 

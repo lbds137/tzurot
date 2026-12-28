@@ -33,7 +33,7 @@ import { sendError, sendCustomSuccess } from '../../utils/responseHelpers.js';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { resolveAudioProviderKeys } from '../../utils/audioProviderKeyResolver.js';
 import { canUserViewPersonality } from './personality/helpers.js';
-import { fetchAllTzurotVoices } from './voices.js';
+import { fetchAllTzurotVoices } from '../../utils/tzurotVoices.js';
 import type { ProvisionedRequest } from '../../types.js';
 import type { RouteDeps } from '../routeDeps.js';
 
