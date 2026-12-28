@@ -113,7 +113,10 @@ export const BREAKING_CHANGES_DRAFT_COMMENT =
  * inside the prefix and catches partial deletions that leave the closing tail
  * behind.
  */
-const DRAFT_COMMENT_PREFIX_RE = /<!--\s*WARNING:\s*Breaking\s+Changes\b/;
+const MAJOR_SECTION_PATTERN = RELEASE_LEVEL_SECTIONS.major
+  .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  .replace(/\s+/g, '\\s+');
+const DRAFT_COMMENT_PREFIX_RE = new RegExp(`<!--\\s*WARNING:\\s*${MAJOR_SECTION_PATTERN}\\b`);
 const DRAFT_COMMENT_TAIL_RE = /before\s+publishing\.\s*-->/;
 
 /**

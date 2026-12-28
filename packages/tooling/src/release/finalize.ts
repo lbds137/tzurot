@@ -257,9 +257,11 @@ function checkAheadCount(): 'noop' | 'proceed' {
  *   rebase onto main actually happened — HEAD could simply be an ordinary
  *   ancestor of origin/develop with main never rebased in at all.
  *
- * Any git error on EITHER check is treated as "unanswerable" and returns
- * `false` — the safe direction is the existing loud pull failure, never a
- * silently-skipped precondition.
+ * `merge-base --is-ancestor` signals via EXIT CODE (not stdout), so it's
+ * wrapped in try/catch — `git()` throws on any non-zero exit, which is
+ * exactly "not an ancestor" here. Any git error on EITHER check is treated as
+ * "unanswerable" and returns `false` — the safe direction is the existing
+ * loud pull failure, never a silently-skipped precondition.
  *
  * Pinned by `finalize.test.ts`: resumable state skips the pull; a genuinely
  * diverged develop (cherry non-empty) still runs the pull; and a
@@ -298,6 +300,9 @@ function finalizeInExistingWorktree(worktreePath: string, dryRun: boolean): void
     planStep(['-C', worktreePath, 'pull', '--ff-only', 'origin', 'develop'], dryRun);
   }
 
+  // Can't use planStep for rebase: it needs try/catch for --abort teardown
+  // on conflicts. Dry-run branch mirrors planStep's output format manually
+  // to keep the preview consistent.
   if (dryRun) {
     console.log(chalk.dim(`  [dry-run] git -C ${worktreePath} rebase origin/main`));
   } else {
@@ -307,7 +312,18 @@ function finalizeInExistingWorktree(worktreePath: string, dryRun: boolean): void
   // Force-push with --force-with-lease (never raw --force) so a concurrent
   // push from someone else refuses instead of clobbering it.
   console.log(chalk.dim('Force-pushing develop...'));
-  planStep(['push', '--force-with-lease', 'origin', 'develop'], dryRun);
+  try {
+    planStep(['push', '--force-with-lease', 'origin', 'develop'], dryRun);
+  } catch (err) {
+    if (!dryRun) {
+      console.error(
+        chalk.yellow(
+          `Push failed after rebasing '${worktreePath}'. If the pre-push hook refused due to a tree mismatch, re-run release:finalize from '${worktreePath}' to resume without re-pulling, or push 'develop' directly from that worktree.`
+        )
+      );
+    }
+    throw err;
+  }
 }
 
 /**
@@ -387,12 +403,21 @@ function finalizeInTempWorktree(dryRun: boolean): void {
     rebaseOrAbortCleanly(tmpDir);
     const rebasedSha = git(['-C', tmpDir, 'rev-parse', 'HEAD']);
     console.log(chalk.dim('Force-pushing develop...'));
-    git([
-      'push',
-      `--force-with-lease=refs/heads/develop:${originDevelopSha}`,
-      'origin',
-      `${rebasedSha}:refs/heads/develop`,
-    ]);
+    try {
+      git([
+        'push',
+        `--force-with-lease=refs/heads/develop:${originDevelopSha}`,
+        'origin',
+        `${rebasedSha}:refs/heads/develop`,
+      ]);
+    } catch (err) {
+      console.error(
+        chalk.yellow(
+          'Push failed after rebasing in a temporary worktree (which will be cleaned up). If the pre-push hook refused because main introduced changes absent from develop, check out develop or run release:finalize from a worktree holding develop.'
+        )
+      );
+      throw err;
+    }
     syncUncheckedOutLocalDevelop(originDevelopSha, rebasedSha);
   } finally {
     cleanupTempWorktree(tmpDir, worktreeAdded);
@@ -452,6 +477,32 @@ function sweepPrereleaseFlags(dryRun: boolean): void {
   }
 }
 
+function resolveDevelopWorktree(porcelain: string, dryRun: boolean): string | null {
+  const developWorktree = findDevelopWorktree(porcelain);
+  if (developWorktree !== null) {
+    if (!dryRun) {
+      assertCleanWorkingTree(developWorktree);
+    }
+    return developWorktree;
+  }
+
+  const rebasingWorktree = findDevelopRebaseWorktree(porcelain);
+  if (rebasingWorktree !== null) {
+    if (dryRun) {
+      console.log(
+        chalk.yellow(
+          `⚠ Worktree '${rebasingWorktree}' has a rebase of develop in progress — a real run will refuse until that rebase is finished or aborted.`
+        )
+      );
+    } else {
+      throw new Error(
+        `Worktree '${rebasingWorktree}' has a rebase of develop in progress. Finish or abort that rebase before running release:finalize.`
+      );
+    }
+  }
+  return null;
+}
+
 /**
  * Execute or preview the finalize sequence. When `dryRun` is true, all
  * git commands are printed instead of executed — useful for reviewing
@@ -461,34 +512,24 @@ export async function finalizeRelease(options: FinalizeOptions): Promise<void> {
   const { dryRun = false, yes = false } = options;
 
   const porcelain = git(['worktree', 'list', '--porcelain']);
-  const developWorktree = findDevelopWorktree(porcelain);
-
-  if (developWorktree === null && !dryRun) {
-    const rebasingWorktree = findDevelopRebaseWorktree(porcelain);
-    if (rebasingWorktree !== null) {
-      throw new Error(
-        `Worktree '${rebasingWorktree}' has a rebase of develop in progress. Finish or abort that rebase before running release:finalize.`
-      );
-    }
-  }
-
-  if (!dryRun && developWorktree !== null) {
-    assertCleanWorkingTree(developWorktree);
-  }
+  const developWorktree = resolveDevelopWorktree(porcelain, dryRun);
 
   console.log(chalk.cyan(dryRun ? '[dry-run] Finalizing release' : 'Finalizing release'));
 
   // Step 1: fetch. Runs even in dry-run — `fetch` is read-only (it only
   // updates remote-tracking refs; no working-tree, branch, or push writes), and
   // the ahead-count check below MUST read fresh remote state or the preview
-  // lies.
+  // lies: a stale origin/main (e.g. predating the just-merged release PR) looks
+  // like an ancestor of develop, so the dry-run falsely reports "nothing to
+  // finalize" while the real run correctly rebases.
   console.log(chalk.dim('Fetching remote refs...'));
   git(['fetch', '--all']);
 
   // Step 2: prerelease sweep. House convention: only the NEWEST release
   // stays un-marked; every older release is a pre-release. Runs as an
   // idempotent sweep before the no-op check so a re-run heals flags even
-  // when develop is already aligned.
+  // when develop is already aligned, and it self-heals releases missed by
+  // past manual flows (the recurring miss this step exists to kill).
   sweepPrereleaseFlags(dryRun);
 
   // Step 3: detect no-op against the freshly-fetched refs (accurate in dry-run).

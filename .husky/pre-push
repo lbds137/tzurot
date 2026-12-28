@@ -40,6 +40,7 @@ HAS_NON_HEAD_BRANCH=0
 HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
 HEAD_TREE=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || echo "")
 PUSHED_TREE_DIFFERS_FROM_HEAD=0
+UNMERGED_TAG_DIFFERS_FROM_HEAD=0
 
 if [ -n "$PUSH_REFS" ]; then
     while read -r _ lsha rref rsha; do
@@ -52,15 +53,22 @@ if [ -n "$PUSH_REFS" ]; then
             refs/tags/?*)
                 TAG_REF_COUNT=$((TAG_REF_COUNT + 1))
                 TAG_COMMIT=$(git rev-parse -q --verify "${lsha}^{commit}" 2>/dev/null || echo "")
-                if [ -z "$TAG_COMMIT" ]; then
-                    ALL_TAGS_MERGED=0
-                elif ! git merge-base --is-ancestor "$TAG_COMMIT" origin/main 2>/dev/null \
-                    && ! git merge-base --is-ancestor "$TAG_COMMIT" origin/develop 2>/dev/null; then
+                TAG_MERGED=0
+                if [ -n "$TAG_COMMIT" ] \
+                    && { git merge-base --is-ancestor "$TAG_COMMIT" origin/main 2>/dev/null \
+                        || git merge-base --is-ancestor "$TAG_COMMIT" origin/develop 2>/dev/null; }; then
+                    TAG_MERGED=1
+                else
                     ALL_TAGS_MERGED=0
                 fi
-                REF_TREE=$(git rev-parse -q --verify "${lsha}^{tree}" 2>/dev/null || echo "")
-                if [ -z "$HEAD_TREE" ] || [ -z "$REF_TREE" ] || [ "$REF_TREE" != "$HEAD_TREE" ]; then
-                    PUSHED_TREE_DIFFERS_FROM_HEAD=1
+                if [ "$TAG_MERGED" -eq 0 ]; then
+                    REF_TREE=$(git rev-parse -q --verify "${lsha}^{tree}" 2>/dev/null || echo "")
+                    if [ -z "$HEAD_TREE" ] || [ -z "$REF_TREE" ] || [ "$REF_TREE" != "$HEAD_TREE" ]; then
+                        UNMERGED_TAG_DIFFERS_FROM_HEAD=1
+                        if [ -z "$TAG_COMMIT" ] || ! git merge-base --is-ancestor "$TAG_COMMIT" HEAD 2>/dev/null; then
+                            PUSHED_TREE_DIFFERS_FROM_HEAD=1
+                        fi
+                    fi
                 fi
                 ;;
             refs/heads/?*)
@@ -89,6 +97,9 @@ fi
 IS_TAG_ONLY=0
 if [ "$NON_DELETE_COUNT" -gt 0 ] && [ "$TAG_REF_COUNT" -eq "$NON_DELETE_COUNT" ]; then
     IS_TAG_ONLY=1
+fi
+if [ "$IS_TAG_ONLY" -eq 1 ] && [ "$UNMERGED_TAG_DIFFERS_FROM_HEAD" -eq 1 ]; then
+    PUSHED_TREE_DIFFERS_FROM_HEAD=1
 fi
 # Intentionally exits before Step 1b (tracker-dirty-push-gate.sh) and Step 1c
 # (guard:env-example): tagging an already-merged commit on origin/main or
@@ -141,7 +152,7 @@ fi
 pnpm ops guard:env-example || exit 1
 
 # 2. Determine what files are being pushed
-if [ -n "$PUSH_REFS" ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ]; }; then
+if [ -n "$PUSH_REFS" ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ] || [ "$IS_TAG_ONLY" -eq 1 ]; }; then
     BASE_BRANCH=$(git rev-parse --verify origin/develop 2>/dev/null || git rev-parse --verify origin/main 2>/dev/null || echo "")
     CHANGED_FILES=""
     while read -r _ lsha rref rsha; do
@@ -228,7 +239,7 @@ PYTHON_FILES=$(echo "$CHANGED_FILES" | grep -E '\.py$|^services/voice-engine/(py
 assert_pushed_tree_matches_head() {
     if [ "$PUSHED_TREE_DIFFERS_FROM_HEAD" -eq 1 ]; then
         echo "${RED}Pushed ref tree differs from checked-out HEAD — local pre-push gates inspect the working tree, not the pushed ref.${NC}"
-        echo "Check out the pushed branch/commit to run local gates, or record a green cloud-test stamp for non-Python changes."
+        echo "Check out the pushed branch/commit (e.g. git checkout <branch> or push from its worktree) so local gates inspect the pushed tree."
         exit 1
     fi
 }
@@ -311,11 +322,12 @@ run_python_checks() {
 # so a cloud stamp cannot vouch for it. A new blocking check added to steps 4-11
 # must also run under `scripts.quality` or `pnpm test`, or be added to the stamped
 # arm, or a stamped push skips it silently.
-# The stamp is checked per pushed ref, and when pushing a detached HEAD or a
-# non-HEAD ref Step 2 derives CHANGED_FILES/PYTHON_FILES from the pushed refs.
-# The Python arm still inspects the working tree, so assert_pushed_tree_matches_head
-# fails closed when the pushed ref tree differs from HEAD.
+# The stamp is checked per pushed ref, and when pushing a detached HEAD, a
+# non-HEAD ref, or a tag-only push Step 2 derives CHANGED_FILES/PYTHON_FILES
+# from the pushed refs. Both guard:workflow-sync and run_python_checks inspect
+# the invoking checkout, so assert_pushed_tree_matches_head runs first here.
 if [ "$CLOUD_VERDICT" = stamped ]; then
+    assert_pushed_tree_matches_head
     echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"
     echo "Running workflow-sync guard..."
     if ! pnpm ops guard:workflow-sync; then

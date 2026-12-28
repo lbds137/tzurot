@@ -193,6 +193,60 @@ describe('findDevelopRebaseWorktree', () => {
       expect(findDevelopRebaseWorktree(out)).toBe('/repo/rebasing-dev');
     }
   );
+
+  it('returns null when a detached worktree is rebasing a different branch', () => {
+    const out = [
+      'worktree /repo/rebasing-other',
+      'HEAD 2222222222222222222222222222222222222222',
+      'detached',
+    ].join('\n');
+    mockedExists.mockImplementation(p => String(p).endsWith('rebase-merge/head-name'));
+    mockedRead.mockReturnValue('refs/heads/feat/other\n' as never);
+
+    expect(findDevelopRebaseWorktree(out)).toBeNull();
+  });
+
+  it('skips a prunable detached worktree even when head-name is refs/heads/develop', () => {
+    const out = [
+      'worktree /repo/stale-rebasing-dev',
+      'HEAD 2222222222222222222222222222222222222222',
+      'detached',
+      'prunable gitdir file points to non-existent location',
+    ].join('\n');
+    mockedExists.mockImplementation(p => String(p).endsWith('rebase-merge/head-name'));
+    mockedRead.mockReturnValue('refs/heads/develop\n' as never);
+
+    expect(findDevelopRebaseWorktree(out)).toBeNull();
+  });
+
+  it('returns null (fail-open) when rev-parse --git-dir throws', () => {
+    const out = [
+      'worktree /repo/broken-wt',
+      'HEAD 2222222222222222222222222222222222222222',
+      'detached',
+    ].join('\n');
+    mockGit({
+      'rev-parse --git-dir': () => {
+        throw new Error('fatal: not a git repository');
+      },
+    });
+
+    expect(findDevelopRebaseWorktree(out)).toBeNull();
+  });
+
+  it('returns null (fail-open) when reading head-name throws', () => {
+    const out = [
+      'worktree /repo/unreadable-wt',
+      'HEAD 2222222222222222222222222222222222222222',
+      'detached',
+    ].join('\n');
+    mockedExists.mockImplementation(p => String(p).endsWith('rebase-merge/head-name'));
+    mockedRead.mockImplementation(() => {
+      throw new Error('EACCES: permission denied');
+    });
+
+    expect(findDevelopRebaseWorktree(out)).toBeNull();
+  });
 });
 
 describe('finalizeRelease', () => {
@@ -257,6 +311,20 @@ describe('finalizeRelease', () => {
 
       await expect(finalizeRelease({ yes: true })).resolves.toBeUndefined();
       expect(gitInvocations()).toContain('push --force-with-lease origin develop');
+    });
+
+    it('logs a recovery hint when push fails after rebasing in the develop worktree', async () => {
+      mockGit({
+        'rev-list --count': '3\n',
+        push: () => {
+          throw new Error('Pushed ref tree differs');
+        },
+      });
+
+      await expect(finalizeRelease({ yes: true })).rejects.toThrow(/Pushed ref tree differs/);
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining(`re-run release:finalize from '${DEFAULT_DEVELOP_WT}'`)
+      );
     });
   });
 
@@ -396,6 +464,9 @@ describe('finalizeRelease', () => {
       });
 
       await expect(finalizeRelease({ yes: true })).rejects.toThrow(/remote rejected/);
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining('Push failed after rebasing in a temporary worktree')
+      );
       const invocations = gitInvocations();
       expect(invocations).toContain(`worktree remove --force ${TMP_WT}`);
       expect(invocations).toContain('worktree prune');
@@ -450,6 +521,23 @@ describe('finalizeRelease', () => {
         expect(gitInvocations()).not.toContain('fetch --all');
       }
     );
+
+    it('warns without throwing in dry-run when a detached worktree is rebasing develop', async () => {
+      mockGit({
+        'worktree list': [
+          'worktree /repo/rebasing-dev',
+          'HEAD 2222222222222222222222222222222222222222',
+          'detached',
+        ].join('\n'),
+      });
+      mockedExists.mockImplementation(p => String(p).endsWith('rebase-merge/head-name'));
+      mockedRead.mockReturnValue('refs/heads/develop\n' as never);
+
+      await expect(finalizeRelease({ dryRun: true, yes: true })).resolves.toBeUndefined();
+      expect(console.log).toHaveBeenCalledWith(
+        expect.stringContaining("Worktree '/repo/rebasing-dev' has a rebase of develop in progress")
+      );
+    });
   });
 
   describe('prerelease sweep', () => {
@@ -591,6 +679,10 @@ describe('finalizeRelease', () => {
     });
 
     it('skips the clean-tree check in dry-run mode even when rebase is needed', async () => {
+      // Dry-run is preview-only — inspecting state while mid-work should be
+      // allowed. Use count = 3 so dry-run actually traverses the full preview
+      // path (not just the no-op exit); this proves the clean-tree check is
+      // truly bypassed, not just sidestepped by the no-op early-return.
       mockGit({ status: 'M some-file.ts\n', 'rev-list --count': '3\n' });
 
       await expect(finalizeRelease({ dryRun: true, yes: true })).resolves.toBeUndefined();
@@ -615,6 +707,8 @@ describe('finalizeRelease', () => {
       });
 
       await expect(finalizeRelease({ yes: true })).rejects.toThrow(/CONFLICT/);
+      // Verify --abort was attempted — leaving the user in a rebase-in-progress
+      // state would be worse than the original conflict.
       expect(rebaseAttempted).toBe(true);
       expect(abortCalled).toBe(true);
     });
@@ -628,6 +722,9 @@ describe('finalizeRelease', () => {
         'rev-list --count': '3\n',
         rebase: () => {
           rebaseCallCount += 1;
+          // Distinguish the scenarios: first call is the real rebase, second
+          // is the --abort cleanup. Both throw, with different messages so the
+          // test proves we surface the ORIGINAL error, not the cleanup error.
           if (rebaseCallCount === 1) {
             throw new Error('CONFLICT: original error');
           }
@@ -642,6 +739,8 @@ describe('finalizeRelease', () => {
 
   describe('dry-run mode', () => {
     it('runs the read-only fetch + ahead-count but never pull/rebase/push', async () => {
+      // fetch + rev-list are read-only and MUST run even in dry-run so the
+      // preview reflects fresh remote state. Writes must never fire.
       mockGit({ 'rev-list --count': '3\n' });
 
       await finalizeRelease({ dryRun: true, yes: true });
