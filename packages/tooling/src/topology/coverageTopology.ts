@@ -166,6 +166,12 @@ const JOB_SCHEMA_BY_TYPE: Record<JobType, JobSchemaEntry | null> = {
     schemaRef: 'ttsRegenerateJobDataSchema',
     consumer: 'ai-worker',
   },
+  // Cross-service: api-gateway's voice-mutation triggers enqueue a cleanup of
+  // stored engine voices; ai-worker's VoiceCleanupJob consumes it.
+  [JobType.VoiceCleanup]: {
+    schemaRef: 'voiceCleanupJobDataSchema',
+    consumer: 'ai-worker',
+  },
 };
 
 /** The payload-bearing subset (non-null entries) — one BullMQ-contract surface each. */
@@ -210,6 +216,8 @@ const CATALOG_DRIFT_PRODUCER_TEST =
 const OWNER_ALERT_PRODUCER_TEST = 'services/ai-worker/src/jobs/OwnerAlertContract.producer.test.ts';
 const TTS_REGENERATE_PRODUCER_TEST =
   'services/api-gateway/src/routes/user/TtsRegenerateContract.producer.test.ts';
+const VOICE_CLEANUP_PRODUCER_TEST =
+  'services/api-gateway/src/utils/VoiceCleanupContract.producer.test.ts';
 const BULLMQ_CONTRACT_DIR = 'tests/e2e/contracts';
 const VOICE_ENGINE_CONSUMER_TEST =
   'services/ai-worker/src/services/voice/VoiceEngineContract.consumer.contract.test.ts';
@@ -307,6 +315,16 @@ const REAL_IMPORTS = {
     from: '/ttsRegenerate.',
   },
   /**
+   * The voice-cleanup job is enqueued by a helper the voice-mutation triggers
+   * call, so its surface keys off a producer test that runs the real
+   * `enqueueVoiceCleanup` and captures its `queue.add` payload.
+   */
+  voiceCleanupProducer: {
+    file: VOICE_CLEANUP_PRODUCER_TEST,
+    symbol: 'enqueueVoiceCleanup',
+    from: '/voiceCleanupQueue.',
+  },
+  /**
    * The voice-engine JSON contract is cross-LANGUAGE: the PRODUCER is the Python
    * service, enforced by the `voice-engine-tests` CI job (a pytest asserts each real
    * endpoint's output equals the committed fixture) — NOT topology-visible (this
@@ -337,6 +355,8 @@ interface MechanismPresence {
   ownerAlertProducerImportsReal: boolean;
   /** The tts-regenerate producer test imports the real `handleTtsRegenerate` route. */
   ttsRegenerateProducerImportsReal: boolean;
+  /** The voice-cleanup producer test imports the real `enqueueVoiceCleanup` helper. */
+  voiceCleanupProducerImportsReal: boolean;
   /** The voice-engine consumer test imports the real response Zod schemas (TS half; Python half is CI-enforced). */
   voiceEngineImportsReal: boolean;
   /** Job schema names referenced by a `.safeParse(`/`.parse(` call in a BullMQ contract test. */
@@ -374,6 +394,7 @@ function buildMechanismPresence(projectRoot: string): MechanismPresence {
     catalogDriftProducerImportsReal: imports(REAL_IMPORTS.catalogDriftProducer),
     ownerAlertProducerImportsReal: imports(REAL_IMPORTS.ownerAlertProducer),
     ttsRegenerateProducerImportsReal: imports(REAL_IMPORTS.ttsRegenerateProducer),
+    voiceCleanupProducerImportsReal: imports(REAL_IMPORTS.voiceCleanupProducer),
     voiceEngineImportsReal: imports(REAL_IMPORTS.voiceEngineConsumer),
     bullmqSchemas,
   };
@@ -393,12 +414,14 @@ const BULLMQ_PRODUCER_PRESENCE_KEY: Record<
   | 'catalogDriftProducerImportsReal'
   | 'ownerAlertProducerImportsReal'
   | 'ttsRegenerateProducerImportsReal'
+  | 'voiceCleanupProducerImportsReal'
 > = {
   releaseBroadcastDmJobDataSchema: 'broadcastProducerImportsReal',
   retentionNotifyDmJobDataSchema: 'retentionNotifyProducerImportsReal',
   catalogDriftAlertJobDataSchema: 'catalogDriftProducerImportsReal',
   ownerAlertJobDataSchema: 'ownerAlertProducerImportsReal',
   ttsRegenerateJobDataSchema: 'ttsRegenerateProducerImportsReal',
+  voiceCleanupJobDataSchema: 'voiceCleanupProducerImportsReal',
 };
 
 /**

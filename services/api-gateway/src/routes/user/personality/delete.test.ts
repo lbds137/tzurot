@@ -242,7 +242,8 @@ describe('DELETE /api/user/personality/:slug', () => {
   /** The bare handler export — the shape routes/_generated/mounts.ts mounts. */
   const getDeleteHandler = (
     cacheInvalidationService?: RouteDeps['cacheInvalidationService'],
-    channelActivationInvalidation?: RouteDeps['channelActivationInvalidation']
+    channelActivationInvalidation?: RouteDeps['channelActivationInvalidation'],
+    aiQueue?: RouteDeps['aiQueue']
   ): ReturnType<typeof asRouteHandler> =>
     asRouteHandler(
       handleDeletePersonality({
@@ -250,6 +251,7 @@ describe('DELETE /api/user/personality/:slug', () => {
         prisma: mockPrisma as unknown as PrismaClient,
         cacheInvalidationService,
         channelActivationInvalidation,
+        aiQueue,
       })
     );
 
@@ -874,6 +876,75 @@ describe('DELETE /api/user/personality/:slug', () => {
       await handler(req, res);
 
       // Should succeed without cache service
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+  });
+
+  describe('voice cleanup enqueue', () => {
+    const makeAiQueue = (add: ReturnType<typeof vi.fn>): NonNullable<RouteDeps['aiQueue']> =>
+      ({ add }) as unknown as NonNullable<RouteDeps['aiQueue']>;
+
+    beforeEach(() => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: 'personality-voice',
+        name: 'Voice Character',
+        ownerId: MOCK_USER_ID,
+        _count: {
+          conversationHistory: 0,
+          memories: 0,
+          channelSettings: 0,
+          aliases: 0,
+        },
+      });
+    });
+
+    it('enqueues the deleted slug when the character is hard-deleted', async () => {
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getDeleteHandler(undefined, undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({}, { slug: 'voice-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add.mock.calls[0]?.[1]).toMatchObject({ slugs: ['voice-char'] });
+    });
+
+    it('enqueues nothing when the shared character is retained', async () => {
+      mockPrisma.personality.findUnique.mockResolvedValue({
+        id: 'personality-shared',
+        name: 'Shared Character',
+        ownerId: MOCK_USER_ID,
+        _count: {
+          conversationHistory: 1,
+          memories: 1,
+          channelSettings: 0,
+          aliases: 0,
+        },
+      });
+      mockPrisma.$queryRaw.mockResolvedValueOnce([
+        { personalityId: 'personality-shared', otherUsers: 2 },
+      ]);
+      mockPrisma.persona.findMany.mockResolvedValue([]);
+      mockPrisma.channelSettings.findMany.mockResolvedValue([]);
+      const add = vi.fn().mockResolvedValue({ id: 'job-1' });
+      const handler = getDeleteHandler(undefined, undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({}, { slug: 'shared-char' });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('keeps the response successful when the queue add rejects', async () => {
+      const add = vi.fn().mockRejectedValue(new Error('queue unavailable'));
+      const handler = getDeleteHandler(undefined, undefined, makeAiQueue(add));
+      const { req, res } = createMockReqRes({}, { slug: 'voice-char' });
+
+      await handler(req, res);
+
+      expect(add).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(200);
     });
   });

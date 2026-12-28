@@ -12,20 +12,44 @@ vi.mock('./VoiceEngineClient.js', () => ({
 vi.mock('./ElevenLabsVoiceService.js', () => ({
   ElevenLabsVoiceService: class {},
 }));
+const forgetSlugSpy = vi.hoisted(() => vi.fn());
 vi.mock('./VoiceRegistrationService.js', () => ({
   VoiceRegistrationService: class {
     client = {};
+    forgetSlug = forgetSlugSpy;
   },
 }));
 
 import { getVoiceEngineClient } from './VoiceEngineClient.js';
-import { ttsProviderRegistry, resetTtsProviderRegistry } from './ttsProviderRegistry.js';
+import {
+  ttsProviderRegistry,
+  resetTtsProviderRegistry,
+  forgetRegisteredVoices,
+} from './ttsProviderRegistry.js';
 
 const mockedGetClient = vi.mocked(getVoiceEngineClient);
 
 beforeEach(() => {
   resetTtsProviderRegistry();
   mockedGetClient.mockReset();
+  forgetSlugSpy.mockReset();
+});
+
+describe('forgetRegisteredVoices', () => {
+  it('forwards the slug to the registration service when voice-engine is configured', () => {
+    mockedGetClient.mockReturnValue({} as never);
+
+    forgetRegisteredVoices('alpha');
+
+    expect(forgetSlugSpy).toHaveBeenCalledWith('alpha');
+  });
+
+  it('does nothing and does not throw when voice-engine is not configured', () => {
+    mockedGetClient.mockReturnValue(null);
+
+    expect(() => forgetRegisteredVoices('alpha')).not.toThrow();
+    expect(forgetSlugSpy).not.toHaveBeenCalled();
+  });
 });
 
 afterEach(() => {

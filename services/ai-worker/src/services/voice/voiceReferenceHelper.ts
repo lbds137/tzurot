@@ -20,7 +20,7 @@ import { z, ZodError } from 'zod';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { computeVoiceVersion } from '@tzurot/common-types/utils/ttsVoiceKey';
+import { computeVoiceVersion, isVoiceVersion } from '@tzurot/common-types/utils/ttsVoiceKey';
 import { withRetry, RetryError } from '../../utils/retry.js';
 
 const logger = createLogger('VoiceReferenceHelper');
@@ -38,7 +38,7 @@ const VERSION_TIMEOUT_MS = 5_000;
 /** Total budget for the version fetch and its retries. */
 const VERSION_GLOBAL_TIMEOUT_MS = 20_000;
 
-const versionResponseSchema = z.object({ version: z.string().regex(/^[0-9a-f]{8}$/) });
+const versionResponseSchema = z.object({ version: z.string().refine(isVoiceVersion) });
 
 export interface VoiceReferenceResult {
   audioBuffer: Buffer;
@@ -176,6 +176,22 @@ export async function fetchVoiceVersion(slug: string): Promise<string> {
     return result.value;
   } catch (error) {
     throw error instanceof RetryError ? error.lastError : error;
+  }
+}
+
+/**
+ * Current version of a slug's voice sample, or null when the gateway has no
+ * sample (or no such character). Only a 404 maps to null; every other failure
+ * rethrows so a cleanup never mistakes an outage for "nothing to keep".
+ */
+export async function findVoiceVersion(slug: string): Promise<string | null> {
+  try {
+    return await fetchVoiceVersion(slug);
+  } catch (error) {
+    if (error instanceof GatewayStatusError && error.status === 404) {
+      return null;
+    }
+    throw error;
   }
 }
 

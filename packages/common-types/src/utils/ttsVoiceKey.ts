@@ -16,7 +16,13 @@ import { sha256Hex } from './sha256Hex.js';
 /** Number of leading SHA-256 hex chars of the sample that form its version. */
 export const VOICE_VERSION_LENGTH = 8;
 
-const VERSION_PATTERN = new RegExp(`^[0-9a-f]{${String(VOICE_VERSION_LENGTH)}}$`);
+/** Shape of a voice version: exactly `VOICE_VERSION_LENGTH` lowercase hex chars. */
+const VOICE_VERSION_PATTERN = new RegExp(`^[0-9a-f]{${String(VOICE_VERSION_LENGTH)}}$`);
+
+/** Whether `value` has the shape of a voice version. */
+export function isVoiceVersion(value: string): boolean {
+  return VOICE_VERSION_PATTERN.test(value);
+}
 
 /** Version of a voice sample: the first hex chars of its SHA-256. */
 export function computeVoiceVersion(audio: Uint8Array): string {
@@ -46,7 +52,7 @@ export function parseTtsVoiceName(name: string): { slug: string; version: string
   const voiceKey = name.slice(TTS_VOICE_NAME_PREFIX.length);
   const separatorAt = voiceKey.length - VOICE_VERSION_LENGTH - 1;
   const tail = voiceKey.slice(separatorAt + 1);
-  if (separatorAt > 0 && voiceKey[separatorAt] === '_' && VERSION_PATTERN.test(tail)) {
+  if (separatorAt > 0 && voiceKey[separatorAt] === '_' && VOICE_VERSION_PATTERN.test(tail)) {
     return { slug: voiceKey.slice(0, separatorAt), version: tail };
   }
   return { slug: voiceKey, version: null };

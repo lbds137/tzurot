@@ -41,6 +41,8 @@ const logger = createLogger('ttsProviderRegistry');
 const REGISTRATION_ORDER: readonly TtsProviderId[] = ['elevenlabs', 'mistral', 'self-hosted'];
 
 let _instances: Map<TtsProviderId, TtsProvider> | null = null;
+/** The self-hosted registration service, kept so cleanup can drop a slug's cached registrations. */
+let _voiceRegistration: VoiceRegistrationService | null = null;
 
 /**
  * Build the providers map. Self-hosted is conditional on `VOICE_ENGINE_URL`
@@ -55,10 +57,9 @@ function buildInstances(): Map<TtsProviderId, TtsProvider> {
 
   const voiceEngineClient = getVoiceEngineClient();
   if (voiceEngineClient !== null) {
-    instances.set(
-      'self-hosted',
-      new SelfHostedTtsProvider(new VoiceRegistrationService(voiceEngineClient))
-    );
+    const voiceRegistration = new VoiceRegistrationService(voiceEngineClient);
+    _voiceRegistration = voiceRegistration;
+    instances.set('self-hosted', new SelfHostedTtsProvider(voiceRegistration));
   } else {
     logger.warn(
       'VOICE_ENGINE_URL not configured — self-hosted TTS provider omitted from registry. Fallback chain will not include the safety net.'
@@ -88,7 +89,17 @@ export const ttsProviderRegistry: TtsProviderRegistry = {
   },
 };
 
+/**
+ * Drop the self-hosted provider's cached registrations for one slug, so the next
+ * synthesis re-checks the engine. A no-op when no voice engine is configured.
+ */
+export function forgetRegisteredVoices(slug: string): void {
+  ensureInstances();
+  _voiceRegistration?.forgetSlug(slug);
+}
+
 /** @internal Test-only — reset cached singleton so the next call rebuilds. */
 export function resetTtsProviderRegistry(): void {
   _instances = null;
+  _voiceRegistration = null;
 }
