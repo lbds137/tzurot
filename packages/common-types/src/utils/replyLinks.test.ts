@@ -336,7 +336,7 @@ describe('replyLinks', () => {
   describe('linear-time behavior on adversarial inputs', () => {
     it(
       'handles 100k chars of adversarial patterns without quadratic scans',
-      { timeout: 60_000 },
+      { timeout: 300_000 },
       () => {
         const maskedUnclosed = '](https://x.a (a';
         const masked100k = maskedUnclosed
@@ -359,8 +359,9 @@ describe('replyLinks', () => {
           expect(bracketUngivenLinks(bracketed, empty)).toBe(bracketed);
           unbracketLinks(input);
           const elapsedMs = performance.now() - start;
-          // Linear: well under 1 s idle. The quadratic trim took over 100 s, so this leaves room for a busy machine.
-          expect(elapsedMs).toBeLessThan(10_000);
+          // About 0.4 s for all five inputs idle, 13.6 s for one input seen in CI under coverage,
+          // over 100 s for the quadratic trim, so 60 s separates them.
+          expect(elapsedMs).toBeLessThan(60_000);
         }
       }
     );
@@ -387,7 +388,7 @@ describe('replyLinks', () => {
       }
     );
 
-    it('holds across 20,000 seeded random inputs of 1 to 12 parts', () => {
+    it('holds across 20,000 seeded random inputs of 1 to 12 parts', { timeout: 60_000 }, () => {
       const parts = [
         'https://g.example/a',
         'https://e.example/b',
@@ -420,7 +421,10 @@ describe('replyLinks', () => {
         return ((t ^ (t >>> 14)) >>> 0) % max;
       };
 
-      for (let i = 0; i < 20_000; i += 1) {
+      // Stop at the first breaking input so the failure names it; no expect inside the loop.
+      let firstFailure:
+        { input: string; ungivenBare: string[]; output: string; second: string } | undefined;
+      for (let i = 0; i < 20_000 && firstFailure === undefined; i += 1) {
         const count = 1 + nextInt(12);
         let input = '';
         for (let j = 0; j < count; j += 1) {
@@ -428,9 +432,12 @@ describe('replyLinks', () => {
         }
         const output = bracketUngivenLinks(input, givenG);
         const ungivenBare = extractBareLinks(output).filter(link => !givenG.has(link));
-        expect(ungivenBare, `input: ${JSON.stringify(input)}`).toEqual([]);
-        expect(bracketUngivenLinks(output, givenG), `input: ${JSON.stringify(input)}`).toBe(output);
+        const second = bracketUngivenLinks(output, givenG);
+        if (ungivenBare.length > 0 || second !== output) {
+          firstFailure = { input, ungivenBare, output, second };
+        }
       }
+      expect(firstFailure).toBeUndefined();
     });
   });
 });
