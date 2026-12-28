@@ -40,22 +40,30 @@ vi.mock('../MistralTtsClient.js', async importOriginal => {
     mistralListVoices: vi.fn(),
     mistralCloneVoice: vi.fn(),
     mistralTTS: vi.fn(),
+    mistralDeleteVoice: vi.fn(),
   };
 });
 
 vi.mock('../voiceReferenceHelper.js', () => ({
+  fetchVoiceVersion: vi.fn(),
   fetchVoiceReference: vi.fn().mockResolvedValue({
     audioBuffer: Buffer.from('reference-audio-bytes'),
     contentType: 'audio/wav',
   }),
 }));
 
-import { mistralListVoices, mistralCloneVoice, mistralTTS } from '../MistralTtsClient.js';
+import {
+  mistralListVoices,
+  mistralCloneVoice,
+  mistralTTS,
+  mistralDeleteVoice,
+} from '../MistralTtsClient.js';
 import { fetchVoiceReference } from '../voiceReferenceHelper.js';
 
 const mockedListVoices = vi.mocked(mistralListVoices);
 const mockedCloneVoice = vi.mocked(mistralCloneVoice);
 const mockedTTS = vi.mocked(mistralTTS);
+const mockedDeleteVoice = vi.mocked(mistralDeleteVoice);
 const mockedFetchVoiceReference = vi.mocked(fetchVoiceReference);
 
 /** Wrap a voice array in the new discriminated `{ voices, truncated }` shape
@@ -63,6 +71,9 @@ const mockedFetchVoiceReference = vi.mocked(fetchVoiceReference);
 type Voice = Awaited<ReturnType<typeof mistralListVoices>>['voices'][number];
 const okList = (voices: Voice[]) => ({ voices, truncated: false });
 const truncatedList = (voices: Voice[]) => ({ voices, truncated: true });
+
+/** Sample version; the reference fetch is mocked, so any value works. */
+const V = 'abcdef12';
 
 describe('MistralTtsProvider', () => {
   let provider: MistralTtsProvider;
@@ -96,12 +107,12 @@ describe('MistralTtsProvider', () => {
 
   describe('isAvailable', () => {
     it('returns true when byokKey is set and non-empty', () => {
-      expect(provider.isAvailable({ slug: 's', byokKey: 'sk-real' })).toBe(true);
+      expect(provider.isAvailable({ voiceVersion: V, slug: 's', byokKey: 'sk-real' })).toBe(true);
     });
 
     it('returns false when byokKey is missing or empty', () => {
-      expect(provider.isAvailable({ slug: 's' })).toBe(false);
-      expect(provider.isAvailable({ slug: 's', byokKey: '' })).toBe(false);
+      expect(provider.isAvailable({ voiceVersion: V, slug: 's' })).toBe(false);
+      expect(provider.isAvailable({ voiceVersion: V, slug: 's', byokKey: '' })).toBe(false);
     });
   });
 
@@ -115,7 +126,7 @@ describe('MistralTtsProvider', () => {
             advancedParameters: {},
             source: 'user-default',
           },
-          { slug: 's' }
+          { voiceVersion: V, slug: 's' }
         )
       ).toBe(true);
     });
@@ -129,7 +140,7 @@ describe('MistralTtsProvider', () => {
             advancedParameters: {},
             source: 'free-default',
           },
-          { slug: 's' }
+          { voiceVersion: V, slug: 's' }
         )
       ).toBe(false);
       expect(
@@ -140,16 +151,16 @@ describe('MistralTtsProvider', () => {
             advancedParameters: {},
             source: 'user-default',
           },
-          { slug: 's' }
+          { voiceVersion: V, slug: 's' }
         )
       ).toBe(false);
     });
   });
 
   describe('prepare — existing voice only', () => {
-    const lookup = { slug: 'emily', byokKey: 'sk-test', existingVoiceOnly: true };
-    const match = { id: 'voice-existing', name: 'tzurot-emily', userId: 'user-1' };
-    const cloned = { id: 'voice-new', name: 'tzurot-emily', userId: 'user-1' };
+    const lookup = { voiceVersion: V, slug: 'emily', byokKey: 'sk-test', existingVoiceOnly: true };
+    const match = { id: 'voice-existing', name: 'tzurot-emily_abcdef12', userId: 'user-1' };
+    const cloned = { id: 'voice-new', name: 'tzurot-emily_abcdef12', userId: 'user-1' };
 
     function expectNoAccountWrites(): void {
       expect(mockedCloneVoice).not.toHaveBeenCalled();
@@ -195,7 +206,7 @@ describe('MistralTtsProvider', () => {
 
     it('uses a positive-cache hit without listing', async () => {
       mockedListVoices.mockResolvedValueOnce(okList([match]));
-      await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
       mockedListVoices.mockClear();
 
       await expect(provider.prepare(lookup)).resolves.toMatchObject({ id: 'voice-existing' });
@@ -207,14 +218,16 @@ describe('MistralTtsProvider', () => {
       mockedCloneVoice.mockResolvedValueOnce(cloned);
       await expect(provider.prepare(lookup)).rejects.toThrow();
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk-test' })).resolves.toMatchObject({
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' })
+      ).resolves.toMatchObject({
         id: 'voice-new',
       });
       expect(mockedCloneVoice).toHaveBeenCalledTimes(1);
     });
 
     it('ignores a negative entry left by a failed clone', async () => {
-      const normal = { slug: 'emily', byokKey: 'sk-test' };
+      const normal = { voiceVersion: V, slug: 'emily', byokKey: 'sk-test' };
       mockedListVoices.mockResolvedValueOnce(okList([]));
       mockedCloneVoice.mockRejectedValueOnce(new Error('clone down'));
       await expect(provider.prepare(normal)).rejects.toThrow('clone down');
@@ -228,7 +241,9 @@ describe('MistralTtsProvider', () => {
       mockedListVoices.mockResolvedValueOnce(okList([]));
       mockedCloneVoice.mockResolvedValueOnce(cloned);
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk-test' })).resolves.toMatchObject({
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' })
+      ).resolves.toMatchObject({
         id: 'voice-new',
       });
       expect(mockedCloneVoice).toHaveBeenCalledTimes(1);
@@ -238,10 +253,10 @@ describe('MistralTtsProvider', () => {
   describe('prepare — list-and-find', () => {
     it('returns existing voice id when name matches in voice list', async () => {
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'voice-existing', name: 'tzurot-emily', userId: 'user-1' }])
+        okList([{ id: 'voice-existing', name: 'tzurot-emily_abcdef12', userId: 'user-1' }])
       );
 
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
 
       expect(handle).toMatchObject({
         kind: 'voiceId',
@@ -258,15 +273,15 @@ describe('MistralTtsProvider', () => {
       );
       mockedCloneVoice.mockResolvedValueOnce({
         id: 'voice-new',
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         userId: 'user-1',
       });
 
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
 
-      expect(mockedFetchVoiceReference).toHaveBeenCalledWith('emily');
+      expect(mockedFetchVoiceReference).toHaveBeenCalledWith('emily', V);
       expect(mockedCloneVoice).toHaveBeenCalledWith({
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         audioBuffer: expect.any(Buffer),
         contentType: 'audio/wav',
         apiKey: 'sk-test',
@@ -277,7 +292,7 @@ describe('MistralTtsProvider', () => {
     it('throws MistralVoiceListUnavailableError when listVoices fails all retries (no silent duplicate)', async () => {
       // Sticky rejection so all 3 retry attempts fail. Without the retry +
       // refuse-to-clone logic, this scenario produced one duplicate
-      // `tzurot-${slug}` per prepare call until the list endpoint recovered.
+      // voice per prepare call until the list endpoint recovered.
       // Fake timers required (`02-code-standards.md`): retry backoffs are
       // 500ms-4s wall-clock; vi.runAllTimersAsync exhausts them instantly.
       vi.useFakeTimers();
@@ -287,7 +302,7 @@ describe('MistralTtsProvider', () => {
         // Attach the rejection handler before advancing timers — fake timers
         // resolve scheduled callbacks synchronously, and the assertion's
         // `.rejects` chain needs to be subscribed first.
-        const promise = provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+        const promise = provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
         const assertion = expect(promise).rejects.toMatchObject({
           name: 'MistralVoiceListUnavailableError',
           reason: 'fetch-failed',
@@ -311,7 +326,7 @@ describe('MistralTtsProvider', () => {
       try {
         mockedListVoices.mockRejectedValue(new MistralApiError(401, 'unauthorized'));
 
-        const promise = provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+        const promise = provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
         const assertion = expect(promise).rejects.toMatchObject({
           name: 'MistralVoiceListUnavailableError',
           reason: 'fetch-failed',
@@ -338,7 +353,11 @@ describe('MistralTtsProvider', () => {
         mockedListVoices.mockRejectedValue(new Error('list failed'));
 
         // First call: 3 retry attempts → MistralVoiceListUnavailableError
-        const firstPromise = provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+        const firstPromise = provider.prepare({
+          voiceVersion: V,
+          slug: 'emily',
+          byokKey: 'sk-test',
+        });
         const firstAssertion = expect(firstPromise).rejects.toMatchObject({
           name: 'MistralVoiceListUnavailableError',
         });
@@ -347,9 +366,9 @@ describe('MistralTtsProvider', () => {
         expect(mockedListVoices).toHaveBeenCalledTimes(3); // 3 retry attempts
 
         // Second call: should hit negative cache, NOT retry list again
-        await expect(provider.prepare({ slug: 'emily', byokKey: 'sk-test' })).rejects.toThrow(
-          /recently failed/
-        );
+        await expect(
+          provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' })
+        ).rejects.toThrow(/recently failed/);
         expect(mockedListVoices).toHaveBeenCalledTimes(3); // unchanged: cache hit
       } finally {
         vi.useRealTimers();
@@ -363,7 +382,9 @@ describe('MistralTtsProvider', () => {
         truncatedList([{ id: 'voice-other', name: 'tzurot-different', userId: 'u' }])
       );
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk-test' })).rejects.toMatchObject({
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' })
+      ).rejects.toMatchObject({
         name: 'MistralVoiceListUnavailableError',
         reason: 'truncated',
       });
@@ -380,10 +401,10 @@ describe('MistralTtsProvider', () => {
         mockedListVoices
           .mockRejectedValueOnce(new Error('transient blip'))
           .mockResolvedValueOnce(
-            okList([{ id: 'voice-existing', name: 'tzurot-emily', userId: 'u' }])
+            okList([{ id: 'voice-existing', name: 'tzurot-emily_abcdef12', userId: 'u' }])
           );
 
-        const promise = provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+        const promise = provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
         await vi.runAllTimersAsync();
         const handle = await promise;
 
@@ -399,10 +420,10 @@ describe('MistralTtsProvider', () => {
       // Even with truncated=true, finding the voice in the returned prefix
       // means we don't need pages 21+. No duplicate risk → use the match.
       mockedListVoices.mockResolvedValueOnce(
-        truncatedList([{ id: 'voice-existing', name: 'tzurot-emily', userId: 'u' }])
+        truncatedList([{ id: 'voice-existing', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
 
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
 
       expect(handle).toMatchObject({ id: 'voice-existing' });
       expect(mockedCloneVoice).not.toHaveBeenCalled();
@@ -418,7 +439,11 @@ describe('MistralTtsProvider', () => {
         durationSec: 31.78, // recreating the prod incident shape
       });
 
-      const promise = provider.prepare({ slug: 'ha-shem-keev-ima', byokKey: 'sk-test' });
+      const promise = provider.prepare({
+        voiceVersion: V,
+        slug: 'ha-shem-keev-ima',
+        byokKey: 'sk-test',
+      });
 
       const error = await promise.catch(e => e);
       expect(error).toBeInstanceOf(MistralReferenceAudioTooLongError);
@@ -444,7 +469,7 @@ describe('MistralTtsProvider', () => {
       });
 
       await provider
-        .prepare({ slug: 'ha-shem-keev-ima', byokKey: 'sk-test' })
+        .prepare({ voiceVersion: V, slug: 'ha-shem-keev-ima', byokKey: 'sk-test' })
         .catch((): void => undefined);
 
       // Find the WARN call carrying the structured event field. Use
@@ -470,11 +495,11 @@ describe('MistralTtsProvider', () => {
       });
       mockedCloneVoice.mockResolvedValueOnce({
         id: 'voice-new',
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         userId: null,
       });
 
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
 
       expect(handle).toMatchObject({ kind: 'voiceId', id: 'voice-new' });
       expect(mockedCloneVoice).toHaveBeenCalledTimes(1);
@@ -491,11 +516,11 @@ describe('MistralTtsProvider', () => {
       });
       mockedCloneVoice.mockResolvedValueOnce({
         id: 'voice-new',
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         userId: null,
       });
 
-      await provider.prepare({ slug: 'emily', byokKey: 'sk-test' });
+      await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk-test' });
 
       expect(mockedCloneVoice).toHaveBeenCalledTimes(1);
     });
@@ -510,12 +535,12 @@ describe('MistralTtsProvider', () => {
 
       // First call fails pre-flight
       await provider
-        .prepare({ slug: 'too-long-slug', byokKey: 'sk-test' })
+        .prepare({ voiceVersion: V, slug: 'too-long-slug', byokKey: 'sk-test' })
         .catch((): void => undefined);
 
       // Second call also fails pre-flight (not the negative-cache message)
       const error = await provider
-        .prepare({ slug: 'too-long-slug', byokKey: 'sk-test' })
+        .prepare({ voiceVersion: V, slug: 'too-long-slug', byokKey: 'sk-test' })
         .catch(e => e);
 
       expect(error).toBeInstanceOf(MistralReferenceAudioTooLongError);
@@ -528,11 +553,11 @@ describe('MistralTtsProvider', () => {
   describe('prepare — caching', () => {
     it('caches successful clone result (subsequent prepare uses cache)', async () => {
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'v-1', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'v-1', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
 
-      await provider.prepare({ slug: 'emily', byokKey: 'sk' });
-      await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
+      await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
 
       expect(mockedListVoices).toHaveBeenCalledTimes(1);
     });
@@ -541,11 +566,23 @@ describe('MistralTtsProvider', () => {
       // The cache key carries a whole-key SHA-256 digest, so distinct BYOK keys
       // resolve to separate cache entries without exposing key material.
       mockedListVoices
-        .mockResolvedValueOnce(okList([{ id: 'v-1', name: 'tzurot-emily', userId: 'u-a' }]))
-        .mockResolvedValueOnce(okList([{ id: 'v-2', name: 'tzurot-emily', userId: 'u-b' }]));
+        .mockResolvedValueOnce(
+          okList([{ id: 'v-1', name: 'tzurot-emily_abcdef12', userId: 'u-a' }])
+        )
+        .mockResolvedValueOnce(
+          okList([{ id: 'v-2', name: 'tzurot-emily_abcdef12', userId: 'u-b' }])
+        );
 
-      const a = await provider.prepare({ slug: 'emily', byokKey: 'user-a-key-11111111' });
-      const b = await provider.prepare({ slug: 'emily', byokKey: 'user-b-key-22222222' });
+      const a = await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'user-a-key-11111111',
+      });
+      const b = await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'user-b-key-22222222',
+      });
 
       expect(a).toMatchObject({ id: 'v-1' });
       expect(b).toMatchObject({ id: 'v-2' });
@@ -554,20 +591,44 @@ describe('MistralTtsProvider', () => {
 
     it('gives separate cache entries to keys sharing first 4 and last 8 chars or shorter than 12 chars', async () => {
       mockedListVoices
-        .mockResolvedValueOnce(okList([{ id: 'v-mid-a', name: 'tzurot-emily', userId: 'u-a' }]))
-        .mockResolvedValueOnce(okList([{ id: 'v-mid-b', name: 'tzurot-emily', userId: 'u-b' }]))
-        .mockResolvedValueOnce(okList([{ id: 'v-short-1', name: 'tzurot-emily', userId: 'u-c' }]))
-        .mockResolvedValueOnce(okList([{ id: 'v-short-2', name: 'tzurot-emily', userId: 'u-d' }]));
+        .mockResolvedValueOnce(
+          okList([{ id: 'v-mid-a', name: 'tzurot-emily_abcdef12', userId: 'u-a' }])
+        )
+        .mockResolvedValueOnce(
+          okList([{ id: 'v-mid-b', name: 'tzurot-emily_abcdef12', userId: 'u-b' }])
+        )
+        .mockResolvedValueOnce(
+          okList([{ id: 'v-short-1', name: 'tzurot-emily_abcdef12', userId: 'u-c' }])
+        )
+        .mockResolvedValueOnce(
+          okList([{ id: 'v-short-2', name: 'tzurot-emily_abcdef12', userId: 'u-d' }])
+        );
 
-      const midA = await provider.prepare({ slug: 'emily', byokKey: 'test-AAAAAA-key-12345678' });
-      const midB = await provider.prepare({ slug: 'emily', byokKey: 'test-BBBBBB-key-12345678' });
+      const midA = await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'test-AAAAAA-key-12345678',
+      });
+      const midB = await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'test-BBBBBB-key-12345678',
+      });
 
       expect(midA).toMatchObject({ id: 'v-mid-a' });
       expect(midB).toMatchObject({ id: 'v-mid-b' });
       expect(mockedListVoices).toHaveBeenCalledTimes(2);
 
-      const short1 = await provider.prepare({ slug: 'emily', byokKey: 'shortkey1' });
-      const short2 = await provider.prepare({ slug: 'emily', byokKey: 'shortkey2' });
+      const short1 = await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'shortkey1',
+      });
+      const short2 = await provider.prepare({
+        voiceVersion: V,
+        slug: 'emily',
+        byokKey: 'shortkey2',
+      });
 
       expect(short1).toMatchObject({ id: 'v-short-1' });
       expect(short2).toMatchObject({ id: 'v-short-2' });
@@ -582,12 +643,14 @@ describe('MistralTtsProvider', () => {
       mockedListVoices.mockResolvedValueOnce(okList([]));
       mockedCloneVoice.mockRejectedValueOnce(new MistralApiError(503, 'service unavailable'));
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toThrow();
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toThrow();
 
       // Second attempt should hit negative cache (no list call)
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toThrow(
-        /recently failed/
-      );
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toThrow(/recently failed/);
 
       expect(mockedListVoices).toHaveBeenCalledTimes(1);
     });
@@ -599,18 +662,18 @@ describe('MistralTtsProvider', () => {
       mockedListVoices.mockResolvedValue(okList([]));
       mockedCloneVoice.mockRejectedValueOnce(new MistralApiError(400, 'malformed audio'));
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toBeInstanceOf(
-        MistralApiError
-      );
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toBeInstanceOf(MistralApiError);
 
       // Second attempt: cache is NOT populated, so it tries again. We mock
       // a success here to verify the cache didn't suppress the retry.
       mockedCloneVoice.mockResolvedValueOnce({
         id: 'v-recovered',
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         userId: 'u',
       });
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle).toMatchObject({ id: 'v-recovered' });
       // listVoices ran twice (no negative-cache short-circuit on second prepare)
       expect(mockedListVoices).toHaveBeenCalledTimes(2);
@@ -623,12 +686,14 @@ describe('MistralTtsProvider', () => {
       mockedListVoices.mockResolvedValueOnce(okList([]));
       mockedCloneVoice.mockRejectedValueOnce(new Error('ECONNRESET'));
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toThrow();
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toThrow();
 
       // Second attempt should hit negative cache (no list call)
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toThrow(
-        /recently failed/
-      );
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toThrow(/recently failed/);
 
       expect(mockedListVoices).toHaveBeenCalledTimes(1);
     });
@@ -640,22 +705,22 @@ describe('MistralTtsProvider', () => {
       mockedListVoices.mockResolvedValue(okList([]));
       mockedCloneVoice.mockRejectedValueOnce(new MistralApiError(429, 'rate limit'));
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toBeInstanceOf(
-        MistralApiError
-      );
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toBeInstanceOf(MistralApiError);
 
       // Second attempt should retry (no negative cache hit)
       mockedCloneVoice.mockResolvedValueOnce({
         id: 'v-recovered',
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         userId: 'u',
       });
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle).toMatchObject({ id: 'v-recovered' });
     });
 
     it('throws when byokKey is missing', async () => {
-      await expect(provider.prepare({ slug: 'emily' })).rejects.toThrow(/byokKey/);
+      await expect(provider.prepare({ voiceVersion: V, slug: 'emily' })).rejects.toThrow(/byokKey/);
     });
 
     it('emits structured `mistral.guardrailViolation` event and does not cache on guardrail refusal', async () => {
@@ -666,9 +731,9 @@ describe('MistralTtsProvider', () => {
       mockedListVoices.mockResolvedValue(okList([]));
       mockedCloneVoice.mockRejectedValueOnce(new MistralGuardrailError('{"code":1920}', 1920));
 
-      await expect(provider.prepare({ slug: 'emily', byokKey: 'sk' })).rejects.toBeInstanceOf(
-        MistralGuardrailError
-      );
+      await expect(
+        provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' })
+      ).rejects.toBeInstanceOf(MistralGuardrailError);
 
       const warnCall = mockLoggerWarn.mock.calls.find(
         call => (call[0] as Record<string, unknown>)?.event === 'mistral.guardrailViolation'
@@ -682,10 +747,10 @@ describe('MistralTtsProvider', () => {
       // the generic deterministic branch's not-cached outcome.
       mockedCloneVoice.mockResolvedValueOnce({
         id: 'v-recovered',
-        name: 'tzurot-emily',
+        name: 'tzurot-emily_abcdef12',
         userId: 'u',
       });
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle).toMatchObject({ id: 'v-recovered' });
       expect(mockedListVoices).toHaveBeenCalledTimes(2);
     });
@@ -713,8 +778,8 @@ describe('MistralTtsProvider', () => {
             })
         );
 
-      const p1 = provider.prepare({ slug: 'a', byokKey: 'sk' });
-      const p2 = provider.prepare({ slug: 'b', byokKey: 'sk' });
+      const p1 = provider.prepare({ voiceVersion: V, slug: 'a', byokKey: 'sk' });
+      const p2 = provider.prepare({ voiceVersion: V, slug: 'b', byokKey: 'sk' });
 
       // Wait for the first mutex chain step + listVoices + retry pipeline
       // to settle and dispatch clone. `vi.waitFor` polls until the condition
@@ -740,12 +805,13 @@ describe('MistralTtsProvider', () => {
         contentType: 'audio/wav',
       });
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'voice-uuid', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'voice-uuid', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
 
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       const buf = await provider.synthesize('hello', handle, {
         slug: 'emily',
+        voiceVersion: V,
         byokKey: 'sk',
         modelId: 'voxtral-mini-tts-2603',
       });
@@ -761,68 +827,68 @@ describe('MistralTtsProvider', () => {
 
     it('throws when ctx.byokKey is missing', async () => {
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'v', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'v', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
-      await expect(provider.synthesize('hello', handle, { slug: 'emily' })).rejects.toThrow(
-        /byokKey/
-      );
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
+      await expect(
+        provider.synthesize('hello', handle, { voiceVersion: V, slug: 'emily' })
+      ).rejects.toThrow(/byokKey/);
     });
 
     it('invalidates positive cache when synthesize throws 404', async () => {
       // First: prepare populates the cache
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'voice-stale', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'voice-stale', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
 
       // synthesize 404s with a MistralApiError
       mockedTTS.mockRejectedValueOnce(new MistralApiError(404, 'voice not found'));
       await expect(
-        provider.synthesize('x', handle, { slug: 'emily', byokKey: 'sk' })
+        provider.synthesize('x', handle, { voiceVersion: V, slug: 'emily', byokKey: 'sk' })
       ).rejects.toBeInstanceOf(MistralApiError);
 
       // Next prepare must hit listVoices again (cache evicted)
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'voice-fresh', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'voice-fresh', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      const handle2 = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle2 = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle2).toMatchObject({ id: 'voice-fresh' });
       expect(mockedListVoices).toHaveBeenCalledTimes(2);
     });
 
     it('does NOT invalidate cache on non-404 errors', async () => {
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'voice-uuid', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'voice-uuid', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
 
       // synthesize 429s (rate limited)
       mockedTTS.mockRejectedValueOnce(new MistralApiError(429, 'rate limit'));
       await expect(
-        provider.synthesize('x', handle, { slug: 'emily', byokKey: 'sk' })
+        provider.synthesize('x', handle, { voiceVersion: V, slug: 'emily', byokKey: 'sk' })
       ).rejects.toBeInstanceOf(MistralApiError);
 
       // Next prepare hits cache, no new listVoices call
-      const handle2 = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle2 = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle2).toMatchObject({ id: 'voice-uuid' });
       expect(mockedListVoices).toHaveBeenCalledTimes(1);
     });
 
     it('rethrows MistralGuardrailError from the speech call without touching the voice cache', async () => {
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'voice-uuid', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'voice-uuid', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
 
       mockedTTS.mockRejectedValueOnce(new MistralGuardrailError('{"code":1920}', 1920));
       await expect(
-        provider.synthesize('x', handle, { slug: 'emily', byokKey: 'sk' })
+        provider.synthesize('x', handle, { voiceVersion: V, slug: 'emily', byokKey: 'sk' })
       ).rejects.toBeInstanceOf(MistralGuardrailError);
 
       // Next prepare hits cache, no new listVoices call — a guardrail refusal
       // is not a stale-voice signal.
-      const handle2 = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle2 = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle2).toMatchObject({ id: 'voice-uuid' });
       expect(mockedListVoices).toHaveBeenCalledTimes(1);
     });
@@ -837,26 +903,74 @@ describe('MistralTtsProvider', () => {
       };
 
       await expect(
-        provider.synthesize('x', stateless as any, { slug: 's', byokKey: 'k' })
+        provider.synthesize('x', stateless as any, { voiceVersion: V, slug: 's', byokKey: 'k' })
       ).rejects.toThrow(/inlineAudio/);
+    });
+  });
+
+  describe('superseded copies', () => {
+    const stale = [
+      { id: 'v-old', name: 'tzurot-emily_00000000', userId: 'u' },
+      { id: 'v-unversioned', name: 'tzurot-emily', userId: 'u' },
+      { id: 'v-other', name: 'tzurot-emily-rose', userId: 'u' },
+    ];
+    const ctx = { voiceVersion: V, slug: 'emily', byokKey: 'sk' };
+
+    beforeEach(() => {
+      mockedListVoices.mockResolvedValue(okList(stale));
+      mockedCloneVoice.mockResolvedValue({ id: 'v-new', name: `tzurot-emily_${V}`, userId: 'u' });
+    });
+
+    it('deletes older and unversioned copies before cloning', async () => {
+      await provider.prepare(ctx);
+
+      expect(mockedDeleteVoice.mock.calls).toEqual([
+        ['v-old', 'sk'],
+        ['v-unversioned', 'sk'],
+      ]);
+      expect(mockedDeleteVoice.mock.invocationCallOrder[1]).toBeLessThan(
+        mockedCloneVoice.mock.invocationCallOrder[0]
+      );
+      expect(mockedListVoices).toHaveBeenCalledTimes(1);
+    });
+
+    it('clones even when a delete fails', async () => {
+      mockedDeleteVoice.mockRejectedValue(new MistralApiError(500, 'nope'));
+
+      await expect(provider.prepare(ctx)).resolves.toMatchObject({ kind: 'voiceId', id: 'v-new' });
+    });
+
+    it('deletes nothing in existing-voice-only mode', async () => {
+      await expect(provider.prepare({ ...ctx, existingVoiceOnly: true })).rejects.toThrow(
+        'No existing Mistral voice'
+      );
+      expect(mockedDeleteVoice).not.toHaveBeenCalled();
+    });
+
+    it('deletes nothing when the sample changed under the clone', async () => {
+      mockedFetchVoiceReference.mockRejectedValue(new Error('changed'));
+
+      await expect(provider.prepare(ctx)).rejects.toThrow('changed');
+      expect(mockedDeleteVoice).not.toHaveBeenCalled();
+      expect(mockedCloneVoice).not.toHaveBeenCalled();
     });
   });
 
   describe('invalidateVoice', () => {
     it('removes positive + negative cache entries for a slug+key', async () => {
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'v', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'v', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       // Cached now
 
-      provider.invalidateVoice('emily', 'sk');
+      provider.invalidateVoice('emily', V, 'sk');
 
       // Next prepare should hit listVoices again
       mockedListVoices.mockResolvedValueOnce(
-        okList([{ id: 'v-fresh', name: 'tzurot-emily', userId: 'u' }])
+        okList([{ id: 'v-fresh', name: 'tzurot-emily_abcdef12', userId: 'u' }])
       );
-      const handle = await provider.prepare({ slug: 'emily', byokKey: 'sk' });
+      const handle = await provider.prepare({ voiceVersion: V, slug: 'emily', byokKey: 'sk' });
       expect(handle).toMatchObject({ id: 'v-fresh' });
       expect(mockedListVoices).toHaveBeenCalledTimes(2);
     });

@@ -13,6 +13,7 @@
 
 import { type Response as ExpressResponse, type RequestHandler } from 'express';
 import { TTS_VOICE_NAME_PREFIX } from '@tzurot/common-types/constants/ai';
+import { parseTtsVoiceName } from '@tzurot/common-types/utils/ttsVoiceKey';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { isAudioProviderId, type AudioProviderId } from '@tzurot/common-types/types/audio-provider';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -54,6 +55,11 @@ interface TaggedVoice {
   voiceId: string;
   name: string;
   slug: string;
+}
+
+/** The plain character slug in a Tzurot voice name, without the sample version. */
+function slugOfVoiceName(name: string): string {
+  return parseTtsVoiceName(name)?.slug ?? name;
 }
 
 /**
@@ -113,7 +119,7 @@ async function listVoicesForProvider(
           provider: 'elevenlabs',
           voiceId: v.voice_id,
           name: v.name,
-          slug: v.name.slice(TTS_VOICE_NAME_PREFIX.length),
+          slug: slugOfVoiceName(v.name),
         })),
         totalVoices: result.totalVoices,
       };
@@ -128,7 +134,7 @@ async function listVoicesForProvider(
           provider: 'mistral',
           voiceId: v.voiceId,
           name: v.name,
-          slug: v.name.slice(TTS_VOICE_NAME_PREFIX.length),
+          slug: slugOfVoiceName(v.name),
         })),
         totalVoices: result.totalVoices,
       };
@@ -339,7 +345,8 @@ async function deleteVoiceImpl(
     return;
   }
 
-  if (!voiceResult.name.startsWith(TTS_VOICE_NAME_PREFIX)) {
+  const parsedName = parseTtsVoiceName(voiceResult.name);
+  if (parsedName === null) {
     sendError(res, ErrorResponses.notFound('Tzurot-cloned voice'));
     return;
   }
@@ -371,7 +378,7 @@ async function deleteVoiceImpl(
     provider: audioProvider,
     voiceId,
     name: voiceResult.name,
-    slug: voiceResult.name.slice(TTS_VOICE_NAME_PREFIX.length),
+    slug: parsedName.slug,
   });
 }
 

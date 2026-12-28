@@ -26,6 +26,7 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import { dispatchTts } from './TtsDispatcher.js';
 import { ttsProviderRegistry } from './ttsProviderRegistry.js';
 import { normalizeLoudness } from './audioNormalizer.js';
+import { fetchVoiceVersion } from './voiceReferenceHelper.js';
 import { redisService } from '../../redis.js';
 
 const logger = createLogger('ttsSynthesisRunner');
@@ -97,6 +98,9 @@ export async function synthesizeAndStoreTtsAudio(
   const abortController = new AbortController();
 
   const work = (async () => {
+    // Resolved once per synthesis, so every provider in the fallback walk speaks
+    // the current sample. A failure rejects the run: there is no unversioned key.
+    const voiceVersion = await fetchVoiceVersion(slug);
     // BYOK key threading: the base ctx intentionally has no `byokKey` field —
     // the dispatcher's `buildCtxForProvider` hydrates the per-provider key
     // from `audioProviderKeys` before each `prepare()`/`synthesize()` call.
@@ -108,6 +112,7 @@ export async function synthesizeAndStoreTtsAudio(
       resolvedConfig,
       ctx: {
         slug,
+        voiceVersion,
         modelId: resolvedConfig.modelId ?? undefined,
         signal: abortController.signal,
         existingVoiceOnly: input.existingVoiceOnly,

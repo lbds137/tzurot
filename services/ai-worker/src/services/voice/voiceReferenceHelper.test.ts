@@ -30,7 +30,13 @@ const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 import { getConfig } from '@tzurot/common-types/config/config';
-import { fetchVoiceReference, parseAudioDurationSec } from './voiceReferenceHelper.js';
+import { computeVoiceVersion } from '@tzurot/common-types/utils/ttsVoiceKey';
+import {
+  fetchVoiceReference,
+  fetchVoiceVersion,
+  parseAudioDurationSec,
+  VoiceReferenceChangedError,
+} from './voiceReferenceHelper.js';
 
 /**
  * Build a minimal valid WAV buffer for tests. Returns a buffer with correct
@@ -61,6 +67,8 @@ function makeWavBuffer(opts: {
 }
 
 const mockedGetConfig = vi.mocked(getConfig);
+/** For calls that fail before any bytes are compared. */
+const VERSION = 'abcdef12';
 
 describe('fetchVoiceReference', () => {
   beforeEach(() => {
@@ -83,7 +91,7 @@ describe('fetchVoiceReference', () => {
       headers: new Headers({ 'content-type': 'audio/mpeg' }),
     });
 
-    const result = await fetchVoiceReference('test-slug');
+    const result = await fetchVoiceReference('test-slug', computeVoiceVersion(fakeAudio));
 
     expect(result.audioBuffer).toBeInstanceOf(Buffer);
     expect(result.audioBuffer.length).toBe(4);
@@ -102,7 +110,7 @@ describe('fetchVoiceReference', () => {
       typeof getConfig
     >);
 
-    await expect(fetchVoiceReference('test-slug')).rejects.toThrow(
+    await expect(fetchVoiceReference('test-slug', VERSION)).rejects.toThrow(
       'GATEWAY_URL not configured — cannot fetch voice reference'
     );
     expect(mockFetch).not.toHaveBeenCalled();
@@ -117,7 +125,7 @@ describe('fetchVoiceReference', () => {
       typeof getConfig
     >);
 
-    await expect(fetchVoiceReference('test-slug')).rejects.toThrow(
+    await expect(fetchVoiceReference('test-slug', VERSION)).rejects.toThrow(
       'INTERNAL_SERVICE_SECRET not configured'
     );
     expect(mockFetch).not.toHaveBeenCalled();
@@ -129,7 +137,7 @@ describe('fetchVoiceReference', () => {
       INTERNAL_SERVICE_SECRET: '',
     } as ReturnType<typeof getConfig>);
 
-    await expect(fetchVoiceReference('test-slug')).rejects.toThrow(
+    await expect(fetchVoiceReference('test-slug', VERSION)).rejects.toThrow(
       'INTERNAL_SERVICE_SECRET not configured'
     );
     expect(mockFetch).not.toHaveBeenCalled();
@@ -140,7 +148,7 @@ describe('fetchVoiceReference', () => {
     const timeoutError = new DOMException('The operation timed out', 'TimeoutError');
     mockFetch.mockRejectedValue(timeoutError);
 
-    const error = await fetchVoiceReference('test-slug').catch(e => e);
+    const error = await fetchVoiceReference('test-slug', VERSION).catch(e => e);
 
     expect(error).toBeInstanceOf(TimeoutError);
     expect((error as TimeoutError).timeoutMs).toBe(15_000);
@@ -152,7 +160,7 @@ describe('fetchVoiceReference', () => {
     const networkError = new Error('ECONNREFUSED');
     mockFetch.mockRejectedValue(networkError);
 
-    await expect(fetchVoiceReference('test-slug')).rejects.toThrow('ECONNREFUSED');
+    await expect(fetchVoiceReference('test-slug', VERSION)).rejects.toThrow('ECONNREFUSED');
   });
 
   it('throws on non-ok response (404)', async () => {
@@ -162,7 +170,7 @@ describe('fetchVoiceReference', () => {
       statusText: 'Not Found',
     });
 
-    await expect(fetchVoiceReference('test-slug')).rejects.toThrow(
+    await expect(fetchVoiceReference('test-slug', VERSION)).rejects.toThrow(
       'Failed to fetch voice reference for "test-slug": 404 Not Found'
     );
   });
@@ -174,7 +182,7 @@ describe('fetchVoiceReference', () => {
       statusText: 'Internal Server Error',
     });
 
-    await expect(fetchVoiceReference('test-slug')).rejects.toThrow(
+    await expect(fetchVoiceReference('test-slug', VERSION)).rejects.toThrow(
       'Failed to fetch voice reference for "test-slug": 500 Internal Server Error'
     );
   });
@@ -187,7 +195,7 @@ describe('fetchVoiceReference', () => {
       headers: new Headers(), // No content-type
     });
 
-    const result = await fetchVoiceReference('test-slug');
+    const result = await fetchVoiceReference('test-slug', computeVoiceVersion(fakeAudio));
 
     expect(result.contentType).toBe('audio/wav');
   });
@@ -200,7 +208,7 @@ describe('fetchVoiceReference', () => {
       headers: new Headers({ 'content-type': 'audio/wav' }),
     });
 
-    await fetchVoiceReference('slug with spaces/and../traversal');
+    await fetchVoiceReference('slug with spaces/and../traversal', computeVoiceVersion(fakeAudio));
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3000/voice-references/slug%20with%20spaces%2Fand..%2Ftraversal',
@@ -223,7 +231,7 @@ describe('fetchVoiceReference', () => {
       headers: new Headers({ 'content-type': 'audio/wav' }),
     });
 
-    const result = await fetchVoiceReference('test-slug');
+    const result = await fetchVoiceReference('test-slug', computeVoiceVersion(wav));
 
     expect(result.durationSec).toBeCloseTo(2.5, 5);
   });
@@ -239,9 +247,136 @@ describe('fetchVoiceReference', () => {
       headers: new Headers({ 'content-type': 'audio/mpeg' }),
     });
 
-    const result = await fetchVoiceReference('test-slug');
+    const result = await fetchVoiceReference('test-slug', computeVoiceVersion(fakeAudio));
 
     expect(result.durationSec).toBeUndefined();
+  });
+});
+
+describe('fetchVoiceReference version check', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedGetConfig.mockReturnValue({
+      GATEWAY_URL: 'http://localhost:3000',
+      INTERNAL_SERVICE_SECRET: 'test-secret',
+    } as ReturnType<typeof getConfig>);
+  });
+
+  it('throws VoiceReferenceChangedError when the bytes are not the expected version', async () => {
+    const newSample = new Uint8Array([9, 9, 9]);
+    mockFetch.mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(newSample.buffer),
+      headers: new Headers({ 'content-type': 'audio/wav' }),
+    });
+
+    await expect(
+      fetchVoiceReference('test-slug', computeVoiceVersion(new Uint8Array([1, 2, 3])))
+    ).rejects.toBeInstanceOf(VoiceReferenceChangedError);
+  });
+});
+
+describe('fetchVoiceVersion', () => {
+  const ok = (version: unknown) => ({ ok: true, json: () => Promise.resolve({ version }) });
+  const status = (code: number) => ({ ok: false, status: code, statusText: 'Nope' });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    mockedGetConfig.mockReturnValue({
+      GATEWAY_URL: 'http://localhost:3000',
+      INTERNAL_SERVICE_SECRET: 'test-secret',
+    } as ReturnType<typeof getConfig>);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Run to completion under fake timers, returning the value or the error. */
+  async function settle(slug: string): Promise<unknown> {
+    const pending = fetchVoiceVersion(slug).catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+    return pending;
+  }
+
+  it('reads the version with service auth and an encoded slug', async () => {
+    mockFetch.mockResolvedValue(ok('0123abcd'));
+
+    await expect(settle('a b')).resolves.toBe('0123abcd');
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3000/voice-references/a%20b/version',
+      expect.objectContaining({ headers: { 'X-Service-Auth': 'test-secret' } })
+    );
+  });
+
+  it('fails fast without the service secret', async () => {
+    mockedGetConfig.mockReturnValue({ GATEWAY_URL: 'http://localhost:3000' } as ReturnType<
+      typeof getConfig
+    >);
+
+    await expect(settle('s')).resolves.toMatchObject({
+      message: expect.stringContaining('INTERNAL_SERVICE_SECRET not configured'),
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a network error', () => Promise.reject(new Error('ECONNREFUSED'))],
+    ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+    ['a 503', () => Promise.resolve(status(503))],
+  ])('retries %s and returns the later success', async (_name, failure) => {
+    mockFetch.mockImplementationOnce(failure).mockResolvedValue(ok('0123abcd'));
+
+    await expect(settle('s')).resolves.toBe('0123abcd');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up after 3 attempts with the last error', async () => {
+    mockFetch.mockResolvedValue(status(500));
+
+    await expect(settle('s')).resolves.toMatchObject({
+      message: 'Failed to fetch voice reference version for "s": 500 Nope',
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry a 404', async () => {
+    mockFetch.mockResolvedValue(status(404));
+
+    await expect(settle('s')).resolves.toMatchObject({
+      message: 'Failed to fetch voice reference version for "s": 404 Nope',
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['short', 'abc'],
+    ['not hex', 'zzzzzzzz'],
+    ['missing', undefined],
+  ])('rejects a %s version without retrying', async (_name, version) => {
+    mockFetch.mockResolvedValue(ok(version));
+
+    await expect(settle('s')).resolves.toBeInstanceOf(Error);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays within a 20 s budget when every attempt times out', async () => {
+    // Fake timers do not drive AbortSignal.timeout, so each attempt lasts the
+    // timeout it asked for, on the fake clock.
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    mockFetch.mockImplementation(() => {
+      const ms = timeoutSpy.mock.calls.at(-1)?.[0] ?? 0;
+      return new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new DOMException('timed out', 'TimeoutError')), ms);
+      });
+    });
+    const started = Date.now();
+
+    await expect(settle('s')).resolves.toBeInstanceOf(TimeoutError);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(Date.now() - started).toBeLessThanOrEqual(20_000);
   });
 });
 

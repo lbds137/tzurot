@@ -53,6 +53,10 @@ vi.mock('../../../../services/voice/ttsProviderRegistry.js', () => ({
   resetTtsProviderRegistry: vi.fn(),
 }));
 
+vi.mock('../../../../services/voice/voiceReferenceHelper.js', () => ({
+  fetchVoiceVersion: vi.fn().mockResolvedValue('abcdef12'),
+}));
+
 const mockNormalizeLoudness = vi.fn();
 vi.mock('../../../../services/voice/audioNormalizer.js', () => ({
   normalizeLoudness: (...args: unknown[]) => mockNormalizeLoudness(...args),
@@ -274,6 +278,7 @@ describe('TTSStep', () => {
       expect(call.resolvedConfig).toEqual(RESOLVED_CONFIG);
       expect(call.ctx).toEqual({
         slug: 'testbot',
+        voiceVersion: 'abcdef12',
         modelId: 'voxtral-mini-tts-latest',
         signal: expect.any(AbortSignal),
       });

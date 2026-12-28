@@ -4,7 +4,7 @@
  * `TtsProvider` adapter wrapping the existing `ElevenLabsVoiceService`
  * (which handles BYOK lazy voice cloning + slot eviction). The wrapper
  * keeps the existing service's "musical chairs" eviction intact —
- * `prepare()` delegates to `ensureVoiceCloned(slug, apiKey)` and returns
+ * `prepare()` delegates to `ensureVoiceCloned(slug, version, apiKey)` and returns
  * the cloned voice's id; `synthesize()` posts to `elevenLabsTTS`. With
  * `ctx.existingVoiceOnly`, `prepare()` calls `findExistingVoice` instead, which
  * never clones or evicts.
@@ -13,7 +13,7 @@
  * (per the three-council reconciled design). Without it, two
  * concurrent `prepare()` calls for the SAME slug at fresh-account state
  * could both list, both not find the voice, and both POST a clone —
- * producing duplicate `tzurot-X` voices in the user's account. The mutex
+ * producing duplicate `tzurot-{slug}_{version}` voices in the user's account. The mutex
  * is 5 lines of promise-chain serialization.
  *
  * The mutex is per-instance, not per-key, because the in-flight dedup map
@@ -91,7 +91,7 @@ export class ElevenLabsTtsProvider implements TtsProvider {
    * voice up without cloning.
    */
   async prepare(ctx: TtsContext): Promise<PreparedTts> {
-    const { byokKey, slug } = ctx;
+    const { byokKey, slug, voiceVersion } = ctx;
     if (byokKey === undefined || byokKey.length === 0) {
       throw new Error('ElevenLabsTtsProvider.prepare requires ctx.byokKey to be set');
     }
@@ -100,8 +100,8 @@ export class ElevenLabsTtsProvider implements TtsProvider {
     const apiKey = byokKey;
     const next = this.evictionLock.then(() =>
       ctx.existingVoiceOnly === true
-        ? this.voiceService.findExistingVoice(slug, apiKey)
-        : this.voiceService.ensureVoiceCloned(slug, apiKey)
+        ? this.voiceService.findExistingVoice(slug, voiceVersion, apiKey)
+        : this.voiceService.ensureVoiceCloned(slug, voiceVersion, apiKey)
     );
     // Don't poison the chain on failure — subsequent prepare() calls should
     // still get a fresh shot at cloning.
@@ -148,7 +148,7 @@ export class ElevenLabsTtsProvider implements TtsProvider {
       // only catches the failure if it surfaces during prepare() — synthesize()
       // 404s otherwise leak past it.
       if (error instanceof ElevenLabsApiError && error.status === 404) {
-        this.voiceService.invalidateVoice(ctx.slug, ctx.byokKey);
+        this.voiceService.invalidateVoice(ctx.slug, ctx.voiceVersion, ctx.byokKey);
         logger.info(
           { slug: ctx.slug, voiceId: handle.id },
           'ElevenLabs voice 404 — invalidated cache for re-clone on next prepare'

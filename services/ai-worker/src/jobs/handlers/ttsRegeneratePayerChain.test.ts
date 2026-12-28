@@ -12,6 +12,11 @@ import type { Job } from 'bullmq';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { JobType } from '@tzurot/common-types/constants/queue';
 import type { TtsRegenerateJobData, TtsRegenerateResult } from '@tzurot/common-types/types/jobs';
+import {
+  buildTtsVoiceName,
+  buildVoiceKey,
+  computeVoiceVersion,
+} from '@tzurot/common-types/utils/ttsVoiceKey';
 import { NoApiKeyAvailableError } from '../../services/ApiKeyResolver.js';
 import { resetTtsProviderRegistry } from '../../services/voice/ttsProviderRegistry.js';
 import { resetVoiceEngineClient } from '../../services/voice/VoiceEngineClient.js';
@@ -58,7 +63,10 @@ const PAYER = '900000000000000202';
 const PERSONALITY_ID = '8d4f2a88-0000-4000-8000-00000000f201';
 const CHANNEL_ID = '123456789012345671';
 const SLUG = 'test-slug';
-const VOICE_NAME = `tzurot-${SLUG}`;
+/** The bytes the gateway fake serves as the character's voice sample. */
+const SAMPLE = new Uint8Array([9, 9, 9]);
+const VOICE_VERSION = computeVoiceVersion(SAMPLE);
+const VOICE_NAME = buildTtsVoiceName(SLUG, VOICE_VERSION);
 const FOUND_VOICE_ID = 'found-voice-id';
 
 const KEYS: Record<string, Record<Provider, string>> = {
@@ -133,8 +141,11 @@ function route(request: RecordedRequest): Response | undefined {
       return Response.json({ audio_data: Buffer.from('mistral-audio').toString('base64') });
     }
   }
+  if (host === 'gateway.test' && call === `GET /voice-references/${SLUG}/version`) {
+    return Response.json({ version: VOICE_VERSION });
+  }
   if (host === 'gateway.test' && call === `GET /voice-references/${SLUG}`) {
-    return new Response(new Uint8Array([9, 9, 9]), {
+    return new Response(SAMPLE, {
       status: 200,
       headers: { 'content-type': 'audio/mpeg' },
     });
@@ -144,7 +155,7 @@ function route(request: RecordedRequest): Response | undefined {
       return Response.json({ asr_loaded: true, tts_loaded: true });
     }
     if (call === 'GET /v1/voices') {
-      return Response.json({ voices: [{ id: SLUG }] });
+      return Response.json({ voices: [{ id: buildVoiceKey(SLUG, VOICE_VERSION) }] });
     }
     if (call === 'POST /v1/tts') {
       return audio();

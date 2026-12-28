@@ -125,7 +125,7 @@ describe('dispatchTts with an unreadable ElevenLabs voice list', () => {
     const pending = dispatchTts({
       text: 'hello',
       resolvedConfig: elevenlabsConfig,
-      ctx: { slug: 'emily' },
+      ctx: { slug: 'emily', voiceVersion: 'abcdef12' },
       audioProviderKeys: audioKeys,
       registry: makeRegistry([elevenlabs, selfHosted]),
     });
