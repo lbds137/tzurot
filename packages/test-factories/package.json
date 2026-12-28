@@ -15,7 +15,8 @@
   "scripts": {
     "clean": "rm -rf dist",
     "build": "rm -rf dist tsconfig.tsbuildinfo && tsc",
-    "test": "vitest",
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
     "lint": "eslint src --max-warnings=0",
     "lint:fix": "eslint src --fix",
     "format": "prettier --write .",

@@ -40,6 +40,10 @@ const GLOBAL_TRIGGER_EXACT = new Set([
   // the machinery prefix below would catch a wiring-only change there —
   // and the gated job is the only thing exercising that wiring.
   'packages/tooling/src/commands/test.ts',
+  // Shared audit helpers imported by mutation-check.ts from ../audits/.
+  'packages/tooling/src/audits/baseline-io.ts',
+  'packages/tooling/src/audits/baseline-meta.ts',
+  'packages/tooling/src/audits/summary.ts',
 ]);
 
 /**
