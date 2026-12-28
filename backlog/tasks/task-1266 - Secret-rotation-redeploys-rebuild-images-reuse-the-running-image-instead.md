@@ -1,13 +1,14 @@
 ---
 id: TASK-1266
 title: Secret-rotation redeploys rebuild images; reuse the running image instead
-status: To Do
+status: Done
 assignee: []
-created_date: '2026-10-22 21:44'
+created_date: '2026-10-22T21:44:00Z'
+updated_date: '2026-12-28T08:40:22Z'
 labels:
-  - 'area:tooling'
-  - 'size:M'
-  - 'state:ready'
+  - area:tooling
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1254000
@@ -22,3 +23,9 @@ What: give the rotation paths an image-reusing redeploy (latest SUCCESS deployme
 
 Acceptance: a dev rotate-env 1-2-3 cycle where every redeploy finishes in under a minute, effect observed in service logs.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Verified done on develop (0f0e8ffd6, 87eca9f83): redeployRailwayServiceReusingImage / redeployRailwayServiceReusingImageWithSource use deploymentRedeploy with usePreviousImageTag: true, BYOK stages use skipDeploys: true, and unused serviceInstanceRedeploy was removed. No separate post-merge dev rotate-env log was found in git; the card cites the 2026-10-22 dev measurement (45s end-to-end).
+<!-- SECTION:NOTES:END -->

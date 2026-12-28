@@ -1,9 +1,10 @@
 ---
 id: TASK-1862
 title: Land the review-workflow port from Deck Platform
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T17:51:34Z'
+updated_date: '2026-12-28T08:40:42Z'
 labels:
   - area:ci
   - size:S
@@ -24,3 +25,9 @@ Owner step: the merge to main is by hand and needs her yes.
 
 Acceptance: the file is byte-identical on main and develop, and automerge reads skipped on a PR that edits it.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Verified done on origin/main and origin/develop (8b876a32b, 4693c1b07, 1174c0e8c, eb946a55b, b8f4819f3): .github/workflows/claude-code-review.yml is byte-identical on both branches and includes the self-change failure and automerge skip gate.
+<!-- SECTION:NOTES:END -->
