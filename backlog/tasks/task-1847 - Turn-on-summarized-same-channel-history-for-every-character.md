@@ -4,7 +4,7 @@ title: Turn on summarized same-channel history for every character
 status: To Do
 assignee: []
 created_date: '2026-12-22T03:21:18Z'
-updated_date: '2026-12-22T03:25:46Z'
+updated_date: '2026-12-28T09:11:35Z'
 labels:
   - area:ai-worker
   - size:S
@@ -33,4 +33,8 @@ Acceptance: the chosen tier carries summarized in prod; prod ai-worker logs show
 
 <!-- SECTION:NOTES:BEGIN -->
 OWNER RULING 2026-12-21 (Lila, AskUserQuestion): "Everyone (Recommended)". She sets This-Channel Content to "Summarize its older replies" on the Memory page of /admin settings in prod. Still to do: her flip, then confirm from the prod ai-worker logs, then change the hardcoded default after a week without complaint.
+
+Log check 2026-12-28 (prod ai-worker logs, read-only; the setting itself was not read). A character with no override of its own was still verbatim at 2026-12-22 03:35 UTC and rendered as summarized from 14:06 UTC, so the admin value took effect between those times (inferred). Every logged reply since then rendered as summarized. Five characters have had replies replaced by summaries (up to 19 in one prompt), at least three beyond the first two; zero-count lines are chats with fewer than 10 completed exchanges. No complaint found in the tracker; look again before the change.
+
+The week ends by 2026-12-29 14:06 UTC. Then change HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode (type and value) to summarized, decide the two `?? 'both'` fallbacks with it (ContextStep.applySameChannelRender, ContextAssembler renderMode), and update docs/intent/memory-archive/memory-archive-design.md if it states the default.
 <!-- SECTION:NOTES:END -->
