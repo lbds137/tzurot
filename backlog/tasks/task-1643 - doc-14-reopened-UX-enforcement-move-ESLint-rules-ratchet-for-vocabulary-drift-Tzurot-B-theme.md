@@ -3,11 +3,10 @@ id: TASK-1643
 title: >-
   doc-14 reopened - UX enforcement move (ESLint rules + ratchet for vocabulary
   drift) - Tzurot B theme
-status: To Do
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-03T22:32:19Z'
-updated_date: '2026-12-15T15:22:09Z'
+updated_date: '2026-12-28T08:40:38Z'
 labels:
   - area:tooling
   - size:M
@@ -47,4 +46,6 @@ Slice plan (Tzurot B, 2026-12-13, from an inventory of existing enforcement):
 12-13 slice 4 scoped (list grammar): spec §2.4/§2.5 make · the inline separator; checkable piece = inline • (17 sites/11 files; the first grep count of 15/9 missed two backslash-u2022 escape sites, caught by the full-tree cloud lint) → rule no-inline-bullet-separator, line-leading • bullets sanctioned (LISTING_BULLET). Row grammar (numbering, └) already structural via listEmbedBuilder. → and — ruled out for linting: mostly semantic (old → new), not separators. Spec docs/local/dispatch/task-1643-inline-bullet-ratchet.md.
 
 12-15 Deck (fleet CLAIM-STALE): set back to To Do; Tzurot B stopped, no activity since 12-13. No branch/PR open. Pick up from the Description when Tzurot B next runs.
+
+Verified done on develop (ce7445151, 6f0394d25, 64ff1c76b, 19d5dd442): all 4 scoped ESLint ratchets registered in packages/tooling/src/eslint/index.ts and wired in .husky/pre-push. Badges were scoped out by design; follow-up migrations are tracked in TASK-1745, TASK-1747, and TASK-1748.
 <!-- SECTION:NOTES:END -->
