@@ -326,6 +326,7 @@ describe('ConversationalRAGService', () => {
       getReferencedMessageFormatterMock().formatReferencedMessages.mockResolvedValueOnce({
         formatted: '<contextual_references/>',
         searchText: '',
+        storageText: '',
         durable: [{ discordMessageId: 'ref-9', content: 'SENTINEL_PERSISTED_REFERENCE' }],
       });
 
@@ -355,7 +356,7 @@ describe('ConversationalRAGService', () => {
         expect.objectContaining({
           references: [{ discordMessageId: 'ref-9', content: 'SENTINEL_PERSISTED_REFERENCE' }],
           personalityId: personality.id,
-          scope: expect.objectContaining({ channelId: context.channelId }),
+          scope: expect.objectContaining({ channelId: context.channelId, serverId: 'server-789' }),
         })
       );
     });
@@ -1170,6 +1171,68 @@ describe('ConversationalRAGService', () => {
         skipMemoryStorage: true,
       });
       expect(deferredResult.deferredMemoryData?.thinkingContent).toBe('Model reasoning trace');
+    });
+
+    describe('quoted references in the stored memory', () => {
+      const quotedContext = (context: ReturnType<typeof createMockContext>) => ({
+        ...context,
+        referencedMessages: [
+          {
+            referenceNumber: 1,
+            discordMessageId: 'ref-1',
+            discordUserId: 'user-1',
+            authorUsername: 'quoted',
+            authorDisplayName: 'Quoted',
+            content: 'the quoted text',
+            embeds: '',
+            timestamp: '2026-07-31T12:00:00.000Z',
+            locationContext: '',
+          },
+        ],
+      });
+
+      it('stores the storage text of a quote, never the search text, on the immediate path', async () => {
+        getMemoryRetrieverMock().resolvePersonaForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+          freshModeEnabled: false,
+        });
+
+        await service.generateResponse(
+          createMockPersonality(),
+          'Remember this',
+          quotedContext(createMockContext()),
+          { providerRoutingOptOut: false, keyProvenance: 'user', effectiveTier: 'paid' }
+        );
+
+        const stored = getLongTermMemoryServiceMock().storeInteraction.mock.calls[0]?.[0] as {
+          userMessage: string;
+        };
+        expect(stored.userMessage).toContain('[Referenced content: reference text for storage]');
+        expect(stored.userMessage).not.toContain('reference text for search');
+      });
+
+      it('stores the storage text of a quote, never the search text, on the deferred path', async () => {
+        getMemoryRetrieverMock().resolvePersonaForMemory.mockResolvedValue({
+          personaId: 'persona-123',
+          freshModeEnabled: false,
+        });
+
+        const result = await service.generateResponse(
+          createMockPersonality(),
+          'Remember this',
+          quotedContext(createMockContext()),
+          {
+            providerRoutingOptOut: false,
+            keyProvenance: 'user',
+            effectiveTier: 'paid',
+            skipMemoryStorage: true,
+          }
+        );
+
+        const embedded = result.deferredMemoryData?.contentForEmbedding ?? '';
+        expect(embedded).toContain('[Referenced content: reference text for storage]');
+        expect(embedded).not.toContain('reference text for search');
+      });
     });
 
     it('should skip LTM storage when no persona found', async () => {

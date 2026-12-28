@@ -5,6 +5,9 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildSkippedDeferredMemories } from './skippedDeferredMemories.js';
+import { MemoryPersistenceService } from './MemoryPersistenceService.js';
+import type { LongTermMemoryService } from './LongTermMemoryService.js';
+import type { MemoryRetriever } from './MemoryRetriever.js';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 
 const mockResolvePersona = vi.fn();
@@ -233,5 +236,39 @@ describe('buildSkippedDeferredMemories', () => {
     );
 
     expect(await buildSkippedDeferredMemories(deps, 'p1', context, 'r', undefined)).toBeUndefined();
+  });
+
+  it('builds memory text with no referenced-content block, even when the turn quotes messages', async () => {
+    // The real persistence service, so the assertion reads the text it builds
+    // rather than an argument. The turn's quote is on the context; the skipped
+    // entry must not inherit it.
+    const realDeps = {
+      memoryRetriever: deps.memoryRetriever,
+      memoryPersistence: new MemoryPersistenceService(
+        {} as LongTermMemoryService,
+        { resolvePersonaForMemory: mockResolvePersona } as unknown as MemoryRetriever
+      ),
+    };
+    const context = {
+      ...makeContext(
+        [historyRow()],
+        [{ messageId: 'm-1', authorId: 'author-1', turnMode: TRACE_MODE }]
+      ),
+      referencedMessages: [{ content: 'quoted text from the turn' }],
+    } as unknown as ConversationContext;
+
+    const result = await buildSkippedDeferredMemories(
+      realDeps,
+      'p1',
+      context,
+      'the reply',
+      undefined
+    );
+
+    expect(result?.[0]?.deferredData.contentForEmbedding).toContain('skipped text');
+    expect(result?.[0]?.deferredData.contentForEmbedding).not.toContain('[Referenced content:');
+    expect(result?.[0]?.deferredData.contentForEmbedding).not.toContain(
+      'quoted text from the turn'
+    );
   });
 });

@@ -37,6 +37,10 @@ import {
 } from './prompt/RenderableReference.js';
 import { deriveRefRole } from './prompt/referenceRole.js';
 import { toStoredReference } from './prompt/storedReference.js';
+import {
+  filterChannelScopedReferences,
+  type ChannelReferenceScope,
+} from './context/referenceScopeFilter.js';
 import { processAttachmentsParallel } from './AttachmentProcessor.js';
 import { redactOwnVoiceTranscript } from './voice/ownVoiceGuard.js';
 import { extractXmlTextContent } from '../utils/xmlTextExtractor.js';
@@ -119,6 +123,13 @@ interface ReferenceRenderContext {
    * Absent in legacy callers/tests → treated as flag-off.
    */
   realMessagesEnabled?: boolean;
+  /**
+   * This turn's storage scope (`channelReferenceScopeFor`). Decides which
+   * references' search text reaches `storageText`, using the same filter the
+   * reference write applies. Absent means nothing is storable, so `storageText`
+   * comes back empty (fail closed).
+   */
+  storageScope?: ChannelReferenceScope;
 }
 
 /**
@@ -148,7 +159,19 @@ interface LiveReferenceContext {
  */
 export interface FormattedReferences {
   formatted: string;
+  /**
+   * Search text for the memory retrieval query, from every reference. This is
+   * the turn's own query, which is never filtered by channel.
+   */
   searchText: string;
+  /**
+   * The search text of only those references the reference write keeps (same
+   * channel in a guild, all in a DM). Feeds the memory STORAGE text, which must
+   * not carry a quote the history row would not keep. Built from the same
+   * loop turn as `durable`, so the two cannot disagree. Empty without a
+   * `storageScope`.
+   */
+  storageText: string;
   /**
    * The same references in durable form, ready for the trigger history row.
    *
@@ -306,6 +329,14 @@ function countRenderedEnrichment(attachments: BuiltAttachment[]): number {
   }).length;
 }
 
+/** Trim, drop empties, and join the per-reference search parts. */
+function joinSearchParts(parts: string[]): string {
+  return parts
+    .map(part => part.trim())
+    .filter(part => part.length > 0)
+    .join('\n\n');
+}
+
 /**
  * Referenced Message Formatter
  *
@@ -345,7 +376,9 @@ export class ReferencedMessageFormatter {
   ): Promise<FormattedReferences> {
     const referenceElements: string[] = [];
     const searchParts: string[] = [];
+    const storageParts: string[] = [];
     const durable: StoredReferencedMessage[] = [];
+    const storageScope = renderContext?.storageScope;
 
     // ONE lookup for the whole batch, before any rendering: two quotes by the
     // same author must not become two queries, and the resolver already returns
@@ -388,18 +421,27 @@ export class ReferencedMessageFormatter {
       // built rather than as rendered: the stub subtracts content for THIS
       // turn's prompt, but replay decides dedup for itself and needs the whole
       // reference to decide from.
-      durable.push(toStoredReference(ref, built, renderContext?.requestId));
+      const storedRef = toStoredReference(ref, built, renderContext?.requestId);
+      durable.push(storedRef);
 
       // Search text comes from the PRE-projection reference: the stub's prose
       // marker and its truncation are prompt-shaping, not semantic content.
-      searchParts.push(
-        referenceSearchText(
-          renderable,
-          ref.embeds !== undefined && ref.embeds.length > 0
-            ? extractXmlTextContent(ref.embeds)
-            : undefined
-        )
+      const searchPart = referenceSearchText(
+        renderable,
+        ref.embeds !== undefined && ref.embeds.length > 0
+          ? extractXmlTextContent(ref.embeds)
+          : undefined
       );
+      searchParts.push(searchPart);
+
+      // Decided here, from the stored form just pushed, so storage text and
+      // durable rows come from one loop turn and never by index.
+      if (
+        storageScope !== undefined &&
+        filterChannelScopedReferences([storedRef], storageScope).length > 0
+      ) {
+        storageParts.push(searchPart);
+      }
     }
 
     const formattedText = referenceElements.join('\n');
@@ -428,10 +470,8 @@ export class ReferencedMessageFormatter {
           ? CONTEXTUAL_REFERENCES_INSTRUCTION_REAL_MESSAGES
           : CONTEXTUAL_REFERENCES_INSTRUCTION
       }\n${formattedText}\n</contextual_references>`,
-      searchText: searchParts
-        .map(part => part.trim())
-        .filter(part => part.length > 0)
-        .join('\n\n'),
+      searchText: joinSearchParts(searchParts),
+      storageText: joinSearchParts(storageParts),
       durable,
     };
   }

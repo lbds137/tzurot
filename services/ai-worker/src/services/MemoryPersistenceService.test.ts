@@ -110,7 +110,7 @@ describe('MemoryPersistenceService', () => {
         context,
         contentForStorage: 'User said hello',
         responseContent: 'Bot response',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
       });
 
       expect(mockMemoryRetriever.resolvePersonaForMemory).toHaveBeenCalledWith(
@@ -138,7 +138,7 @@ describe('MemoryPersistenceService', () => {
         context,
         contentForStorage: 'User said hello',
         responseContent: 'Bot response',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
         thinkingContent: 'Step 1: consider greeting',
       });
 
@@ -163,7 +163,7 @@ describe('MemoryPersistenceService', () => {
         context,
         contentForStorage: 'User question',
         responseContent: 'Bot answer',
-        referencedMessagesTextForSearch: 'Referenced: prior message',
+        referencedMessagesTextForStorage: 'Referenced: prior message',
       });
 
       expect(mockLongTermMemory.storeInteraction).toHaveBeenCalledWith(
@@ -189,7 +189,7 @@ describe('MemoryPersistenceService', () => {
         context,
         contentForStorage: 'User content',
         responseContent: 'Response',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
       });
 
       expect(mockLongTermMemory.storeInteraction).not.toHaveBeenCalled();
@@ -204,7 +204,7 @@ describe('MemoryPersistenceService', () => {
         context,
         contentForStorage: 'Book club at 2pm',
         responseContent: 'Got it!',
-        referencedMessagesTextForSearch: 'Prior ref',
+        referencedMessagesTextForStorage: 'Prior ref',
       });
 
       expect(mockLongTermMemory.storeInteraction).toHaveBeenCalledWith(
@@ -224,7 +224,7 @@ describe('MemoryPersistenceService', () => {
         personalityId: 'personality-123',
         contentForStorage: 'User content',
         responseContent: 'Response content',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
       });
 
       expect(result).toEqual({
@@ -242,7 +242,7 @@ describe('MemoryPersistenceService', () => {
         personalityId: 'personality-123',
         contentForStorage: 'User content',
         responseContent: 'Response content',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
         thinkingContent: 'Deferred reasoning trace',
       });
 
@@ -263,7 +263,7 @@ describe('MemoryPersistenceService', () => {
           personalityId: 'personality-123',
           contentForStorage: 'User content',
           responseContent: 'Response content',
-          referencedMessagesTextForSearch: undefined,
+          referencedMessagesTextForStorage: undefined,
           thinkingContent,
         });
 
@@ -284,7 +284,7 @@ describe('MemoryPersistenceService', () => {
         personalityId: 'personality-123',
         contentForStorage: 'Question',
         responseContent: 'Answer',
-        referencedMessagesTextForSearch: 'Referenced text',
+        referencedMessagesTextForStorage: 'Referenced text',
       });
 
       expect(result?.contentForEmbedding).toBe('Question\n\n[Referenced content: Referenced text]');
@@ -298,7 +298,7 @@ describe('MemoryPersistenceService', () => {
         personalityId: 'personality-123',
         contentForStorage: 'Book club at 2pm',
         responseContent: 'Got it!',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
       });
 
       expect(result?.contentForEmbedding).toBe('[Forwarded content: Book club at 2pm]');
@@ -314,7 +314,7 @@ describe('MemoryPersistenceService', () => {
         personalityId: 'personality-123',
         contentForStorage: 'Content',
         responseContent: 'Response',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
       });
 
       expect(result).toBeNull();
@@ -328,7 +328,7 @@ describe('MemoryPersistenceService', () => {
         personalityId: 'personality-789',
         contentForStorage: 'Content',
         responseContent: 'Response',
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
       });
 
       expect(mockMemoryRetriever.resolvePersonaForMemory).toHaveBeenCalledWith(

@@ -21,7 +21,7 @@ export interface StoreInteractionOptions {
   context: ConversationContext;
   contentForStorage: string;
   responseContent: string;
-  referencedMessagesTextForSearch: string | undefined;
+  referencedMessagesTextForStorage: string | undefined;
   thinkingContent?: string;
 }
 
@@ -30,7 +30,7 @@ export interface BuildDeferredMemoryDataOptions {
   personalityId: string;
   contentForStorage: string;
   responseContent: string;
-  referencedMessagesTextForSearch: string | undefined;
+  referencedMessagesTextForStorage: string | undefined;
   thinkingContent?: string;
 }
 
@@ -45,11 +45,13 @@ export class MemoryPersistenceService {
 
   /**
    * Build content for embedding with optional forward wrapping and referenced messages.
-   * Appends referenced content to improve memory retrieval relevance.
+   * Appends referenced content to improve memory retrieval relevance. The
+   * argument must be the storage text: a quote the history row does not keep
+   * must not be written into the memory either.
    */
   buildContentForEmbedding(
     contentForStorage: string,
-    referencedMessagesTextForSearch: string | undefined,
+    referencedMessagesTextForStorage: string | undefined,
     isForwarded?: boolean
   ): string {
     const baseContent =
@@ -57,10 +59,10 @@ export class MemoryPersistenceService {
         ? formatForwardedContentForStorage(contentForStorage)
         : contentForStorage;
     if (
-      referencedMessagesTextForSearch !== undefined &&
-      referencedMessagesTextForSearch.length > 0
+      referencedMessagesTextForStorage !== undefined &&
+      referencedMessagesTextForStorage.length > 0
     ) {
-      return `${baseContent}\n\n[Referenced content: ${referencedMessagesTextForSearch}]`;
+      return `${baseContent}\n\n[Referenced content: ${referencedMessagesTextForStorage}]`;
     }
     return baseContent;
   }
@@ -75,7 +77,7 @@ export class MemoryPersistenceService {
       context,
       contentForStorage,
       responseContent,
-      referencedMessagesTextForSearch,
+      referencedMessagesTextForStorage,
       thinkingContent,
     } = options;
     const personaResult = await this.memoryRetriever.resolvePersonaForMemory(
@@ -88,7 +90,7 @@ export class MemoryPersistenceService {
         personality,
         userMessage: this.buildContentForEmbedding(
           contentForStorage,
-          referencedMessagesTextForSearch,
+          referencedMessagesTextForStorage,
           context.isForwarded
         ),
         aiResponse: responseContent,
@@ -113,7 +115,7 @@ export class MemoryPersistenceService {
       personalityId,
       contentForStorage,
       responseContent,
-      referencedMessagesTextForSearch,
+      referencedMessagesTextForStorage,
       thinkingContent,
     } = options;
     const personaResult = await this.memoryRetriever.resolvePersonaForMemory(
@@ -130,7 +132,7 @@ export class MemoryPersistenceService {
     return {
       contentForEmbedding: this.buildContentForEmbedding(
         contentForStorage,
-        referencedMessagesTextForSearch,
+        referencedMessagesTextForStorage,
         context.isForwarded
       ),
       responseContent,

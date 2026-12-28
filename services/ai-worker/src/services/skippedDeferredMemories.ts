@@ -91,7 +91,7 @@ export async function buildSkippedDeferredMemories(
         personalityId,
         contentForStorage: historyEntry.content,
         responseContent,
-        referencedMessagesTextForSearch: undefined,
+        referencedMessagesTextForStorage: undefined,
         thinkingContent,
       });
       if (deferredData !== null) {
