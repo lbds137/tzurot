@@ -1,10 +1,10 @@
 ---
 id: TASK-785
 title: Extend the z.ai piggyback vision tier to the RAG single-tier resolution path
-status: To Do
+status: Done
 assignee: []
-created_date: 2026-08-27 15:44
-updated_date: '2026-11-09T14:11:00Z'
+created_date: '2026-08-27T15:44:00Z'
+updated_date: '2026-12-28T17:32:07Z'
 labels:
   - area:ai-worker
   - size:S
