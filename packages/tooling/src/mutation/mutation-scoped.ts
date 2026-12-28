@@ -25,6 +25,8 @@ import { join } from 'node:path';
 
 import {
   buildPlans,
+  collectNonCommentFiles,
+  diffHasAddedLineHunks,
   isMutationTarget,
   parseGitDiff,
   resolveOwningPackage,
@@ -32,6 +34,7 @@ import {
   type ResolvedFile,
 } from './mutation-scoped-diff.js';
 import {
+  extractStdoutTail,
   parseTextSummary,
   summarizeReport,
   type MutationSummary,
@@ -44,6 +47,7 @@ export interface PackageResult extends MutationSummary {
   plan: PackagePlan;
   seconds: number;
   error?: string;
+  stdoutTail?: string;
 }
 
 const SCOPED_CONFIG_NAME = '.stryker-scoped.config.mjs';
@@ -55,6 +59,10 @@ const SCOPED_REPORT_DIR = 'mutation-scoped';
  * shell-outs carry an explicit roomy cap.
  */
 const SHELL_OUT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+const DIFF_SOURCE_PATHSPECS = [
+  ':(glob)packages/*/src/**/*.ts',
+  ':(glob)services/*/src/**/*.ts',
+] as const;
 
 // :(glob) is required — without it ** does not match zero directories, so
 // src/*.ts files are missed.
@@ -63,9 +71,9 @@ const SHELL_OUT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 // external-diff / textconv settings (live-probed with noprefix + color config
 // set); if a shape still slips through, the empty-parse backstop in
 // planFromDiff fails loudly instead of passing silently.
-// Services are out of scope on purpose: no service is Stryker-tracked
-// today, and the pathspec (plus writeScopedConfig's ../../ report depth)
-// assumes packages/*.
+// Services are included in the diff scan so service-only diffs report as
+// skipped packages instead of silently passing as "nothing to run"
+// (writeScopedConfig's ../../ report depth still assumes packages/*).
 function gitDiffText(base: string): string {
   return execFileSync(
     'git',
@@ -79,28 +87,23 @@ function gitDiffText(base: string): string {
       '--dst-prefix=b/',
       `${base}...HEAD`,
       '--',
-      ':(glob)packages/*/src/**/*.ts',
+      ...DIFF_SOURCE_PATHSPECS,
     ],
     { encoding: 'utf-8', maxBuffer: SHELL_OUT_MAX_BUFFER_BYTES }
   );
 }
 
-/**
- * True when the raw diff text carries file headers and at least one hunk that
- * adds lines — the shape that must always parse to at least one range.
- * Delete-only diffs (every hunk adds 0 lines) and empty or header-less
- * fragments have no added-line hunks and stay exempt.
- */
-function diffHasAddedLineHunks(diffText: string): boolean {
-  const lines = diffText.split('\n');
-  return (
-    lines.some(line => line.includes('diff --git')) &&
-    lines.some(line => line.includes('+++') && !line.includes('/dev/null')) &&
-    lines.some(line => {
-      const match = /\+(\d+)(?:,(\d+))? @@/.exec(line);
-      return match !== null && (match[2] === undefined || Number(match[2]) > 0);
-    })
-  );
+/** Informational merge-base SHA for the diff scope; null if git cannot resolve it. */
+function resolveMergeBase(base: string): string | null {
+  try {
+    const sha = execFileSync('git', ['merge-base', base, 'HEAD'], {
+      encoding: 'utf-8',
+      maxBuffer: SHELL_OUT_MAX_BUFFER_BYTES,
+    }).trim();
+    return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
 }
 
 function planFromDiff(
@@ -113,6 +116,7 @@ function planFromDiff(
   const withoutScopedConfig = new Set<string>();
   const diffText = gitDiffText(base);
   const parsed = parseGitDiff(diffText);
+  const nonCommentFiles = collectNonCommentFiles(diffText);
   // Backstop for a blinded parse: raw text with file headers and added-line
   // hunks must never parse to zero ranges — that means a git output format
   // defeated the header matching, and failing loudly beats a silent
@@ -141,7 +145,13 @@ function planFromDiff(
       withoutScopedConfig.add(owner.name);
       continue;
     }
-    resolved.push({ file, packageName: owner.name, packageDir: owner.dir, ranges });
+    resolved.push({
+      file,
+      packageName: owner.name,
+      packageDir: owner.dir,
+      ranges,
+      hasNonCommentRanges: nonCommentFiles.has(file),
+    });
   }
   for (const name of withoutStryker) {
     notes.push(`  • skipped package (no Stryker deps): ${name}`);
@@ -188,6 +198,28 @@ function writeScopedConfig(repoRoot: string, plan: PackagePlan): string {
   return configPath;
 }
 
+function failedResult(
+  plan: PackagePlan,
+  startedAt: number,
+  error: string,
+  stdoutTail?: string
+): PackageResult {
+  return {
+    plan,
+    seconds: elapsedSeconds(startedAt),
+    generated: 0,
+    killed: 0,
+    survived: 0,
+    noCoverage: 0,
+    other: 0,
+    ignored: 0,
+    survivors: [],
+    uncovered: [],
+    error,
+    ...(stdoutTail === undefined ? {} : { stdoutTail }),
+  };
+}
+
 function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
   const startedAt = Date.now();
   const tempConfigPath = writeScopedConfig(repoRoot, plan);
@@ -223,39 +255,46 @@ function runPackagePlan(repoRoot: string, plan: PackagePlan): PackageResult {
       }
     );
   } catch (error) {
-    return {
-      plan,
-      seconds: elapsedSeconds(startedAt),
-      generated: 0,
-      killed: 0,
-      survived: 0,
-      noCoverage: 0,
-      other: 0,
-      survivors: [],
-      uncovered: [],
-      error: (error as Error).message,
-    };
+    return failedResult(plan, startedAt, (error as Error).message, extractStdoutTail(error));
   } finally {
     rmSync(tempConfigPath, { force: true });
   }
-  const summary = existsSync(reportPath)
-    ? summarizeReport(readFileSync(reportPath, 'utf-8'), plan.packageDir)
-    : parseTextSummary(stdout);
+  let summary: MutationSummary | null;
+  try {
+    summary = existsSync(reportPath)
+      ? summarizeReport(readFileSync(reportPath, 'utf-8'), plan.packageDir)
+      : parseTextSummary(stdout);
+  } catch (error) {
+    return failedResult(
+      plan,
+      startedAt,
+      `failed to read/parse scoped report: ${(error as Error).message}`
+    );
+  }
   // A rowless clear-text summary is a failed Stryker run, not zero mutants —
   // route it through the package error path instead of passing the gate
   // (pinned by the rowless-stdout test).
   if (summary === null) {
+    return failedResult(
+      plan,
+      startedAt,
+      'no All files summary row in Stryker output (no JSON report was written)'
+    );
+  }
+  if (stdout.includes('No files found for mutation')) {
     return {
       plan,
       seconds: elapsedSeconds(startedAt),
-      generated: 0,
-      killed: 0,
-      survived: 0,
-      noCoverage: 0,
-      other: 0,
-      survivors: [],
-      uncovered: [],
-      error: 'no All files summary row in Stryker output (no JSON report was written)',
+      ...summary,
+      error: 'Stryker matched no files for -m ranges (possible path-form drift)',
+    };
+  }
+  if (summary.generated === 0 && summary.ignored === 0 && plan.hasNonCommentRanges) {
+    return {
+      plan,
+      seconds: elapsedSeconds(startedAt),
+      ...summary,
+      error: '0 mutants generated for plan with non-comment ranges (possible -m path/range drift)',
     };
   }
   return { plan, seconds: elapsedSeconds(startedAt), ...summary };
@@ -266,14 +305,21 @@ function printResult(result: PackageResult): void {
     console.log(
       `  ❌ ${result.plan.packageName}: Stryker failed after ${String(result.seconds)}s — ${result.error}`
     );
+    if (result.stdoutTail !== undefined) {
+      const tailLines = result.stdoutTail.split('\n');
+      console.log(`  --- Stryker stdout (last ${String(tailLines.length)} line(s)) ---`);
+      console.log(result.stdoutTail);
+    }
     return;
   }
   const outcome = result.survived > 0 || result.noCoverage > 0 ? '✗' : '✓';
   const uncoveredNote = result.noCoverage > 0 ? `, ${String(result.noCoverage)} not covered` : '';
   const otherNote = result.other > 0 ? `, ${String(result.other)} other (timeout/error)` : '';
+  const ignoredNote =
+    result.generated === 0 && result.ignored > 0 ? `, ${String(result.ignored)} ignored` : '';
   console.log(
     `  ${outcome} ${result.plan.packageName}: ${String(result.generated)} mutants — ` +
-      `${String(result.killed)} killed, ${String(result.survived)} survived${uncoveredNote}${otherNote} (${String(result.seconds)}s)`
+      `${String(result.killed)} killed, ${String(result.survived)} survived${uncoveredNote}${otherNote}${ignoredNote} (${String(result.seconds)}s)`
   );
   const at = (location: { file: string; line?: number }): string =>
     location.line === undefined ? location.file : `${location.file}:${String(location.line)}`;
@@ -292,13 +338,12 @@ function printResult(result: PackageResult): void {
  * porcelain entries (`R  old -> new`) report only the NEW path, since that is
  * the file whose committed lines Stryker will mutate.
  */
-function collectDirtyFiles(plans: PackagePlan[]): string[] {
+function collectPorcelainPaths(pathspecs: readonly string[]): string[] {
   try {
-    return execFileSync(
-      'git',
-      ['status', '--porcelain', '--', ...plans.flatMap(plan => plan.files)],
-      { encoding: 'utf-8', maxBuffer: SHELL_OUT_MAX_BUFFER_BYTES }
-    )
+    return execFileSync('git', ['status', '--porcelain', '--', ...pathspecs], {
+      encoding: 'utf-8',
+      maxBuffer: SHELL_OUT_MAX_BUFFER_BYTES,
+    })
       .split('\n')
       .filter(line => line.trim() !== '')
       .map(line => {
@@ -314,14 +359,44 @@ function collectDirtyFiles(plans: PackagePlan[]): string[] {
   }
 }
 
-function printNoPlansOutcome(base: string, skippedPackages: boolean): void {
+function collectDirtyFiles(plans: PackagePlan[]): string[] {
+  return collectPorcelainPaths(plans.flatMap(plan => plan.files));
+}
+
+function collectDirtySourceFiles(): string[] {
+  return collectPorcelainPaths(DIFF_SOURCE_PATHSPECS);
+}
+
+function printNoPlansOutcome(base: string, skippedPackages: boolean, dirtySources: string[]): void {
   if (skippedPackages) {
     console.log(
       `⚠ test:mutation-scoped: changed files vs ${base} sit only in skipped packages, so nothing was checked — this is not a pass`
     );
+    if (dirtySources.length > 0) {
+      console.error(
+        `⚠ working tree has staged or uncommitted edits in ${dirtySources.join(', ')} — committed ${base}...HEAD only was checked`
+      );
+    }
+    return;
+  }
+  if (dirtySources.length > 0) {
+    console.log(
+      `⚠ test:mutation-scoped: no committed mutable diff lines vs ${base}, but working tree has staged or uncommitted edits in ${dirtySources.join(', ')} — committed ${base}...HEAD only was checked`
+    );
     return;
   }
   console.log(`✓ No mutable diff lines vs ${base} — nothing to run`);
+}
+
+function printDryRunPlans(plans: PackagePlan[]): void {
+  for (const plan of plans) {
+    console.log(
+      `[dry-run] ${plan.packageName}: ${String(plan.files.length)} file(s), ${String(plan.rangeCount)} range(s)`
+    );
+    console.log(
+      `  pnpm --filter ${plan.packageName} exec stryker run ${SCOPED_CONFIG_NAME} -m '${plan.mutateArg}' --allowEmpty`
+    );
+  }
 }
 
 export function runMutationScoped(options: { base?: string; dryRun?: boolean } = {}): boolean {
@@ -338,22 +413,19 @@ export function runMutationScoped(options: { base?: string; dryRun?: boolean } =
     );
     return false;
   }
+  const mergeBase = resolveMergeBase(base);
+  if (mergeBase !== null) {
+    console.log(`ℹ diff scope: ${base}...HEAD (merge-base ${mergeBase.slice(0, 10)})`);
+  }
   for (const note of notes) {
     console.log(note);
   }
   if (plans.length === 0) {
-    printNoPlansOutcome(base, skippedPackages);
+    printNoPlansOutcome(base, skippedPackages, collectDirtySourceFiles());
     return true;
   }
   if (options.dryRun === true) {
-    for (const plan of plans) {
-      console.log(
-        `[dry-run] ${plan.packageName}: ${String(plan.files.length)} file(s), ${String(plan.rangeCount)} range(s)`
-      );
-      console.log(
-        `  pnpm --filter ${plan.packageName} exec stryker run ${SCOPED_CONFIG_NAME} -m '${plan.mutateArg}' --allowEmpty`
-      );
-    }
+    printDryRunPlans(plans);
     return true;
   }
   const dirty = collectDirtyFiles(plans);
