@@ -1333,7 +1333,10 @@ describe('DatabaseSyncService', () => {
       for (const table of SYNC_TABLE_ORDER) {
         const config = SYNC_CONFIG[table];
         const pkCols = typeof config.pk === 'string' ? [config.pk] : config.pk;
-        const base = new Set<string>([...pkCols, 'name', 'updated_at', 'created_at']);
+        const tsCols = [config.updatedAt, config.createdAt].filter(
+          (c): c is string => c !== undefined
+        );
+        const base = new Set<string>([...pkCols, 'name', ...tsCols]);
         const cols = overrides[table] ?? [...base];
         rows.push(...schemaRow(table, cols));
       }
@@ -1488,6 +1491,47 @@ describe('DatabaseSyncService', () => {
 
       await expect(service.sync({ dryRun: false, allowSchemaSkew: true })).rejects.toThrow(
         /system_prompts.*id/
+      );
+      expect(devClient.$executeRawUnsafe).not.toHaveBeenCalled();
+      expect(prodClient.$executeRawUnsafe).not.toHaveBeenCalled();
+    });
+
+    it('throws before any writes when a conflict/tombstone timestamp column is skewed', async () => {
+      const devRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name', 'updated_at'],
+      });
+      const prodRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name'],
+      });
+      devClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260702_dev' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return devRows;
+        }
+        return [];
+      });
+      prodClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260701_prod' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return prodRows;
+        }
+        return [];
+      });
+
+      await expect(service.sync({ dryRun: false, allowSchemaSkew: true })).rejects.toThrow(
+        /system_prompts.*updated_at/
       );
       expect(devClient.$executeRawUnsafe).not.toHaveBeenCalled();
       expect(prodClient.$executeRawUnsafe).not.toHaveBeenCalled();

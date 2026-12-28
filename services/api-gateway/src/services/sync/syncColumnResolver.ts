@@ -6,7 +6,10 @@
  * resolves each non-vector table's column set:
  * - Identical columns on both sides: keep `SELECT *`.
  * - Differing columns: intersect, warn once with skipped non-excluded columns,
- *   and fail loudly if any primary-key column is outside the intersection.
+ *   and fail loudly if any primary-key or conflict/tombstone timestamp column
+ *   is outside the intersection. Clean inserts into the side with extra columns
+ *   require those extra columns to be nullable or have a default (otherwise the
+ *   flush transaction fails loudly with 23502 and rolls back).
  * - Table present on exactly one side: skip with zero stats and a warning.
  * - Table missing on both sides: treat introspection as suspect and keep `SELECT *`.
  */
@@ -119,6 +122,13 @@ export function resolveTableSyncColumns(
         `Cannot sync table "${tableName}" under allow-schema-skew: primary-key column "${pkCol}" is not present on both databases`
       );
     }
+  }
+
+  const timestampCol = config.updatedAt ?? config.createdAt;
+  if (timestampCol !== undefined && !intersectionSet.has(timestampCol)) {
+    throw new Error(
+      `Cannot sync table "${tableName}" under allow-schema-skew: timestamp column "${timestampCol}" is not present on both databases`
+    );
   }
 
   if (devCols.size === prodCols.size && intersection.length === devCols.size) {

@@ -56,9 +56,11 @@ export async function checkSchemaVersions(
       );
     }
     // Conscious override for migration-soak windows: proceed, loudly. Column
-    // intersection covers both vector and non-vector tables — one-sided
-    // columns and one-sided tables are skipped with warnings, while a skewed
-    // primary-key column fails loudly before any writes flush.
+    // intersection covers both vector and non-vector tables (extra columns on
+    // the ahead side must be nullable or have a default for inserts to succeed)
+    // — one-sided columns and one-sided tables are skipped with warnings, while
+    // a skewed primary-key or conflict/tombstone timestamp column fails loudly
+    // before any writes flush.
     logger.warn(
       { devVersion, prodVersion },
       'Schema versions differ — proceeding under allow-schema-skew (migration-soak window)'
