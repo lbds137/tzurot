@@ -23,9 +23,41 @@ export function includesContracts(category?: 'services' | 'contracts'): boolean 
 }
 
 /**
+ * Print fixed gaps section when non-empty.
+ */
+function printFixedGaps(fixedGaps: string[]): void {
+  if (fixedGaps.length === 0) return;
+  console.log('🎉 Fixed gaps (now have tests):');
+  for (const gap of fixedGaps) {
+    console.log(`   ✅ ${gap}`);
+  }
+  console.log();
+}
+
+/**
+ * Print known gaps section with optional truncation limit.
+ */
+function printKnownGaps(
+  gaps: string[],
+  newGaps: string[],
+  options?: { limit?: number; hintVerbose?: boolean }
+): void {
+  if (gaps.length === 0) return;
+  console.log('📋 Known gaps (from baseline):');
+  const displayCount = options?.limit ?? gaps.length;
+  for (const gap of gaps.slice(0, displayCount)) {
+    const prefix = newGaps.includes(gap) ? '❌ NEW' : '-';
+    console.log(`   ${prefix} ${gap}`);
+  }
+  if (options?.hintVerbose && gaps.length > displayCount) {
+    console.log(`   ... and ${gaps.length - displayCount} more (use --verbose to see all)`);
+  }
+  console.log();
+}
+
+/**
  * Print service audit section
  */
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Formats 5 conditional report sections (auto-exempt, covered, fixed, gaps, tips) with verbose toggling
 export function printServiceSection(result: ServiceAuditResult, verbose: boolean): void {
   console.log('📦 SERVICE TESTS (DB interaction testing)');
   console.log('─'.repeat(60));
@@ -55,23 +87,8 @@ export function printServiceSection(result: ServiceAuditResult, verbose: boolean
     console.log();
   }
 
-  if (result.fixedGaps.length > 0) {
-    console.log('🎉 Fixed gaps (now have tests):');
-    for (const gap of result.fixedGaps) {
-      console.log(`   ✅ ${gap}`);
-    }
-    console.log();
-  }
-
-  if (result.untestedServices.length > 0) {
-    console.log('📋 Known gaps (from baseline):');
-    for (const gap of result.untestedServices) {
-      const isNew = result.newGaps.includes(gap);
-      const prefix = isNew ? '❌ NEW' : '-';
-      console.log(`   ${prefix} ${gap}`);
-    }
-    console.log();
-  }
+  printFixedGaps(result.fixedGaps);
+  printKnownGaps(result.untestedServices, result.newGaps);
 
   if (result.newGaps.length > 0) {
     console.log('💡 To fix: Add a .component.test.ts file for these services');
@@ -83,7 +100,6 @@ export function printServiceSection(result: ServiceAuditResult, verbose: boolean
 /**
  * Print contract audit section
  */
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Formats 4 conditional report sections (tested, fixed, gaps, tips) with verbose toggling and truncation
 export function printContractSection(result: ContractAuditResult, verbose: boolean): void {
   console.log('📜 CONTRACT TESTS (API schema validation)');
   console.log('─'.repeat(60));
@@ -103,31 +119,11 @@ export function printContractSection(result: ContractAuditResult, verbose: boole
     console.log();
   }
 
-  if (result.fixedGaps.length > 0) {
-    console.log('🎉 Fixed gaps (now have tests):');
-    for (const gap of result.fixedGaps) {
-      console.log(`   ✅ ${gap}`);
-    }
-    console.log();
-  }
-
-  if (result.untestedSchemas.length > 0) {
-    console.log('📋 Known gaps (from baseline):');
-    const displayCount = verbose
-      ? result.untestedSchemas.length
-      : Math.min(10, result.untestedSchemas.length);
-    for (const gap of result.untestedSchemas.slice(0, displayCount)) {
-      const isNew = result.newGaps.includes(gap);
-      const prefix = isNew ? '❌ NEW' : '-';
-      console.log(`   ${prefix} ${gap}`);
-    }
-    if (!verbose && result.untestedSchemas.length > 10) {
-      console.log(
-        `   ... and ${result.untestedSchemas.length - 10} more (use --verbose to see all)`
-      );
-    }
-    console.log();
-  }
+  printFixedGaps(result.fixedGaps);
+  printKnownGaps(result.untestedSchemas, result.newGaps, {
+    limit: verbose ? undefined : 10,
+    hintVerbose: !verbose,
+  });
 
   if (result.newGaps.length > 0) {
     console.log('💡 To fix: Add contract tests for these schemas');
