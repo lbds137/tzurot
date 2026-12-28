@@ -1,10 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
-import {
-  batchResolveByShapesUserIds,
-  batchResolveByDiscordIds,
-  batchResolveByUsernames,
-} from './BatchResolvers.js';
+import { batchResolveByShapesUserIds, batchResolveByDiscordIds } from './BatchResolvers.js';
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
@@ -106,37 +102,6 @@ describe('BatchResolvers', () => {
 
       expect(result.size).toBe(1);
       expect(result.get(discordId)?.personaName).toBe('Lila');
-    });
-  });
-
-  describe('batchResolveByUsernames', () => {
-    it('should return empty map for empty input', async () => {
-      const result = await batchResolveByUsernames(mockPrisma as unknown as PrismaClient, []);
-
-      expect(result.size).toBe(0);
-      expect(mockPrisma.user.findMany).not.toHaveBeenCalled();
-    });
-
-    it('should resolve usernames case-insensitively', async () => {
-      mockPrisma.user.findMany.mockResolvedValue([
-        {
-          username: 'Alice',
-          defaultPersona: {
-            id: 'persona-1',
-            name: 'alice',
-            preferredName: 'Alice',
-            pronouns: null,
-            content: '',
-          },
-        },
-      ]);
-
-      const result = await batchResolveByUsernames(mockPrisma as unknown as PrismaClient, [
-        'alice',
-      ]);
-
-      expect(result.size).toBe(1);
-      expect(result.get('alice')?.personaName).toBe('Alice');
     });
   });
 });
