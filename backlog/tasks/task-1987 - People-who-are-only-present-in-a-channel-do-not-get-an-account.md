@@ -4,6 +4,7 @@ title: People who are only present in a channel do not get an account
 status: To Do
 assignee: []
 created_date: '2026-12-27T20:26:16Z'
+updated_date: '2026-12-28T04:56:31Z'
 labels:
   - area:ai-worker
   - size:M
@@ -22,3 +23,9 @@ What: ContextAssembler (the extended-context batch) and UserService.getOrCreateU
 
 Acceptance: a component test deletes an account, builds another person's context with that person's old messages in the window, and finds no new user, persona or server-details row, and no change to the inactivity clock of anybody who only appears there.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner decision 2026-12-28: no account, persona or server details for somebody who is only in the channel window and has never used the bot. Their display name stays on each message and reaction; they are not in the participants list. Being nearby no longer counts as activity for people who do have an account. Accepted cost: two strangers with the same display name cannot be told apart. Reactions by people without an account must keep showing (today the resolver drops an unresolved reactor).
+<!-- SECTION:NOTES:END -->
