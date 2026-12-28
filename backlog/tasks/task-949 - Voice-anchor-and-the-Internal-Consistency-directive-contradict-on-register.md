@@ -3,11 +3,12 @@ id: TASK-949
 title: Voice anchor and the Internal Consistency directive contradict on register
 status: To Do
 assignee: []
-created_date: '2026-09-13 01:19'
+created_date: '2026-09-13T01:19:00Z'
+updated_date: '2026-12-28T08:04:10Z'
 labels:
-  - 'area:ai-worker'
-  - 'size:S'
-  - 'state:ready'
+  - area:ai-worker
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 946000
@@ -46,7 +47,19 @@ Acceptance: the two rules no longer conflict on register, verified by a fresh de
 <!-- COMMENTS:BEGIN -->
 author: agent
 created: 2026-09-13
+
 ---
+
 2026-09-13: part 1 APPLIED to the Default system prompt row on dev (Internal Consistency scoped to facts; Precedence Over History names the anchor rank; Voice Fidelity added without a length clause). Prod write is the owner's command (classifier-blocked for the agent); before/after JSON under docs/local/default-prompt-{before,after}-2026-09-13.json. Part 2 (drop the reply-length clause from the code-side anchor) is branch fix/anchor-length-clause. Acceptance still needs a fresh debug payload from a conversation with an established metaphor system.
+
+---
+
+author: agent
+created: 2026-12-28T08:04:10Z
+
+---
+
+Acceptance checked 2026-12-28 on fresh dev conversations: not met, the register question is still reopened in the reasoning. The shared prompt and the voice anchor also differ on the exception: the anchor requires the facts to record it, the shared prompt does not. TASK-950 comes first; then align the two texts. The design choice is with the owner, through TASK-2003.
+
 ---
 <!-- COMMENTS:END -->
