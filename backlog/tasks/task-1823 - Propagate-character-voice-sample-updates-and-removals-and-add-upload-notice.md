@@ -1,11 +1,10 @@
 ---
 id: TASK-1823
 title: Propagate character voice sample updates and removals and add upload notice
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-20T18:42:23Z'
-updated_date: '2026-12-28T10:24:39Z'
+updated_date: '2026-12-28T11:45:05Z'
 labels:
   - area:api-gateway
   - area:ai-worker
@@ -33,4 +32,6 @@ Account deletion (added 2026-12-27): (5) deleting an account removes the stored 
 
 <!-- SECTION:NOTES:BEGIN -->
 Widened 2026-12-27: the stored sample should also follow the character when a slug is used again, when the character is deleted and when the account is erased. Needs a delete endpoint in the voice engine; consider keying by slug plus sample hash.
+
+Closed 2026-12-28 as split. Shipped in PR #3163: a replaced or removed sample takes effect on the next reply (1), and older provider copies are no longer used, with superseded ones deleted at the next clone (3). Carried by TASK-2010: deleting the self-hosted copy (2), the upload line (4), provider voices at account erase (5), and the 2026-12-27 widening.
 <!-- SECTION:NOTES:END -->

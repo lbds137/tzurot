@@ -23,5 +23,9 @@ Why: TASK-1823 stops an old voice copy from being used, but copies stay on the v
 
 What: (1) a delete endpoint in services/voice-engine/server.py that removes one voice key or every key of a slug, from memory and from the voices directory (the Dockerfile prepares it for a volume mount, so files can outlive a redeploy); (2) call it after a sample is replaced or removed, and when a character is deleted, as a background job and never inside the save request, because the engine cold-starts in about a minute; tolerate an engine that lacks the endpoint; (3) account erase deletes the bot-made voices at ElevenLabs and Mistral: read the keys before the transaction, delete after it commits (a retention erase can roll back), and keep the result out of offDbOk because the retry sweep has no key left; reuse the calls in services/api-gateway/src/routes/user/voices.ts; (4) a line in the /character voice set reply saying to upload only a voice you have the right to use, wording approved by the owner first.
 
+Leftovers to cover: a replacement also leaves the earlier `<slug>_<version>` registration on the engine, and copies made before PR #3163 are keyed by the bare `<slug>`. Deleting every key of a slug must remove both, except the version now in use.
+
+Fold in: (a) an m4a sample registers with the engine but `_VOICE_FILE_EXTENSIONS` lacks `.m4a`, so the disk lookup misses it once it leaves memory (code reading, not reproduced; add the extension and a test); (b) PR #3163 review: share the version pattern from `ttsVoiceKey.ts` with the worker schema in `voiceReferenceHelper.ts`, and make the "delete before clone" order test in `ElevenLabsVoiceService.test.ts` cover every delete.
+
 Acceptance: tests show the engine file and memory entry gone after each of the four events, an erase deletes provider voices only after commit and still succeeds when a provider fails, and the approved wording is shown.
 <!-- SECTION:DESCRIPTION:END -->
