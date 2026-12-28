@@ -2,11 +2,13 @@ name: CI
 
 on:
   push:
-    # Run on all branches except cloud-results/** sibling report refs (TASK-1638).
+    # Run on all branches except cloud-results/** sibling report refs (TASK-1638)
+    # and cloud-test/** suite dispatch/result refs (TASK-1613).
     # GitHub Actions forbids combining `branches` and `branches-ignore`.
     branches:
       - '**'
       - '!cloud-results/**'
+      - '!cloud-test/**'
   # Release PRs (develop -> main) only. When develop's tip is a bot merge, its
   # one ci.yml run is the post-merge workflow_dispatch run, and GitHub never
   # attaches dispatch check runs to a commit's or PR's status rollup, so main's
@@ -69,6 +71,9 @@ jobs:
   # output), so it reads the same at every site below.
   changes:
     runs-on: ubuntu-latest
+    # Same-repo guard prevents fork PRs targeting main from consuming Actions
+    # runners or executing untrusted code (TASK-1770).
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     outputs:
       board_only: ${{ steps.classify.outputs.board_only }}
       run_all: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.before) }}
@@ -183,7 +188,7 @@ jobs:
 
   hook-posix-parse:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     # husky runs every lifecycle hook as `sh -e <hook>`, ignoring the shebang,
     # and /bin/sh is dash on ubuntu runners, so a bashism parses on a machine
     # whose /bin/sh is bash and kills the commit wherever it is dash. A job of
@@ -208,7 +213,7 @@ jobs:
 
   lint:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     # Job-scoped, not workflow-wide: only this job runs guard:workflow-sync,
     # which reads the branch's real PR base via `gh pr view` (on a push run no
@@ -449,7 +454,7 @@ jobs:
     # pattern as docker-build-smoke-ok's legs. The job-level `!cancelled()`
     # replaces the implicit success() so a failed `changes` job cannot skip it.
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     name: unit-tests (${{ matrix.cell }})
     runs-on: ubuntu-latest
     strategy:
@@ -547,6 +552,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ matrix.coverage }}
           flags: ${{ matrix.flags }}
+          disable_search: true
           fail_ci_if_error: true
           verbose: true
 
@@ -560,6 +566,81 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./packages/test-utils/coverage/lcov.info
           flags: test-utils
+          disable_search: true
+          fail_ci_if_error: true
+          verbose: true
+
+      # Each remaining packages-cell package uploads its own lcov.info under its
+      # own flag so Codecov tracks unit coverage per package (TASK-1888).
+      - name: Upload cache-invalidation coverage to Codecov
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
+        uses: codecov/codecov-action@v7
+        with:
+          use_pypi: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./packages/cache-invalidation/coverage/lcov.info
+          flags: cache-invalidation
+          disable_search: true
+          fail_ci_if_error: true
+          verbose: true
+
+      - name: Upload clients coverage to Codecov
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
+        uses: codecov/codecov-action@v7
+        with:
+          use_pypi: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./packages/clients/coverage/lcov.info
+          flags: clients
+          disable_search: true
+          fail_ci_if_error: true
+          verbose: true
+
+      - name: Upload config-resolver coverage to Codecov
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
+        uses: codecov/codecov-action@v7
+        with:
+          use_pypi: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./packages/config-resolver/coverage/lcov.info
+          flags: config-resolver
+          disable_search: true
+          fail_ci_if_error: true
+          verbose: true
+
+      - name: Upload conversation-history coverage to Codecov
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
+        uses: codecov/codecov-action@v7
+        with:
+          use_pypi: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./packages/conversation-history/coverage/lcov.info
+          flags: conversation-history
+          disable_search: true
+          fail_ci_if_error: true
+          verbose: true
+
+      - name: Upload embeddings coverage to Codecov
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
+        uses: codecov/codecov-action@v7
+        with:
+          use_pypi: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./packages/embeddings/coverage/lcov.info
+          flags: embeddings
+          disable_search: true
+          fail_ci_if_error: true
+          verbose: true
+
+      - name: Upload identity coverage to Codecov
+        if: ${{ needs.changes.outputs.board_only != 'true' && !cancelled() && matrix.cell == 'packages' }}
+        uses: codecov/codecov-action@v7
+        with:
+          use_pypi: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./packages/identity/coverage/lcov.info
+          flags: identity
+          disable_search: true
           fail_ci_if_error: true
           verbose: true
 
@@ -586,7 +667,7 @@ jobs:
   # drop below a package's floor (baseline − graceMargin).
   mutation-tests:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     env:
       # The pin DELIBERATELY decouples CI's mutation parallelism from the
@@ -621,20 +702,33 @@ jobs:
       - name: Build common-types for the gate
         # mutation:gate resolves @tzurot/common-types through tooling's dist edge
         # (only the gate needs it; the ungated path builds every package below).
-        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' && github.base_ref != 'main'
+        if: github.ref != 'refs/heads/main' && needs.changes.outputs.run_all != 'true'
         run: pnpm --filter @tzurot/common-types build
 
       # Skip Stryker when the diff cannot have moved any tracked score:
       # no tracked package (or workspace dep of one) affected, no shared
       # config/baseline/machinery change. Fail-open — a gate error runs the
-      # suite. develop/main pushes always run (post-merge safety), and so does
-      # a release-PR (pull_request into main) run; the gate step is skipped
-      # there, its empty output reads as "run". (`github.base_ref` is empty on
-      # push and dispatch runs.)
+      # suite. On develop pushes (and dispatches carrying `before`), gate against
+      # the pushed range via `--base` (TASK-1889); a zero or missing `before`
+      # stays fail-open and runs the full suite. main pushes, release PRs
+      # (`pull_request` into main), and bare manual dispatches (`run_all`)
+      # skip the gate and run every tracked package.
       - name: Mutation-surface gate
         id: gate
-        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' && github.base_ref != 'main'
-        run: pnpm ops mutation:gate
+        if: github.ref != 'refs/heads/main' && needs.changes.outputs.run_all != 'true'
+        env:
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before || inputs.before }}
+        run: |
+          if [ "$REF" = "refs/heads/develop" ]; then
+            if [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$'; then
+              pnpm ops mutation:gate --base "$BEFORE"
+            else
+              echo "Develop push/dispatch has no valid before SHA — running full mutation suite (fail-open)."
+            fi
+          else
+            pnpm ops mutation:gate
+          fi
 
       - name: Clean build artifacts
         if: steps.gate.outputs.run != 'false'
@@ -675,7 +769,7 @@ jobs:
   # functions live only in the migration files).
   component-integration-tests:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     services:
       redis:
@@ -785,6 +879,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage/component/lcov.info
           flags: component
+          disable_search: true
           fail_ci_if_error: true
           verbose: true
 
@@ -793,7 +888,7 @@ jobs:
   # failed `changes` job from skipping the job itself.
   voice-engine-tests:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -804,25 +899,21 @@ jobs:
           # ("fatal: shallow file has changed since we read it" flakes).
           fetch-depth: 0
 
-      # dorny/paths-filter v4 (src/main.ts, getChangedFilesFromGit) resolves an
-      # empty `base` to the payload's default branch (main). On develop that
-      # base differs from the head branch, so the action diffs against the
-      # merge-base with main: a develop push and a develop dispatch alike. Only
-      # when base is a SHA or the head's own branch does it use the push
-      # event's `before`, or the last commit when the payload has none. A
-      # dispatch that names the `before` input therefore passes the default
-      # branch explicitly, taking the same merge-base path as a develop push
-      # (not the SHA, which would diff before..head). Push and bare-dispatch
-      # runs keep an empty base. A bare manual dispatch is a request to run
-      # everything, so each gated step below also runs then (`run_all`).
-      # A release-PR (pull_request) run is `run_all` too, and skips the filter
-      # outright: on that event the action lists files through the PR-files
-      # API, which `contents: read` does not cover.
+      # dorny/paths-filter v4 (src/main.ts, getChangedFilesFromGit) compares
+      # against `base`:
+      # - feature-branch push: `base: develop` diffs against merge-base with
+      #   develop (not main, which sits behind develop — TASK-1889);
+      # - develop push: `base: develop` matches head, so it diffs before..HEAD;
+      # - develop dispatch carrying `inputs.before`: passes that SHA directly
+      #   so it diffs inputs.before..HEAD;
+      # - main push: `base: main` matches head, so it diffs before..HEAD;
+      # - bare manual dispatch & release PR (`pull_request`): `run_all` is true
+      #   so every gated step runs (and `pull_request` skips this filter).
       - uses: dorny/paths-filter@v4
         id: filter
         if: needs.changes.outputs.board_only != 'true' && github.event_name != 'pull_request'
         with:
-          base: ${{ inputs.before && github.event.repository.default_branch || '' }}
+          base: ${{ inputs.before || (github.ref == 'refs/heads/main' && 'main' || 'develop') }}
           filters: |
             voice-engine:
               - 'services/voice-engine/**'
@@ -861,6 +952,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./services/voice-engine/coverage.xml
           flags: voice-engine
+          disable_search: true
           fail_ci_if_error: true
           verbose: true
 
@@ -881,7 +973,7 @@ jobs:
   # legs.
   docker-build-smoke:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -919,20 +1011,16 @@ jobs:
           # ("fatal: shallow file has changed since we read it" flakes).
           fetch-depth: 0
 
-      # Same base model as the voice-engine-tests filter: an empty `base`
-      # resolves to the default branch (main) and diffs develop against its
-      # merge-base (dorny/paths-filter v4 src/main.ts,
-      # getChangedFilesFromGit), so a dispatch that names `before` passes the
-      # default branch to match a develop push; push and bare-dispatch runs
-      # keep an empty base, and a bare dispatch runs every gated step below
-      # (`run_all`). A release-PR (pull_request) run is `run_all` too and skips
-      # the filter, as in voice-engine-tests (PR-files API, not covered by
-      # `contents: read`).
+      # Same base model as the voice-engine-tests filter (TASK-1889): feature
+      # pushes diff against merge-base with `develop`; develop and main pushes
+      # diff before..HEAD; dispatches carrying `inputs.before` diff from that
+      # SHA; bare dispatches and release PRs run every leg via `run_all`
+      # (`pull_request` skips this filter).
       - uses: dorny/paths-filter@v4
         id: filter
         if: needs.changes.outputs.board_only != 'true' && github.event_name != 'pull_request'
         with:
-          base: ${{ inputs.before && github.event.repository.default_branch || '' }}
+          base: ${{ inputs.before || (github.ref == 'refs/heads/main' && 'main' || 'develop') }}
           filters: |
             ai-worker:
               - 'services/ai-worker/Dockerfile'
@@ -1002,14 +1090,14 @@ jobs:
   docker-build-smoke-ok:
     runs-on: ubuntu-latest
     needs: docker-build-smoke
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
       - name: All fired legs built successfully
         run: test "${{ needs.docker-build-smoke.result }}" = "success"
 
   build:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.board_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
