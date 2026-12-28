@@ -34,9 +34,10 @@
  * refreshes, nothing more.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import chalk from 'chalk';
+import { writeBaselineFile } from './baseline-io.js';
 import {
   buildBaselineMeta,
   checkMetaDrift,
@@ -583,11 +584,5 @@ export function runLinesUpdateBaseline(options: LinesUpdateOptions = {}): void {
     );
   }
 
-  if (options.dryRun === true) {
-    console.log(chalk.dim('--dry-run: file not written.'));
-    return;
-  }
-
-  writeFileSync(baselinePath, JSON.stringify(updated, null, 2) + '\n', 'utf-8');
-  console.log(chalk.green(`✓ Baseline written to ${baselinePath}`));
+  writeBaselineFile(baselinePath, updated, options.dryRun);
 }
