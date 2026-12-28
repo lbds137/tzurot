@@ -5,11 +5,12 @@ title: >-
   columns on all tables
 status: To Do
 assignee: []
-created_date: '2026-08-09 19:47'
+created_date: '2026-08-09T19:47:00Z'
+updated_date: '2026-12-28T12:47:52Z'
 labels:
-  - 'area:db'
-  - 'size:M'
-  - 'state:ready'
+  - area:db
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 497000
@@ -22,3 +23,9 @@ Why: owner question 2026-08-09 during the tags rollout. The sync fails closed on
 Fix shape: generalize the both-sides intersection to all sync tables - introspect information_schema.columns on both clients once per run, intersect per table, log skipped columns with the existing soak-window warning. The vector tables keep their explicit canonical lists (the ::text cast contract) intersected as today.
 Acceptance: a unit/PGLite test simulating a target missing one column shows the row syncs with that column skipped + warned, both directions; allow-schema-skew becomes genuinely safe for additive migrations.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Checked 2026-12-28: still true, only the vector tables use the both-sides column list (resolveVectorSyncColumns). Queued in the tzurot role file for this week, after TASK-2010.
+<!-- SECTION:NOTES:END -->

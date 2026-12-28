@@ -5,12 +5,12 @@ title: >-
   home)
 status: To Do
 assignee: []
-created_date: '2026-08-01 14:59'
-updated_date: '2026-08-04 13:50'
+created_date: '2026-08-01T14:59:00Z'
+updated_date: '2026-12-28T12:47:37Z'
 labels:
-  - 'size:M'
-  - 'area:ai-worker'
-  - 'state:ready'
+  - size:M
+  - area:ai-worker
+  - state:owner
 dependencies: []
 priority: medium
 ordinal: 389000
@@ -35,3 +35,10 @@ Instead it lands in `VisionDescriptionCache` — 1h Redis, L1 only, explicitly n
 
 **Promote when:** doc-55 PR-2 is picked up, or vision spend on repeat stickers becomes visible in usage data.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner question: build the lasting table of sticker and custom emoji descriptions (doc-55 PR-2)?
+Recommendation: yes - one table fixes repeat sticker descriptions and gives custom emoji a meaning; doc-55 has had this ruling open since 2026-09-17.
+<!-- SECTION:NOTES:END -->
