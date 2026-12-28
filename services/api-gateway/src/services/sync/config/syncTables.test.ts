@@ -25,6 +25,34 @@ import {
  * authoring time so the classification can't be forgotten. Parsing
  * schema.prisma (not the Prisma client) keeps this a pure unit test.
  */
+/**
+ * Extract table names (@@map or model name) from Prisma schema text.
+ *
+ * Assumes each model's closing brace is unindented on its own line (true for
+ * standard `prisma format` output). Guards against silent under-counting by
+ * comparing all line-start `model <Name> {` declarations against parsed blocks
+ * and throwing with the missed model name(s) if any model fails to parse (e.g.
+ * indented/single-line closing braces or a model swallowed by the prior one).
+ */
+function parseSchemaTableNames(schema: string): string[] {
+  const declaredModels = [...schema.matchAll(/^[ \t]*model\s+(\w+)\s*\{/gm)].map(m => m[1]);
+  const tables: string[] = [];
+  const parsedModels = new Set<string>();
+  for (const block of schema.matchAll(/^[ \t]*model\s+(\w+)\s*\{([\s\S]*?)\n\}/gm)) {
+    parsedModels.add(block[1]);
+    const mapped = block[2].match(/@@map\("([^"]+)"\)/);
+    tables.push(mapped ? mapped[1] : block[1]);
+  }
+  const missedModels = declaredModels.filter(name => !parsedModels.has(name));
+  if (missedModels.length > 0) {
+    throw new Error(
+      `Failed to parse Prisma model block(s) from schema.prisma: ${missedModels.join(', ')} — ` +
+        `check closing brace formatting (expected unindented '}' on its own line).`
+    );
+  }
+  return tables;
+}
+
 function schemaTableNames(): string[] {
   const here = dirname(fileURLToPath(import.meta.url));
   // config → sync → services → src → api-gateway → services → repo root
@@ -32,19 +60,58 @@ function schemaTableNames(): string[] {
     join(here, '..', '..', '..', '..', '..', '..', 'prisma', 'schema.prisma'),
     'utf-8'
   );
-  const tables: string[] = [];
-  // Assumes each model's closing brace is unindented on its own line (true for
-  // every block in this schema). If a future reformat breaks that, this test
-  // under-counts tables and quietly stops guarding — verify a schema reformat
-  // doesn't drop the completeness assertion.
-  for (const block of schema.matchAll(/\bmodel\s+(\w+)\s*\{([\s\S]*?)\n\}/g)) {
-    const mapped = block[2].match(/@@map\("([^"]+)"\)/);
-    tables.push(mapped ? mapped[1] : block[1]);
-  }
-  return tables;
+  return parseSchemaTableNames(schema);
 }
 
 describe('syncTables Configuration', () => {
+  describe('parseSchemaTableNames guard', () => {
+    it('parses unmapped and @@map Prisma models', () => {
+      const schema = `
+model Widget {
+  id String @id
+}
+
+model UserProfile {
+  id String @id
+  @@map("user_profiles")
+}
+`;
+      expect(parseSchemaTableNames(schema)).toEqual(['Widget', 'user_profiles']);
+    });
+
+    it('throws naming a model whose closing brace is indented', () => {
+      const schema = `
+model IndentedClose {
+  id String @id
+  }
+`;
+      expect(() => parseSchemaTableNames(schema)).toThrow(/IndentedClose/);
+    });
+
+    it('throws naming a following model swallowed by an indented closing brace', () => {
+      const schema = `
+model IndentedClose {
+  id String @id
+  }
+
+model NormalModel {
+  id String @id
+}
+`;
+      expect(() => parseSchemaTableNames(schema)).toThrow(/NormalModel/);
+    });
+
+    it('ignores commented-out model declarations', () => {
+      const schema = `
+// model CommentedOut {
+model RealModel {
+  id String @id
+}
+`;
+      expect(parseSchemaTableNames(schema)).toEqual(['RealModel']);
+    });
+  });
+
   describe('schema.prisma completeness (every table is a deliberate sync decision)', () => {
     it('classifies every Prisma model table into SYNC_CONFIG or EXCLUDED_TABLES', () => {
       const classified = new Set([...Object.keys(SYNC_CONFIG), ...Object.keys(EXCLUDED_TABLES)]);
