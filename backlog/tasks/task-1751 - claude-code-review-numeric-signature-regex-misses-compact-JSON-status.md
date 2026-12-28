@@ -1,9 +1,11 @@
 ---
 id: TASK-1751
 title: 'claude-code-review: numeric signature regex misses compact JSON status'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-gemini
 created_date: '2026-12-13T20:29:22Z'
+updated_date: '2026-12-28T22:41:29Z'
 labels:
   - area:ci
   - size:S
