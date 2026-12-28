@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-28T10:23:20Z'
-updated_date: '2026-12-28T12:00:44Z'
+updated_date: '2026-12-28T13:19:25Z'
 labels:
   - area:api-gateway
   - area:voice
@@ -31,3 +31,16 @@ Fold in: (a) an m4a sample registers with the engine but `_VOICE_FILE_EXTENSIONS
 
 Acceptance: tests show the engine file and memory entry gone after each of the four events, an erase deletes provider voices only after commit and still succeeds when a provider fails, and the approved wording is shown.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:25Z
+
+---
+
+Owner rulings 2026-12-28: (1) no upload notice line. The Terms already say people are responsible for the voice audio they upload, so that part of this task is dropped and its acceptance clause no longer applies. (2) At erase, delete the voices the bot made in the user own ElevenLabs or Mistral account, for self-serve deletions and inactivity removals alike, and say so in the reply when some could not be removed. (3) The one-time re-clone per character after the next release is fine; it needs one line in the release notes.
+
+---
+<!-- COMMENTS:END -->

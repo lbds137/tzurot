@@ -6,11 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-08-01T14:59:00Z'
-updated_date: '2026-12-28T12:47:37Z'
+updated_date: '2026-12-28T13:19:36Z'
 labels:
   - size:M
   - area:ai-worker
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 389000
@@ -42,3 +42,16 @@ Instead it lands in `VisionDescriptionCache` — 1h Redis, L1 only, explicitly n
 Owner question: build the lasting table of sticker and custom emoji descriptions (doc-55 PR-2)?
 Recommendation: yes - one table fixes repeat sticker descriptions and gives custom emoji a meaning; doc-55 has had this ruling open since 2026-09-17.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:36Z
+
+---
+
+Owner ruling 2026-12-28: yes, build the lasting table of sticker and custom emoji descriptions.
+
+---
+<!-- COMMENTS:END -->

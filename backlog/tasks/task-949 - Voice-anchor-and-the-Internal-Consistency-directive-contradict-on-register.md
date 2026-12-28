@@ -4,11 +4,11 @@ title: Voice anchor and the Internal Consistency directive contradict on registe
 status: To Do
 assignee: []
 created_date: '2026-09-13T01:19:00Z'
-updated_date: '2026-12-28T08:04:10Z'
+updated_date: '2026-12-28T13:19:41Z'
 labels:
   - area:ai-worker
   - size:S
-  - state:ready
+  - state:dependent
 dependencies: []
 priority: medium
 ordinal: 946000
@@ -60,6 +60,15 @@ created: 2026-12-28T08:04:10Z
 ---
 
 Acceptance checked 2026-12-28 on fresh dev conversations: not met, the register question is still reopened in the reasoning. The shared prompt and the voice anchor also differ on the exception: the anchor requires the facts to record it, the shared prompt does not. TASK-950 comes first; then align the two texts. The design choice is with the owner, through TASK-2003.
+
+---
+
+author: owner-ruling
+created: 2026-12-28T13:19:41Z
+
+---
+
+Owner ruling 2026-12-28: saved facts decide which habits of speech a character keeps, not the user reaction in the chat. Blocked on TASK-950; after it, align the shared prompt and the voice anchor on "recorded in the facts".
 
 ---
 <!-- COMMENTS:END -->

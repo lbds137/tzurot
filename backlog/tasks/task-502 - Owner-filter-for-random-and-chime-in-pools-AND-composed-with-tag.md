@@ -4,11 +4,11 @@ title: Owner filter for /random and /chime-in pools (AND-composed with tag)
 status: To Do
 assignee: []
 created_date: '2026-08-10T01:50:00Z'
-updated_date: '2026-12-28T12:47:44Z'
+updated_date: '2026-12-28T13:19:39Z'
 labels:
   - area:bot-client
   - size:M
-  - state:owner
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 502000
@@ -28,3 +28,16 @@ Acceptance: /random tag:x owner:@y picks only within the intersection; /chime-in
 Owner question: is an owner filter on /random and /chime-in still wanted, and does it replace only-mine?
 Recommendation: yes, and keep only-mine as the shortcut - it is one tap, while the owner option needs a person picked.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:39Z
+
+---
+
+Owner ruling 2026-12-28: still wanted; add the owner option and keep only-mine as the shortcut.
+
+---
+<!-- COMMENTS:END -->

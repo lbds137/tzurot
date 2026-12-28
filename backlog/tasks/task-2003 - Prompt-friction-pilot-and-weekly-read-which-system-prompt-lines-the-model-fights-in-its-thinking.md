@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-28T04:34:11Z'
+updated_date: '2026-12-28T13:19:46Z'
 labels:
   - area:ai-worker
   - size:M
@@ -31,3 +32,16 @@ Acceptance: a private report ranks prompt lines by how often they cause friction
 
 Related: TASK-949, TASK-1346, TASK-1739, TASK-1967.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: owner-ruling
+created: 2026-12-28T13:19:46Z
+
+---
+
+Owner ruling 2026-12-28 on reply length: a short message gets one to three sentences back, unless the moment is heavy or the user asks for more. The prompt change still goes through the replay test and a before and after look.
+
+---
+<!-- COMMENTS:END -->
