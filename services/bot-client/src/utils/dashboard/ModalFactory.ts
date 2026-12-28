@@ -50,7 +50,7 @@ function toModalText(currentValue: unknown): string | null {
 }
 
 /** Collect string prefills for the given fields from an entity record. */
-function collectInitialValues<T extends Record<string, unknown>>(
+export function collectInitialValues<T extends Record<string, unknown>>(
   fields: FieldDefinition[],
   currentData: T
 ): Record<string, string> {
