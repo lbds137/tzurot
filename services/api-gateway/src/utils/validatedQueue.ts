@@ -28,6 +28,7 @@ import {
   ownerAlertJobDataSchema,
   archiveSummaryJobDataSchema,
   ttsRegenerateJobDataSchema,
+  voiceCleanupJobDataSchema,
 } from '@tzurot/common-types/types/jobs';
 import { accountExportJobDataSchema } from '@tzurot/common-types/types/account-export';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -54,6 +55,7 @@ const SCHEMA_MAP: Record<JobType, ZodSchema> = {
   // map is typed Record<JobType, ZodSchema>, so every job type needs an entry.
   [JobType.ArchiveSummary]: archiveSummaryJobDataSchema,
   [JobType.TtsRegenerate]: ttsRegenerateJobDataSchema,
+  [JobType.VoiceCleanup]: voiceCleanupJobDataSchema,
 };
 
 /**

@@ -19,6 +19,9 @@ import {
 
 const logger = createLogger('VoiceEngineClient');
 
+/** Per-call timeout for deleting a slug's stored voices (a small, bounded engine operation). */
+const VOICE_DELETE_TIMEOUT_MS = 10_000;
+
 export interface TranscriptionResult {
   text: string;
 }
@@ -52,7 +55,7 @@ export class VoiceEngineClient {
     // ReDoS: {1,64} ceiling; real config values have 0-1 trailing slashes.
     this.baseUrl = baseUrl.replace(/\/{1,64}$/, '');
     this.apiKey = apiKey;
-    // Uses VOICE_ENGINE_API timeout (3min) — Railway Serverless cold starts
+    // Uses VOICE_ENGINE_API timeout (480s, 8 min) — Railway Serverless cold starts
     // take 30-120s for model loading, so a shorter timeout would cause false failures.
     this.timeoutMs = timeoutMs ?? TIMEOUTS.VOICE_ENGINE_API;
   }
@@ -124,7 +127,7 @@ export class VoiceEngineClient {
   }
 
   /** Synthesize speech via POST /v1/tts.
-   *  No explicit timeout — inherits `this.timeoutMs` (3 min) to accommodate
+   *  No explicit timeout — inherits `this.timeoutMs` (480s, 8 min) to accommodate
    *  Railway Serverless cold starts. See constructor comment for rationale.
    *
    *  Voice-engine always returns audio/wav (raw PCM in WAV container). Opus
@@ -187,6 +190,29 @@ export class VoiceEngineClient {
     // unlike getHealth, which swallows its parse error and degrades to unhealthy.
     const body = voicesResponseSchema.parse(await response.json());
     return body.voices.map(v => v.id);
+  }
+
+  /**
+   * Delete every stored copy of a slug's voices via DELETE /v1/voices/{slug},
+   * optionally keeping one voice id. Resolves true on a 2xx; false when the
+   * engine lacks the endpoint (404/405). The success body is not parsed.
+   */
+  async deleteVoices(slug: string, keepVoiceId?: string): Promise<boolean> {
+    const keepQuery = keepVoiceId === undefined ? '' : `?keep=${encodeURIComponent(keepVoiceId)}`;
+    const response = await this.fetchWithTimeout(
+      `/v1/voices/${encodeURIComponent(slug)}${keepQuery}`,
+      { method: 'DELETE' },
+      VOICE_DELETE_TIMEOUT_MS
+    );
+
+    if (response.ok) {
+      return true;
+    }
+    if (response.status === 404 || response.status === 405) {
+      return false;
+    }
+    const detail = await this.extractErrorDetail(response);
+    throw new VoiceEngineError(response.status, detail);
   }
 
   private async fetchWithTimeout(

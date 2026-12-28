@@ -21,6 +21,7 @@ import { sendZodError } from '../../utils/zodHelpers.js';
 import { getParam } from '../../utils/requestParams.js';
 import { validateSlug } from '../../utils/validators.js';
 import { processAvatarData } from '../../utils/avatarProcessor.js';
+import { enqueueVoiceCleanup } from '../../utils/voiceCleanupQueue.js';
 import { stampCardSourceHash } from '@tzurot/common-types/services/cardSourceHash';
 
 const logger = createLogger('admin-update-personality');
@@ -114,7 +115,7 @@ async function invalidateCacheAfterUpdate(
 // --- Route Handler ---
 
 export const handleUpdateGlobalPersonality = (deps: RouteDeps): RequestHandler => {
-  const { prisma, cacheInvalidationService } = deps;
+  const { prisma, cacheInvalidationService, aiQueue } = deps;
   return asyncHandler(async (req: Request, res: Response) => {
     const slug = getParam(req.params.slug);
     if (slug === undefined) {
@@ -187,6 +188,10 @@ export const handleUpdateGlobalPersonality = (deps: RouteDeps): RequestHandler =
       wasPublic,
       isNowPublic
     );
+
+    // A renamed slug leaves its stored voice copies behind under the old key.
+    const slugChanged = validated.slug !== undefined && validated.slug !== slug;
+    await enqueueVoiceCleanup(aiQueue, slugChanged ? [slug] : []);
 
     // Schema argument pins the payload to the declared admin contract at
     // compile time (the slim admin envelope, not the full user-route detail).

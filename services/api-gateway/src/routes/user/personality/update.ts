@@ -4,6 +4,7 @@
  */
 
 import { type Response, type RequestHandler } from 'express';
+import type { Queue } from 'bullmq';
 import {
   GetPersonalityResponseSchema,
   PersonalityUpdateSchema,
@@ -23,6 +24,7 @@ import { validateSlug } from '../../../utils/validators.js';
 import { processAvatarData } from '../../../utils/avatarProcessor.js';
 import { processVoiceReferenceData } from '../../../utils/voiceReferenceProcessor.js';
 import { deleteAllAvatarVersions } from '../../../utils/avatarPaths.js';
+import { enqueueVoiceCleanup } from '../../../utils/voiceCleanupQueue.js';
 import type { ProvisionedRequest } from '../../../types.js';
 import { getParam } from '../../../utils/requestParams.js';
 import { findShadowedGlobalAliases, resolvePersonalityForEdit } from './helpers.js';
@@ -240,7 +242,49 @@ async function buildRenameShadowField(options: {
 
 // --- Handler Factory ---
 
-function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInvalidationService) {
+/**
+ * Slugs whose stored voice copies this update leaves behind or re-keys: the old
+ * slug after a rename, and the current slug after the sample was replaced or removed.
+ */
+function voiceCleanupSlugs(options: {
+  oldSlug: string;
+  currentSlug: string;
+  slugWasUpdated: boolean;
+  voiceSampleChanged: boolean;
+}): string[] {
+  const slugs: string[] = [];
+  if (options.slugWasUpdated) {
+    slugs.push(options.oldSlug);
+  }
+  if (options.voiceSampleChanged) {
+    slugs.push(options.currentSlug);
+  }
+  return slugs;
+}
+
+/**
+ * Delete the avatar copies an update leaves stale: both slugs on a rename,
+ * otherwise the current slug when the avatar changed.
+ */
+async function deleteStaleAvatars(
+  slug: string,
+  newSlug: string | undefined,
+  slugWasUpdated: boolean,
+  avatarUpdated: boolean
+): Promise<void> {
+  if (slugWasUpdated && newSlug !== undefined) {
+    await deleteAllAvatarVersions(slug, 'Slug update - old slug');
+    await deleteAllAvatarVersions(newSlug, 'Slug update - new slug');
+  } else if (avatarUpdated) {
+    await deleteAllAvatarVersions(slug, 'User avatar update');
+  }
+}
+
+function createHandler(
+  prisma: PrismaClient,
+  cacheInvalidationService?: CacheInvalidationService,
+  aiQueue?: Queue
+) {
   return async (req: ProvisionedRequest, res: Response) => {
     const discordUserId = req.userId;
     const slug = getParam(req.params.slug);
@@ -311,12 +355,17 @@ function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInv
       return row;
     });
 
-    if (slugWasUpdated && body.slug !== undefined) {
-      await deleteAllAvatarVersions(slug, 'Slug update - old slug');
-      await deleteAllAvatarVersions(body.slug, 'Slug update - new slug');
-    } else if (avatarUpdated) {
-      await deleteAllAvatarVersions(slug, 'User avatar update');
-    }
+    await deleteStaleAvatars(slug, body.slug, slugWasUpdated, avatarUpdated);
+
+    await enqueueVoiceCleanup(
+      aiQueue,
+      voiceCleanupSlugs({
+        oldSlug: slug,
+        currentSlug: updated.slug,
+        slugWasUpdated,
+        voiceSampleChanged: body.voiceReferenceData !== undefined,
+      })
+    );
 
     await invalidatePersonalityCache(
       personality.id,
@@ -359,4 +408,4 @@ function createHandler(prisma: PrismaClient, cacheInvalidationService?: CacheInv
 // --- Handler factory ---
 
 export const handleUpdatePersonality = (deps: RouteDeps): RequestHandler =>
-  asyncHandler(createHandler(deps.prisma, deps.cacheInvalidationService));
+  asyncHandler(createHandler(deps.prisma, deps.cacheInvalidationService, deps.aiQueue));

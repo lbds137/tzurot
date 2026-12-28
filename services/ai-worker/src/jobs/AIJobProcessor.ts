@@ -23,6 +23,7 @@ import {
   type AudioTranscriptionResult,
   type ImageDescriptionResult,
   type TtsRegenerateJobData,
+  type VoiceCleanupJobData,
 } from '@tzurot/common-types/types/jobs';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import {
@@ -48,6 +49,7 @@ import { redisService } from '../redis.js';
 import { processAudioTranscriptionJob } from './AudioTranscriptionJob.js';
 import { processImageDescriptionJob } from './ImageDescriptionJob.js';
 import { processTtsRegenerateJob } from './handlers/TtsRegenerateJob.js';
+import { processVoiceCleanupJob } from './handlers/VoiceCleanupJob.js';
 import { LLMGenerationHandler } from './handlers/LLMGenerationHandler.js';
 import { processAccountExportJob } from './AccountExportJob.js';
 
@@ -202,6 +204,8 @@ export class AIJobProcessor {
         apiKeyResolver: this.apiKeyResolver,
         cascadeResolver: this.cascadeResolver,
       });
+    } else if ((jobType as string) === (JobType.VoiceCleanup as string)) {
+      return processVoiceCleanupJob(job as Job<VoiceCleanupJobData>);
     } else if ((jobType as string) === 'llm-generation') {
       return this.processLLMGenerationJob(job as Job<LLMGenerationJobData>);
     } else {

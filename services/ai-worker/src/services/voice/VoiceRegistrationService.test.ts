@@ -426,4 +426,58 @@ describe('VoiceRegistrationService', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
   });
+
+  describe('forgetSlug', () => {
+    const registerOnce = (slug: string) => {
+      mockVoiceEngineClient.listVoices.mockResolvedValue([]);
+      mockVoiceEngineClient.registerVoice.mockResolvedValue(undefined);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(100)),
+        headers: { get: vi.fn().mockReturnValue('audio/wav') },
+      });
+      return service.ensureVoiceRegistered(slug, V);
+    };
+
+    it('makes the next ensureVoiceRegistered call reach the engine again', async () => {
+      await registerOnce('my-voice');
+      expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(1);
+
+      await service.ensureVoiceRegistered('my-voice', V);
+      expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(1);
+
+      service.forgetSlug('my-voice');
+      await service.ensureVoiceRegistered('my-voice', V);
+      expect(mockVoiceEngineClient.listVoices).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops a cached failure so the next call retries the registration', async () => {
+      mockVoiceEngineClient.listVoices.mockResolvedValue([]);
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await expect(service.ensureVoiceRegistered('my-voice', V)).rejects.toThrow();
+      await expect(service.ensureVoiceRegistered('my-voice', V)).rejects.toThrow('recently failed');
+
+      service.forgetSlug('my-voice');
+      mockFetch.mockClear();
+      await expect(service.ensureVoiceRegistered('my-voice', V)).rejects.toThrow(
+        'Failed to fetch voice reference for "my-voice": 404 Not Found'
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a prefix-sharing slug registered', async () => {
+      await registerOnce('foo-bar');
+      await registerOnce('foo');
+      mockVoiceEngineClient.listVoices.mockClear();
+
+      service.forgetSlug('foo');
+      await service.ensureVoiceRegistered('foo-bar', V);
+
+      expect(mockVoiceEngineClient.listVoices).not.toHaveBeenCalled();
+    });
+  });
 });

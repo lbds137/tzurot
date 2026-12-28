@@ -134,6 +134,18 @@ export class VoiceRegistrationService {
     logger.info({ slug }, 'Voice registered successfully');
   }
 
+  /**
+   * Drop the positive and negative cache entries of one slug, across all its
+   * versions. A slug never contains `_`, so the `{slug}_` prefix cannot match
+   * another character's keys. Needed because a sample removed and then uploaded
+   * again would otherwise stay cached as registered (or failed) for the TTL.
+   */
+  forgetSlug(slug: string): void {
+    const prefix = `${slug}_`;
+    this.registrationCache.invalidateByPrefix(prefix);
+    this.negativeCache.invalidateByPrefix(prefix);
+  }
+
   /** Clear registration caches (for testing). */
   clearCache(): void {
     this.registrationCache.clear();
