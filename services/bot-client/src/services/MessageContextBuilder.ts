@@ -319,7 +319,7 @@ export class MessageContextBuilder {
     const rawSnapshot = captureRawExtendedContext(fetchResult);
 
     // Extended-context users/reactors are NOT provisioned or persona-resolved
-    // here — the worker re-runs the batch upsert + persona remap from the raw
+    // here — the worker runs the user lookup + persona remap from the raw
     // snapshot (ContextAssembler.mergeExtendedContext) and re-derives guild info +
     // image attachments from it, so bot-client ships neither. bot-client's local
     // merged history keeps the raw author placeholders; only message ids +
