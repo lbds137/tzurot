@@ -302,9 +302,7 @@ export function diffWorkflowsAgainstMain(runGit: (args: string[]) => string): st
  * The git fallback translates the literal `HEAD` to `''`, because
  * `rev-parse --abbrev-ref HEAD` does NOT throw on a detached HEAD — it prints
  * the string `HEAD`, which would otherwise read as a branch by that name and
- * silently defeat the develop/main refusal in {@link resolvePrBase}. Same
- * translation, for the same reason, as `captureCurrentBranch` in
- * `release/finalize.ts`.
+ * silently defeat the develop/main refusal in {@link resolvePrBase}.
  *
  * Measured: this repo's CI checks out with a bare `actions/checkout`, which on
  * a push event runs `git checkout --force -B <branch>` and leaves a real

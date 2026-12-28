@@ -7,12 +7,12 @@
  *  1. Creates (or reuses) an annotated git tag on the target branch and pushes it.
  *  2. Creates the GitHub Release holding the `latest` badge (never `--prerelease`
  *     — the newest release always holds `latest`, stable or beta).
- *  3. **Only for a prerelease-channel version (alpha/beta/rc):** demotes the
- *     immediately-previous tag to `--prerelease`. Creating the new release as
- *     `latest` removes the previous one's badge but leaves it a plain release,
- *     so the flip is required to keep the channel invariant "newest = latest,
- *     every older beta = prerelease". A **stable** (X.Y.Z) release skips the
- *     flip entirely — a GA release doesn't demote its predecessor.
+ *  3. **When the immediately-previous release is on the prerelease channel
+ *     (alpha/beta/rc):** demotes it to `--prerelease`, whether the new release
+ *     is stable or another prerelease. Creating the new release as `latest`
+ *     removes the previous one's badge but leaves it a plain release, so the
+ *     flip keeps the channel invariant "newest = latest, every older
+ *     alpha/beta/rc = prerelease". A stable GA predecessor is never demoted.
  *
  * CURRENT.md's "Unreleased" reset (skill step 9) stays manual — it needs
  * editorial judgment about what carries forward.
@@ -23,8 +23,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { RELEASE_LEVEL_SECTIONS } from '@tzurot/common-types/constants/releaseNotes';
 import chalk from 'chalk';
 import {
-  BREAKING_CHANGES_DRAFT_COMMENT,
   BREAKING_CHANGES_RULE_TEXT,
+  hasBreakingChangesDraftComment,
   hasNonEmptyMajorSection,
 } from './notes-format.js';
 
@@ -55,10 +55,11 @@ export function toTag(version: string): string {
  * Guard against publishing an UNFINALIZED or STALE notes file. `existsSync`
  * already catches a mistyped/nonexistent path; this catches the three content
  * misses that path-existence can't:
- *  - An unremoved `BREAKING_CHANGES_DRAFT_COMMENT` emitted by `draft-notes`
- *    (checked unconditionally, even when no `/compare/…` trailer is present
- *    and regardless of `--broadcast-all`, so the HTML comment is not sent
- *    verbatim in user DMs).
+ *  - An unremoved draft `Breaking Changes` HTML warning comment emitted by
+ *    `draft-notes` (checked by prefix unconditionally, even when no
+ *    `/compare/…` trailer is present and regardless of `--broadcast-all`, so
+ *    even a partially edited or line-wrapped comment is not sent verbatim in
+ *    user DMs).
  *  - `draft-notes` emits `…/compare/vOLD...HEAD` where the human must replace
  *    `HEAD` with the new tag. Publishing with `HEAD` still present means the
  *    finalize step was skipped (a recurring release-notes miss).
@@ -69,7 +70,7 @@ export function toTag(version: string): string {
  * their PR-ref accuracy).
  */
 export function assertNotesFinalized(notes: string, tag: string): void {
-  if (notes.includes(BREAKING_CHANGES_DRAFT_COMMENT)) {
+  if (hasBreakingChangesDraftComment(notes)) {
     throw new Error(
       `Release notes still contain the draft "${RELEASE_LEVEL_SECTIONS.major}" HTML warning comment.\n` +
         `Delete the draft warning comment (and the empty "${RELEASE_LEVEL_SECTIONS.major}" heading if nothing remains) before publishing, ` +
@@ -285,16 +286,14 @@ function ensureReleaseCreated(
 }
 
 /**
- * Prerelease channel only: demote the immediately-previous release so the
- * newest is the sole `latest` and older betas read `prerelease=true`.
- * Idempotent — `gh release edit --prerelease` on an already-prerelease is a
- * no-op, so a retry is safe.
+ * Demote the immediately-previous release to `--prerelease` whenever THAT
+ * release is on the prerelease channel (`-alpha`/`-beta`/`-rc`), so the newest
+ * release is the sole `latest` and older betas read `prerelease=true` even
+ * when a stable `X.Y.Z` release follows them. Idempotent — `gh release edit
+ * --prerelease` on an already-prerelease is a no-op, so a retry is safe.
  *
- * Guards the PREVIOUS release's shape too, not just the current version: if the
- * predecessor is a stable `X.Y.Z` GA build (e.g. publishing `3.1.0-beta.1`
- * right after shipping `3.0.0`), it must NOT be flipped to prerelease — a GA
- * release stays GA. Same "stable is never marked prerelease" rule the
- * current-version gate enforces, applied to the demote target.
+ * If the predecessor is a stable `X.Y.Z` GA build, it is never flipped to
+ * prerelease — a GA release stays GA.
  */
 function demotePreviousRelease(tag: string, dryRun: boolean): void {
   const prev = findPreviousReleaseTag(tag);
@@ -333,11 +332,7 @@ export function publishRelease(version: string, opts: PublishOptions): void {
 
   ensureTagPushed(tag, target, dryRun);
   ensureReleaseCreated(tag, target, opts.notesFile, dryRun);
-  if (prerelease) {
-    demotePreviousRelease(tag, dryRun);
-  } else {
-    console.log(chalk.dim('  stable release — previous release left untouched (no demote)'));
-  }
+  demotePreviousRelease(tag, dryRun);
 
   if (!dryRun) {
     console.log(chalk.green(`✓ Published ${tag}. Verify:`));

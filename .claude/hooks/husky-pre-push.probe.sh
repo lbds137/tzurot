@@ -542,4 +542,86 @@ check_resource_fail "sh -e" "resource:env failure fails the push with the banner
 # this one reddens instead.
 check_resource_fail "sh -e" "an empty resource:env answer fails the push" empty
 
+# Release checkout states (TASK-1520): tag-only pushes and detached-HEAD or
+# non-HEAD pushes targeting valid remote refs (release:publish / release:finalize).
+check_push_refs() {
+    local label="$1" stdin_data="$2" want_rc="$3" want_turbo="$4"
+    local repo="$5" want_empty_log="${6:-no}"
+    local log="$TMPDIR_PROBE/case-$n.pnpm.log"
+    local out="$TMPDIR_PROBE/case-$n.out"
+    local rc=0
+    (cd "$repo" && printf '%s\n' "$stdin_data" \
+        | PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push) >"$out" 2>&1 || rc=$?
+    touch "$log"
+    local has_turbo=no empty_log=yes
+    grep -qF 'turbo run build lint test' "$log" && has_turbo=yes
+    [ -s "$log" ] && empty_log=no
+    if [ "$rc" = "$want_rc" ] && [ "$has_turbo" = "$want_turbo" ] \
+        && { [ "$want_empty_log" = no ] || [ "$empty_log" = yes ]; }; then
+        echo "ok: $label"
+    else
+        echo "FAIL [exit=$rc want=$want_rc | turbo=$has_turbo want=$want_turbo | empty_log=$empty_log want=$want_empty_log]: $label"
+        sed 's/^/     log: /' "$log"
+        sed 's/^/     out: /' "$out"
+        fail=1
+    fi
+}
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" update-ref refs/remotes/origin/main "$(git -C "$repo" rev-parse HEAD~1)"
+git -C "$repo" tag -a v3.0.0 -m "Release v3.0.0" origin/main
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0)
+git -C "$repo" checkout -q --detach HEAD
+check_push_refs "detached HEAD pushing annotated tag at origin/main skips branch check and turbo" \
+    "refs/tags/v3.0.0 $tag_sha refs/tags/v3.0.0 0000000000000000000000000000000000000000" 0 no "$repo" yes
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" update-ref refs/remotes/origin/main "$(git -C "$repo" rev-parse HEAD~1)"
+git -C "$repo" tag -a v3.0.0-unmerged -m "Unmerged tag" HEAD
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0-unmerged)
+git -C "$repo" checkout -q --detach HEAD
+check_push_refs "detached HEAD pushing unmerged annotated tag skips branch check but runs turbo" \
+    "refs/tags/v3.0.0-unmerged $tag_sha refs/tags/v3.0.0-unmerged 0000000000000000000000000000000000000000" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" update-ref refs/remotes/origin/main "$(git -C "$repo" rev-parse HEAD~1)"
+git -C "$repo" tag -a v3.0.0 -m "Release v3.0.0" origin/main
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0)
+head_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q --detach HEAD
+check_push_refs "detached HEAD pushing mixed tag and invalid branch exits 1" \
+    "$(printf 'refs/tags/v3.0.0 %s refs/tags/v3.0.0 0000000000000000000000000000000000000000\nrefs/heads/badname %s refs/heads/badname 0000000000000000000000000000000000000000' "$tag_sha" "$head_sha")" 1 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+# Create a second commit with the exact same tree as origin/develop (simulates rebase onto main with identical tree).
+rebased_dev=$(git -C "$repo" commit-tree "$(git -C "$repo" rev-parse 'origin/develop^{tree}')" -p "$old_dev" -m "rebased")
+git -C "$repo" checkout -q --detach HEAD
+check_push_refs "detached HEAD pushing refs/heads/develop matching origin/develop tree exits 0 and skips turbo" \
+    "$rebased_dev $rebased_dev refs/heads/develop $old_dev" 0 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q --detach HEAD
+check_push_refs "detached HEAD pushing invalid branch ref exits 1" \
+    "refs/heads/badname $head_sha refs/heads/badname 0000000000000000000000000000000000000000" 1 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+rebased_dev=$(git -C "$repo" commit-tree "$(git -C "$repo" rev-parse 'origin/develop^{tree}')" -p "$old_dev" -m "rebased")
+git -C "$repo" checkout -q -B main "$old_dev"
+mkdir -p "$repo/services/y/src"
+echo stale-main >"$repo/services/y/src/stale.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "unrelated main commit"
+[ "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" = "main" ] || { echo "FAIL: probe setup not on main"; fail=1; }
+check_push_refs "stale main checkout pushing refs/heads/develop matching origin/develop tree exits 0 and skips turbo" \
+    "$rebased_dev $rebased_dev refs/heads/develop $old_dev" 0 no "$repo"
+
 exit $fail

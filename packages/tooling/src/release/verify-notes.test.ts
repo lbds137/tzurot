@@ -8,7 +8,10 @@ vi.mock('./github-prs.js', () => ({
 
 import { findDuplicates, extractPrRefs, classifyRefs, verifyNotes } from './verify-notes.js';
 import { discoverPrevTag, tagTimestamp, listMergedPrsSince } from './github-prs.js';
-import { BREAKING_CHANGES_DRAFT_COMMENT } from './notes-format.js';
+import {
+  BREAKING_CHANGES_DRAFT_COMMENT,
+  BREAKING_CHANGES_DRAFT_COMMENT_PREFIX,
+} from './notes-format.js';
 
 const mockedDiscoverPrevTag = vi.mocked(discoverPrevTag);
 const mockedTagTimestamp = vi.mocked(tagTimestamp);
@@ -157,6 +160,21 @@ describe('verifyNotes (orchestrator)', () => {
   it('exits 1 and reports an error on stderr when BREAKING_CHANGES_DRAFT_COMMENT is present alongside matching PR refs', async () => {
     mockStdin([
       `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT}\n\n- **api:** drop old route (#869)\n`,
+    ]);
+    mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
+    mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
+    mockedListMergedPrsSince.mockReturnValueOnce([
+      { number: 869, title: 'feat(api)!: drop old route', mergedAt: '2026-04-22T11:00:00Z' },
+    ]);
+
+    await expect(verifyNotes({})).rejects.toThrow('PROCESS_EXIT:1');
+    expect(stderr).toContain('draft "Breaking Changes" HTML warning comment');
+    expect(stderr).not.toContain('✅');
+  });
+
+  it('exits 1 when the draft Breaking Changes HTML comment was partially edited or line-wrapped', async () => {
+    mockStdin([
+      `### Breaking Changes\n\n${BREAKING_CHANGES_DRAFT_COMMENT_PREFIX} is for\nUSER-FACING breaks only. -->\n\n- **api:** drop old route (#869)\n`,
     ]);
     mockedDiscoverPrevTag.mockReturnValueOnce('v3.0.0-beta.103');
     mockedTagTimestamp.mockReturnValueOnce('2026-04-22T10:00:00Z');
