@@ -71,6 +71,20 @@ describe('assertNotesFinalized', () => {
       /draft "Breaking Changes" HTML warning comment/
     );
   });
+
+  it('rejects notes with a line wrap inside the draft comment prefix', () => {
+    const notes = '### Breaking Changes\n\n<!-- WARNING:\nBreaking\nChanges is for users. -->\n';
+    expect(() => assertNotesFinalized(notes, 'v3.0.0-beta.171')).toThrow(
+      /draft "Breaking Changes" HTML warning comment/
+    );
+  });
+
+  it('rejects notes with a partially deleted draft comment leaving only the closing tail', () => {
+    const notes = '### Breaking Changes\n\nDelete this before publishing. -->\n';
+    expect(() => assertNotesFinalized(notes, 'v3.0.0-beta.171')).toThrow(
+      /draft "Breaking Changes" HTML warning comment/
+    );
+  });
 });
 
 describe('assertNoUnapprovedBroadcast', () => {

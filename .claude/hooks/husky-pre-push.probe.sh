@@ -624,4 +624,51 @@ git -C "$repo" commit -qm "unrelated main commit"
 check_push_refs "stale main checkout pushing refs/heads/develop matching origin/develop tree exits 0 and skips turbo" \
     "$rebased_dev $rebased_dev refs/heads/develop $old_dev" 0 no "$repo"
 
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+base_dev=$(git -C "$repo" rev-parse origin/develop)
+git -C "$repo" checkout -q -b fix/other "$base_dev"
+mkdir -p "$repo/services/z/src"
+echo other-code >"$repo/services/z/src/other.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "other branch code change"
+other_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q fix/probe
+check_push_refs "non-HEAD push from fix/probe with code changes and mismatched tree exits 1 without turbo" \
+    "refs/heads/fix/other $other_sha refs/heads/fix/other $base_dev" 1 no "$repo"
+grep -qF 'Pushed ref tree differs from checked-out HEAD' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: missing tree-mismatch error for non-HEAD push"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+rebased_dev=$(git -C "$repo" commit-tree "$(git -C "$repo" rev-parse 'origin/develop^{tree}')" -p "$old_dev" -m "rebased")
+git -C "$repo" checkout -q -b worktree-foo "$old_dev"
+check_push_refs "non-conforming branch worktree-foo pushing refs/heads/develop matching origin/develop tree exits 0" \
+    "$rebased_dev $rebased_dev refs/heads/develop $old_dev" 0 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+git -C "$repo" checkout -q -b temp/dev-code "$old_dev"
+mkdir -p "$repo/services/z/src"
+echo dev-code >"$repo/services/z/src/dev.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "develop code change"
+dev_code_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q -b scratch/wip "$old_dev"
+check_push_refs "scratch/wip pushing non-HEAD refs/heads/develop with code changes does not skip and exits 1" \
+    "$dev_code_sha $dev_code_sha refs/heads/develop $old_dev" 1 no "$repo"
+grep -qF 'Pushed ref tree differs from checked-out HEAD' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: scratch/wip should hit tree-mismatch guard instead of skipping"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" update-ref refs/remotes/origin/main "$(git -C "$repo" rev-parse HEAD~1)"
+git -C "$repo" tag -a v3.0.0 -m "Release v3.0.0" origin/main
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0)
+git -C "$repo" checkout -q --detach HEAD
+check_push_refs "tag-only push mixed with ref deletion exits 0 with empty stub log" \
+    "$(printf '(delete) 0000000000000000000000000000000000000000 refs/heads/old-branch 1111111111111111111111111111111111111111\nrefs/tags/v3.0.0 %s refs/tags/v3.0.0 0000000000000000000000000000000000000000' "$tag_sha")" 0 no "$repo" yes
+
 exit $fail
