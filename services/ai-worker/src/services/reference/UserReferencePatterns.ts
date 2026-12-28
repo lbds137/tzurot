@@ -1,10 +1,9 @@
 /**
  * UserReferencePatterns - Constants, regex patterns, and types for user reference resolution.
  *
- * Defines the three reference formats supported:
- * 1. @[username](user:shapes_uuid) - Shapes.inc markdown format
- * 2. <@discord_id> - Discord mention format
- * 3. @username - Simple username mention
+ * Defines the one reference format that is rewritten: the imported form
+ * @[username](user:shapes_uuid). Text is never matched against accounts by
+ * username or by Discord id.
  *
  * Extracted from UserReferenceResolver to reduce file size.
  */
@@ -58,72 +57,31 @@ export interface ResolvedPersona {
 }
 
 /**
- * Result of resolving user references in text
- */
-export interface UserReferenceResolutionResult {
-  /** Text with all user references replaced with persona names */
-  processedText: string;
-  /** Personas that were resolved (text-replacement only; caller decides whether to use) */
-  resolvedPersonas: ResolvedPersona[];
-}
-
-/**
- * Result of resolving user references across all personality fields
- */
-export interface PersonalityResolutionResult {
-  /** Personality with all text fields resolved */
-  resolvedPersonality: LoadedPersonality;
-  /** Deduplicated personas found across all fields (text-replacement only; caller decides whether to use) */
-  resolvedPersonas: ResolvedPersona[];
-}
-
-/**
  * Regex patterns for user reference formats
- *
- * Discord snowflake IDs are 17-20 digit integers (64-bit, introduced 2015).
  */
 export const USER_REFERENCE_PATTERNS = {
   // @[username](user:uuid) - Shapes.inc markdown format
-  // Captures: [1] = username, [2] = shapes_user_id (UUID)
+  // Captures: [1] = username as written, [2] = shapes_user_id (UUID, any case)
   SHAPES_MARKDOWN: /@\[([^\]]+)\]\(user:([a-f0-9-]{36})\)/gi,
-
-  // <@discord_id> - Discord mention format
-  // Captures: [1] = discord_id (snowflake). The embedded digit-run must match
-  // DISCORD_SNOWFLAKE.SOURCE — a drift-guard test pins the two together
-  // (a literal keeps @tzurot/no-singleton-export happy; composing via
-  // new RegExp would export constructor-built shared state).
-  DISCORD_MENTION: /<@!?(\d{17,20})>/g,
-
-  // @username - Simple username mention (word boundary to avoid false positives)
-  // Must not be followed by [ (which would make it shapes format)
-  // Must not be preceded by < (which would make it discord format)
-  // Captures: [1] = username
-  SIMPLE_USERNAME: /(?<!<)@(\w+)(?!\[)/g,
 };
 
-/** Context for processing a single match */
-export interface MatchContext {
-  currentText: string;
-  seenPersonaIds: Set<string>;
-  resolvedPersonas: ResolvedPersona[];
-  activePersonaId: string | undefined;
-}
-
-/** Result of processing a single match */
-export interface MatchResult {
-  updatedText: string;
-  /** Persona to add to results (null if already seen, self-reference, or not found) */
-  persona: ResolvedPersona | null;
-  /** Persona ID to mark as seen (null if already seen or not found) */
-  markAsSeen: string | null;
-}
-
-/** Options for processing a match */
-export interface ProcessMatchOptions {
-  ctx: MatchContext;
-  fullMatch: string;
-  persona: ResolvedPersona | null;
-  logContext: Record<string, unknown>;
-  refType: string;
-  fallbackName?: string;
+/**
+ * Rewrite each imported mention `@[name](user:uuid)` to a plain name.
+ *
+ * The name written in the mention is used unless `nameFor` returns a name for
+ * the uuid. The replacer is a function, so a returned name is inserted
+ * literally (a name containing `$&` or `$1` is not interpreted).
+ *
+ * Pure: no database access. Text that is not an imported mention, including
+ * `@username`, `<@discord_id>` and e-mail addresses, is left unchanged.
+ */
+export function replaceImportedMentions(
+  text: string,
+  nameFor?: (shapesUserId: string) => string | undefined
+): string {
+  return text.replace(
+    USER_REFERENCE_PATTERNS.SHAPES_MARKDOWN,
+    (_fullMatch: string, writtenName: string, shapesUserId: string) =>
+      nameFor?.(shapesUserId) ?? writtenName
+  );
 }

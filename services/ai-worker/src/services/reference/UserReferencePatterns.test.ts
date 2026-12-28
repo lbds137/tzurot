@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   USER_REFERENCE_PATTERNS,
   RESOLVABLE_PERSONALITY_FIELDS,
+  replaceImportedMentions,
   setPersonalityField,
 } from './UserReferencePatterns.js';
-import { DISCORD_SNOWFLAKE } from '@tzurot/common-types/constants/discord';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 
 describe('UserReferencePatterns', () => {
@@ -34,62 +34,42 @@ describe('UserReferencePatterns', () => {
         expect(matches).toHaveLength(0);
       });
     });
+  });
 
-    describe('DISCORD_MENTION', () => {
-      it('should match <@snowflake_id> format', () => {
-        const text = '<@278863839632818186>';
-        const matches = [...text.matchAll(USER_REFERENCE_PATTERNS.DISCORD_MENTION)];
+  describe('replaceImportedMentions', () => {
+    const UUID_A = '11111111-1111-1111-1111-111111111111';
+    const UUID_B = '22222222-2222-2222-2222-222222222222';
 
-        expect(matches).toHaveLength(1);
-        expect(matches[0][1]).toBe('278863839632818186');
-      });
+    it('replaces several imported mentions, each with its written name', () => {
+      const text = `@[alice](user:${UUID_A}) met @[bob](user:${UUID_B}) and @[alice](user:${UUID_A})`;
 
-      it('should match nickname format <@!id>', () => {
-        const text = '<@!123456789012345678>';
-        const matches = [...text.matchAll(USER_REFERENCE_PATTERNS.DISCORD_MENTION)];
-
-        expect(matches).toHaveLength(1);
-        expect(matches[0][1]).toBe('123456789012345678');
-      });
-
-      it('should not match IDs shorter than 17 digits', () => {
-        const text = '<@1234567890>';
-        const matches = [...text.matchAll(USER_REFERENCE_PATTERNS.DISCORD_MENTION)];
-
-        expect(matches).toHaveLength(0);
-      });
-
-      it('embeds the canonical snowflake digit-run (drift guard)', () => {
-        // The pattern stays a literal (the no-singleton-export lint rule
-        // forbids constructor-built regexes in exported objects), so this
-        // pins its embedded fragment to the canonical source instead.
-        expect(USER_REFERENCE_PATTERNS.DISCORD_MENTION.source).toContain(DISCORD_SNOWFLAKE.SOURCE);
-      });
+      expect(replaceImportedMentions(text)).toBe('alice met bob and alice');
     });
 
-    describe('SIMPLE_USERNAME', () => {
-      it('should match @username format', () => {
-        const text = 'Hello @lbds137, how are you?';
-        const matches = [...text.matchAll(USER_REFERENCE_PATTERNS.SIMPLE_USERNAME)];
+    it('uses nameFor when it returns a name, and the written name when it returns undefined', () => {
+      const text = `@[alice](user:${UUID_A}) and @[bob](user:${UUID_B})`;
+      const nameFor = (uuid: string): string | undefined =>
+        uuid === UUID_A ? 'Alicia' : undefined;
 
-        expect(matches).toHaveLength(1);
-        expect(matches[0][1]).toBe('lbds137');
-      });
+      expect(replaceImportedMentions(text, nameFor)).toBe('Alicia and bob');
+    });
 
-      it('should not match shapes format as simple username', () => {
-        const text = '@[username](user:12345678-1234-1234-1234-123456789012)';
-        const matches = [...text.matchAll(USER_REFERENCE_PATTERNS.SIMPLE_USERNAME)];
+    it('inserts a name containing $& and $1 literally', () => {
+      const text = `hi @[alice](user:${UUID_A})`;
 
-        // The @ in shapes format should not be captured as a simple username
-        expect(matches).toHaveLength(0);
-      });
+      expect(replaceImportedMentions(text, () => 'A$&B$1C')).toBe('hi A$&B$1C');
+    });
 
-      it('should not match Discord format as simple username', () => {
-        const text = '<@278863839632818186>';
-        const matches = [...text.matchAll(USER_REFERENCE_PATTERNS.SIMPLE_USERNAME)];
+    it('returns the same text when there is no imported mention', () => {
+      const text = 'mail me at a@b.com, @everyone, <@278863839632818186>, @lbds137';
 
-        expect(matches).toHaveLength(0);
-      });
+      expect(replaceImportedMentions(text, () => 'unused')).toBe(text);
+    });
+
+    it('leaves a discord mention and a bare @username untouched beside an imported one', () => {
+      const text = `<@278863839632818186> @lbds137 @[alice](user:${UUID_A})`;
+
+      expect(replaceImportedMentions(text)).toBe('<@278863839632818186> @lbds137 alice');
     });
   });
 

@@ -2,7 +2,7 @@
  * BatchResolvers - Batch database resolution for user references.
  *
  * Resolves multiple user IDs in single database queries to avoid N+1 patterns.
- * Supports three lookup strategies: shapes.inc user IDs, Discord IDs, and usernames.
+ * Supports two lookup strategies: shapes.inc user IDs and Discord IDs.
  *
  * Extracted from UserReferenceResolver to reduce file size.
  */
@@ -109,79 +109,6 @@ export async function batchResolveByDiscordIds(
     }
   } catch (error) {
     logger.error({ err: error, count: discordIds.length }, 'Error batch resolving Discord IDs');
-  }
-
-  return result;
-}
-
-/**
- * Batch resolve personas by usernames
- *
- * Looks up multiple usernames in a single query and returns a map.
- * Uses case-insensitive matching. For duplicate case-insensitive matches,
- * keeps the first (oldest) user for consistency.
- */
-export async function batchResolveByUsernames(
-  prisma: PrismaClient,
-  usernames: string[]
-): Promise<Map<string, ResolvedPersona>> {
-  const result = new Map<string, ResolvedPersona>();
-  if (usernames.length === 0) {
-    return result;
-  }
-
-  try {
-    // For case-insensitive batch lookup, use OR conditions for each username
-    const users = await prisma.user.findMany({
-      where: {
-        OR: usernames.map(username => ({
-          username: { equals: username, mode: 'insensitive' as const },
-        })),
-      },
-      include: {
-        defaultPersona: {
-          select: {
-            id: true,
-            name: true,
-            preferredName: true,
-            pronouns: true,
-            content: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'asc' },
-      take: Math.min(usernames.length * 2, 1000), // Allow buffer for case variants, capped for safety
-    });
-
-    // Group by lowercase username to handle case-insensitive matches
-    // Keep only the first (oldest) user per case-insensitive username
-    const seenUsernames = new Set<string>();
-
-    for (const user of users) {
-      const lowerUsername = user.username.toLowerCase();
-
-      // Skip if we already have a match for this case-insensitive username
-      if (seenUsernames.has(lowerUsername)) {
-        continue;
-      }
-
-      if (user.defaultPersona !== null) {
-        // Find the original case username from input that matches
-        const matchingInput = usernames.find(u => u.toLowerCase() === lowerUsername);
-        if (matchingInput !== undefined) {
-          seenUsernames.add(lowerUsername);
-          result.set(matchingInput, {
-            personaId: user.defaultPersona.id,
-            personaName: user.defaultPersona.preferredName ?? user.defaultPersona.name,
-            preferredName: user.defaultPersona.preferredName,
-            pronouns: user.defaultPersona.pronouns,
-            content: user.defaultPersona.content ?? '',
-          });
-        }
-      }
-    }
-  } catch (error) {
-    logger.error({ err: error, count: usernames.length }, 'Error batch resolving usernames');
   }
 
   return result;
