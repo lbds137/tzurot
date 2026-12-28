@@ -210,7 +210,7 @@ export async function resolveVectorSyncColumns(
   if (skipped.length > 0) {
     logger.warn(
       { tableName, skipped, usableCount: usable.length },
-      'schema skew between environments — skipped columns will not sync until both sides have them (expected during a migration soak window)'
+      'schema skew between environments — skipped columns omitted from this sync; values on rows synced during skew are not copied later by themselves once schemas match (re-edit or backfill is needed)'
     );
   }
   return usable;
@@ -218,9 +218,12 @@ export async function resolveVectorSyncColumns(
 
 /**
  * Fetch all rows from a table using raw SQL.
- * For vector tables, callers must pass the run's resolved column set (see
+ * For vector tables, callers pass the run's resolved column set (see
  * resolveVectorSyncColumns) so both fetch AND the row-key-derived upsert
  * use columns that exist on BOTH databases.
+ * For non-vector tables, `resolvedColumns` is passed only under an allowed
+ * schema skew when the two sides differ — each name is validated and
+ * double-quoted; omitting it keeps `SELECT *`.
  */
 export async function fetchAllRows(
   client: PrismaClient,
@@ -239,6 +242,19 @@ export async function fetchAllRows(
       SELECT ${columns.map(c => (c === vectorConfig.vectorColumn ? `${c}::text as ${c}` : c)).join(', ')}
       FROM "${tableName}"
     `);
+    return Array.isArray(rows) ? (rows as unknown[]) : [];
+  }
+
+  // Non-vector tables under an allowed schema skew: explicit quoted intersection
+  if (resolvedColumns !== undefined) {
+    if (resolvedColumns.length === 0) {
+      throw new Error(`Cannot fetch table "${tableName}" with zero resolved columns`);
+    }
+    for (const col of resolvedColumns) {
+      assertValidColumnName(col);
+    }
+    const columnList = resolvedColumns.map(c => `"${c}"`).join(', ');
+    const rows = await client.$queryRawUnsafe(`SELECT ${columnList} FROM "${tableName}"`);
     return Array.isArray(rows) ? (rows as unknown[]) : [];
   }
 

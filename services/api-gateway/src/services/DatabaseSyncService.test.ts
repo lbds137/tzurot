@@ -1323,4 +1323,227 @@ describe('DatabaseSyncService', () => {
       expect(insertQuery).toContain('ON CONFLICT');
     });
   });
+
+  describe('allowSchemaSkew non-vector column intersection', () => {
+    const schemaRow = (table: string, cols: string[]) =>
+      cols.map(column_name => ({ table_name: table, column_name }));
+
+    const buildFullSchemaRows = (overrides: Record<string, string[]> = {}) => {
+      const rows: { table_name: string; column_name: string }[] = [];
+      for (const table of SYNC_TABLE_ORDER) {
+        const config = SYNC_CONFIG[table];
+        const pkCols = typeof config.pk === 'string' ? [config.pk] : config.pk;
+        const base = new Set<string>([...pkCols, 'name', 'updated_at', 'created_at']);
+        const cols = overrides[table] ?? [...base];
+        rows.push(...schemaRow(table, cols));
+      }
+      return rows;
+    };
+
+    const mockMigrations = (devVersion: string, prodVersion: string) => {
+      devClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: devVersion }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        return [];
+      });
+      prodClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: prodVersion }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        return [];
+      });
+    };
+
+    it('keeps SELECT * and skips column introspection when versions match even with allowSchemaSkew=true', async () => {
+      mockMigrations('20260701_same', '20260701_same');
+      const queries: string[] = [];
+      devClient.$queryRawUnsafe.mockImplementation(async query => {
+        queries.push(String(query));
+        return [];
+      });
+      prodClient.$queryRawUnsafe.mockResolvedValue([]);
+
+      await service.sync({ dryRun: true, allowSchemaSkew: true });
+
+      expect(queries).toContain('SELECT * FROM "system_prompts"');
+      const devColIntrospect = devClient.$queryRaw.mock.calls.filter(c =>
+        String(c[0]).includes('ORDER BY table_name, ordinal_position')
+      );
+      expect(devColIntrospect).toHaveLength(0);
+    });
+
+    it('refuses mismatched versions when allowSchemaSkew is false', async () => {
+      mockMigrations('20260702_dev', '20260701_prod');
+      await expect(service.sync({ dryRun: true, allowSchemaSkew: false })).rejects.toThrow(
+        'Schema version mismatch'
+      );
+    });
+
+    it('introspects once per client, keeps SELECT * for matched tables, quotes intersection, and warns honestly', async () => {
+      const devRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name', 'content', 'updated_at', 'soak_extra'],
+      });
+      const prodRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name', 'content', 'updated_at'],
+      });
+      devClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260702_dev' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return devRows;
+        }
+        return [];
+      });
+      prodClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260701_prod' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return prodRows;
+        }
+        return [];
+      });
+      const devQueries: string[] = [];
+      devClient.$queryRawUnsafe.mockImplementation(async query => {
+        devQueries.push(String(query));
+        return [];
+      });
+      prodClient.$queryRawUnsafe.mockResolvedValue([]);
+
+      const result = await service.sync({ dryRun: true, allowSchemaSkew: true });
+
+      const devColIntrospect = devClient.$queryRaw.mock.calls.filter(c =>
+        String(c[0]).includes('ORDER BY table_name, ordinal_position')
+      );
+      const prodColIntrospect = prodClient.$queryRaw.mock.calls.filter(c =>
+        String(c[0]).includes('ORDER BY table_name, ordinal_position')
+      );
+      expect(devColIntrospect).toHaveLength(1);
+      expect(prodColIntrospect).toHaveLength(1);
+      expect(devQueries).toContain(
+        'SELECT "id", "name", "content", "updated_at" FROM "system_prompts"'
+      );
+      expect(devQueries).toContain('SELECT * FROM "users"');
+      expect(
+        result.warnings.some(
+          w =>
+            w.includes('system_prompts') &&
+            w.includes('soak_extra') &&
+            w.includes('not copied later by themselves')
+        )
+      ).toBe(true);
+    });
+
+    it('throws before any writes when a primary-key column is skewed', async () => {
+      const devRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name', 'updated_at'],
+      });
+      const prodRows = buildFullSchemaRows({
+        system_prompts: ['name', 'updated_at'],
+      });
+      devClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260702_dev' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return devRows;
+        }
+        return [];
+      });
+      prodClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260701_prod' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return prodRows;
+        }
+        return [];
+      });
+
+      await expect(service.sync({ dryRun: false, allowSchemaSkew: true })).rejects.toThrow(
+        /system_prompts.*id/
+      );
+      expect(devClient.$executeRawUnsafe).not.toHaveBeenCalled();
+      expect(prodClient.$executeRawUnsafe).not.toHaveBeenCalled();
+    });
+
+    it('skips a one-sided table with zero stats, one warning, and no queued deletes', async () => {
+      const devRows = buildFullSchemaRows();
+      const prodRows = buildFullSchemaRows({ shapes_persona_mappings: [] });
+      devClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260702_dev' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return devRows;
+        }
+        return [];
+      });
+      prodClient.$queryRaw.mockImplementation(async query => {
+        const q = String(query);
+        if (q.includes('_prisma_migrations')) {
+          return [{ migration_name: '20260701_prod' }];
+        }
+        if (q.includes('information_schema.triggers')) {
+          return HEALTHY_TRIGGER_ROWS;
+        }
+        if (q.includes('ORDER BY table_name, ordinal_position')) {
+          return prodRows;
+        }
+        return [];
+      });
+      devClient.syncTombstone.findMany.mockResolvedValue([
+        {
+          tableName: 'shapes_persona_mappings',
+          rowPk: '4f9b0f66-0000-4000-8000-0000000000aa',
+          deletedAt: new Date('2026-07-02T00:00:00Z'),
+        },
+      ]);
+
+      const result = await service.sync({ dryRun: true, allowSchemaSkew: true });
+
+      expect(result.stats.shapes_persona_mappings).toEqual({
+        devToProd: 0,
+        prodToDev: 0,
+        conflicts: 0,
+        deleted: 0,
+      });
+      expect(
+        result.warnings.some(
+          w => w.includes('shapes_persona_mappings') && w.includes('missing on prod')
+        )
+      ).toBe(true);
+      expect(result.deletions.filter(d => d.table === 'shapes_persona_mappings')).toHaveLength(0);
+    });
+  });
 });

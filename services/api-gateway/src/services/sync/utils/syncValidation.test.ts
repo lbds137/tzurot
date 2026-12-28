@@ -18,9 +18,14 @@ const clientAt = (migration: string) =>
   }) as unknown as PrismaClient;
 
 describe('checkSchemaVersions', () => {
-  it('returns the shared version when both sides match', async () => {
-    const version = await checkSchemaVersions(clientAt('20260701_a'), clientAt('20260701_a'));
-    expect(version).toBe('20260701_a');
+  it('returns the shared version with skewed=false when both sides match', async () => {
+    const result = await checkSchemaVersions(clientAt('20260701_a'), clientAt('20260701_a'));
+    expect(result).toEqual({ schemaVersion: '20260701_a', skewed: false });
+  });
+
+  it('returns skewed=false when both sides match even with allowSkew=true', async () => {
+    const result = await checkSchemaVersions(clientAt('20260701_a'), clientAt('20260701_a'), true);
+    expect(result).toEqual({ schemaVersion: '20260701_a', skewed: false });
   });
 
   it('throws on mismatch by default (the protective branch)', async () => {
@@ -29,14 +34,15 @@ describe('checkSchemaVersions', () => {
     ).rejects.toThrow('Schema version mismatch');
   });
 
-  it('proceeds with a skew-labeled version under allowSkew (soak-window override)', async () => {
-    const version = await checkSchemaVersions(
+  it('proceeds with a skew-labeled version and skewed=true under allowSkew (soak-window override)', async () => {
+    const result = await checkSchemaVersions(
       clientAt('20260705_new'),
       clientAt('20260701_a'),
       true
     );
-    expect(version).toContain('20260705_new');
-    expect(version).toContain('skew allowed');
+    expect(result.skewed).toBe(true);
+    expect(result.schemaVersion).toContain('20260705_new');
+    expect(result.schemaVersion).toContain('skew allowed');
   });
 
   it('still throws when a version cannot be determined, even under allowSkew', async () => {
