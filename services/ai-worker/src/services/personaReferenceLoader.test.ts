@@ -78,10 +78,7 @@ describe('loadPersonasAndResolveReferences', () => {
     ]);
     mockGetAllParticipantPersonas.mockResolvedValue(participantPersonas);
     const processedPersonality = { ...personality, systemPrompt: 'resolved' };
-    mockResolvePersonalityReferences.mockResolvedValue({
-      resolvedPersonality: processedPersonality,
-      resolvedPersonas: [{ name: 'Lila' }],
-    });
+    mockResolvePersonalityReferences.mockResolvedValue(processedPersonality);
 
     const result = await loadPersonasAndResolveReferences(
       memoryRetriever,
@@ -98,10 +95,7 @@ describe('loadPersonasAndResolveReferences', () => {
 
   it('handles the empty case (no participants, no resolved references)', async () => {
     mockGetAllParticipantPersonas.mockResolvedValue(new Map());
-    mockResolvePersonalityReferences.mockResolvedValue({
-      resolvedPersonality: personality,
-      resolvedPersonas: [],
-    });
+    mockResolvePersonalityReferences.mockResolvedValue(personality);
 
     const result = await loadPersonasAndResolveReferences(
       memoryRetriever,

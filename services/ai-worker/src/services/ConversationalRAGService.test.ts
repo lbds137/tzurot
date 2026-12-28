@@ -1042,20 +1042,10 @@ describe('ConversationalRAGService', () => {
       ]);
       getMemoryRetrieverMock().getAllParticipantPersonas.mockResolvedValue(activeOnly);
 
-      // Personality field resolution returns a foreign persona (e.g. someone named in a
-      // `conversational_examples` entry like "Channeled message for @Foreign:")
-      getUserReferenceResolverMock().resolvePersonalityReferences.mockResolvedValue({
-        resolvedPersonality: createMockPersonality(),
-        resolvedPersonas: [
-          {
-            personaId: 'persona-foreign',
-            personaName: 'Foreign',
-            preferredName: 'Foreign',
-            pronouns: 'they/them',
-            content: 'PRIVATE about_user content that must not leak',
-          },
-        ],
-      });
+      // Personality field resolution rewrites text only; it never adds participants
+      getUserReferenceResolverMock().resolvePersonalityReferences.mockResolvedValue(
+        createMockPersonality()
+      );
 
       const personality = createMockPersonality();
       const context = createMockContext();
@@ -2773,17 +2763,10 @@ describe('ConversationalRAGService', () => {
   });
 
   describe('user reference resolution in output', () => {
-    it('should resolve user references in AI output', async () => {
-      // Mock the LLM to return content with shapes.inc format user reference
+    it('should rewrite an imported mention in AI output to the name written in it', async () => {
       getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
-        content: 'Hello @[alice](user:user-123)! How are you?',
+        content: 'Hello @[alice](user:98a94b95-cbd0-430b-8be2-602e1c75d8b0)! How are you?',
         usage_metadata: { input_tokens: 100, output_tokens: 50 },
-      });
-
-      // Mock UserReferenceResolver to transform the output
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'Hello @alice! How are you?',
-        resolvedPersonas: [],
       });
 
       const personality = createMockPersonality();
@@ -2795,25 +2778,70 @@ describe('ConversationalRAGService', () => {
         effectiveTier: 'paid',
       });
 
-      // UserReferenceResolver should be called on the cleaned output with correct arguments
-      expect(getUserReferenceResolverMock().resolveUserReferences).toHaveBeenCalledWith(
-        'Hello @[alice](user:user-123)! How are you?',
-        'personality-123'
+      expect(result.content).toBe('Hello alice! How are you?');
+    });
+
+    it('leaves @username, discord mentions and e-mail addresses unchanged, and never looks up the uuid', async () => {
+      // A database double that holds a mapping for the uuid under a different name, and
+      // would return an account for the discord ids and username, so a lookup would show
+      const dbSpy = {
+        user: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              discordId: '123456789012345678',
+              username: 'someuser',
+              defaultPersona: {
+                id: 'p1',
+                name: 'x',
+                preferredName: 'Other',
+                pronouns: null,
+                content: '',
+              },
+            },
+          ]),
+        },
+        shapesPersonaMapping: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              shapesUserId: '98a94b95-cbd0-430b-8be2-602e1c75d8b0',
+              persona: {
+                id: 'p2',
+                name: 'x',
+                preferredName: 'Alicia',
+                pronouns: null,
+                content: '',
+              },
+            },
+          ]),
+        },
+      };
+      // Construct before setting the LLM response: the mock accessor returns the last instance
+      const serviceWithDb = new ConversationalRAGService(dbSpy as unknown as PrismaClient);
+      getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
+        content:
+          'Ping @someuser, <@123456789012345678> or <@!123456789012345678>, mail a@b.com, and @[alice](user:98a94b95-cbd0-430b-8be2-602e1c75d8b0)',
+        usage_metadata: { input_tokens: 100, output_tokens: 50 },
+      });
+
+      const result = await serviceWithDb.generateResponse(
+        createMockPersonality(),
+        'Hi',
+        createMockContext(),
+        { providerRoutingOptOut: false, keyProvenance: 'user', effectiveTier: 'paid' }
       );
 
-      // The response should contain the resolved text
-      expect(result.content).toBe('Hello @alice! How are you?');
+      expect(result.content).toBe(
+        'Ping @someuser, <@123456789012345678> or <@!123456789012345678>, mail a@b.com, and alice'
+      );
+      expect(dbSpy.user.findMany).not.toHaveBeenCalled();
+      expect(dbSpy.shapesPersonaMapping.findMany).not.toHaveBeenCalled();
     });
 
     it('should resolve multiple user references in output', async () => {
       getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
-        content: 'Hi @[alice](user:user-1) and @[bob](user:user-2)!',
+        content:
+          'Hi @[alice](user:98a94b95-cbd0-430b-8be2-602e1c75d8b0) and @[bob](user:11111111-1111-1111-1111-111111111111)!',
         usage_metadata: { input_tokens: 100, output_tokens: 50 },
-      });
-
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'Hi @alice and @bob!',
-        resolvedPersonas: [],
       });
 
       const personality = createMockPersonality();
@@ -2825,18 +2853,13 @@ describe('ConversationalRAGService', () => {
         effectiveTier: 'paid',
       });
 
-      expect(result.content).toBe('Hi @alice and @bob!');
+      expect(result.content).toBe('Hi alice and bob!');
     });
 
     it('should store resolved content in LTM', async () => {
       getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
-        content: 'Message for @[alice](user:user-123)',
+        content: 'Message for @[alice](user:98a94b95-cbd0-430b-8be2-602e1c75d8b0)',
         usage_metadata: { input_tokens: 100, output_tokens: 50 },
-      });
-
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'Message for @alice',
-        resolvedPersonas: [],
       });
 
       getMemoryRetrieverMock().resolvePersonaForMemory.mockResolvedValue({
@@ -2858,7 +2881,7 @@ describe('ConversationalRAGService', () => {
         expect.objectContaining({
           personality,
           userMessage: expect.any(String),
-          aiResponse: 'Message for @alice', // resolved content
+          aiResponse: 'Message for alice', // resolved content
           context,
           personaId: 'persona-123',
           thinkingContent: undefined,
@@ -2870,12 +2893,6 @@ describe('ConversationalRAGService', () => {
       getLLMInvokerMock().invokeWithRetry.mockResolvedValue({
         content: 'Just a normal response',
         usage_metadata: { input_tokens: 100, output_tokens: 50 },
-      });
-
-      // UserReferenceResolver returns input unchanged when no references
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'Just a normal response',
-        resolvedPersonas: [],
       });
 
       const personality = createMockPersonality();
@@ -3216,11 +3233,6 @@ describe('ConversationalRAGService', () => {
         },
       });
 
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'The answer is 42.',
-        resolvedPersonas: [],
-      });
-
       const personality = createMockPersonality();
       const context = createMockContext();
 
@@ -3252,11 +3264,6 @@ describe('ConversationalRAGService', () => {
         },
       });
 
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'The result is correct.',
-        resolvedPersonas: [],
-      });
-
       const personality = createMockPersonality();
       const context = createMockContext();
 
@@ -3281,11 +3288,6 @@ describe('ConversationalRAGService', () => {
         additional_kwargs: {
           reasoning: 'API-level reasoning content',
         },
-      });
-
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'The final answer.',
-        resolvedPersonas: [],
       });
 
       const personality = createMockPersonality();
@@ -3315,11 +3317,6 @@ describe('ConversationalRAGService', () => {
         },
       });
 
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'Final answer.',
-        resolvedPersonas: [],
-      });
-
       const personality = createMockPersonality();
       const context = createMockContext();
 
@@ -3341,11 +3338,6 @@ describe('ConversationalRAGService', () => {
         additional_kwargs: {
           reasoning: 'This reasoning should not be shown',
         },
-      });
-
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: 'Response without thinking.',
-        resolvedPersonas: [],
       });
 
       const personality = createMockPersonality();
@@ -3371,11 +3363,6 @@ describe('ConversationalRAGService', () => {
         usage_metadata: { input_tokens: 100, output_tokens: 50 },
         additional_kwargs: {},
         response_metadata: {},
-      });
-
-      getUserReferenceResolverMock().resolveUserReferences.mockResolvedValue({
-        processedText: '',
-        resolvedPersonas: [],
       });
 
       const personality = createMockPersonality();

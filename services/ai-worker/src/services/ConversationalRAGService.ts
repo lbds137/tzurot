@@ -29,6 +29,7 @@ import type { ExtractionTrigger } from './extraction/ExtractionTrigger.js';
 import { ContextWindowManager } from './context/ContextWindowManager.js';
 import { type PersonaResolver } from '@tzurot/identity';
 import { UserReferenceResolver } from './UserReferenceResolver.js';
+import { replaceImportedMentions } from './reference/UserReferencePatterns.js';
 import { ContentBudgetManager } from './ContentBudgetManager.js';
 import { buildAttachmentDescriptions } from './RAGUtils.js';
 import { resolveEffectiveContextWindow } from './contextWindowResolver.js';
@@ -312,14 +313,10 @@ export class ConversationalRAGService {
         }
       );
 
-      // Step 5.5: Resolve user references in AI output (shapes.inc format -> readable names)
-      // The AI may have learned the @[username](user:uuid) format from conversation history
-      // and reproduced it in its output. This step converts them back to readable names.
-      const { processedText: resolvedContent } =
-        await this.userReferenceResolver.resolveUserReferences(
-          modelResult.cleanedContent,
-          personality.id
-        );
+      // Step 5.5: Rewrite imported mentions in AI output to the name written in them.
+      // The AI may have reproduced @[username](user:uuid) from conversation history; the
+      // written name is used, with no database lookup. Other @ forms pass through unchanged.
+      const resolvedContent = replaceImportedMentions(modelResult.cleanedContent);
       // A link the character was not given is sent in angle brackets, so Discord shows no preview.
       const finalContent = bracketReplyLinks(resolvedContent, message, personality);
 
