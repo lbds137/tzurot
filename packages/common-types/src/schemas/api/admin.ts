@@ -30,8 +30,9 @@ export const InvalidateCacheSchema = z
 export const DbSyncSchema = z.object({
   dryRun: z.boolean().optional().default(false),
   /** Conscious override for migration-soak windows: proceed despite differing
-   * migration versions (the memories column intersection handles that table's
-   * skew; other diverged tables fail loudly on their own fetch/upsert). */
+   * migration versions (vector and non-vector tables intersect columns present
+   * on both databases, one-sided tables are skipped with warnings, and a
+   * skewed primary-key column fails loudly). */
   allowSchemaSkew: z.boolean().optional().default(false),
 });
 

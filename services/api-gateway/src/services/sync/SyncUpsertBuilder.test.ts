@@ -1,4 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+
+const mockWarn = vi.hoisted(() => vi.fn());
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
@@ -9,7 +11,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
     createLogger: () => ({
       info: vi.fn(),
       debug: vi.fn(),
-      warn: vi.fn(),
+      warn: mockWarn,
       error: vi.fn(),
     }),
   };
@@ -20,9 +22,11 @@ vi.mock('./utils/syncValidation.js', () => ({
   assertValidColumnName: vi.fn(),
 }));
 
+import { assertValidColumnName } from './utils/syncValidation.js';
 import {
   buildRowMap,
   compareTimestamps,
+  fetchAllRows,
   resolveVectorSyncColumns,
   upsertRow,
   MEMORIES_SYNC_COLUMNS,
@@ -132,6 +136,7 @@ describe('resolveVectorSyncColumns — skew tolerance', () => {
   });
 
   it('drops columns missing on either side (soak window) instead of failing', async () => {
+    mockWarn.mockClear();
     const all = [...MEMORIES_SYNC_COLUMNS];
     const prodMissingNew = all.filter(c => c !== 'pool' && c !== 'is_fiction');
     const result = await resolveVectorSyncColumns(
@@ -142,6 +147,13 @@ describe('resolveVectorSyncColumns — skew tolerance', () => {
     expect(result).not.toContain('pool');
     expect(result).not.toContain('is_fiction');
     expect(result).toContain('visibility');
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tableName: 'memories',
+        skipped: expect.arrayContaining(['pool', 'is_fiction']),
+      }),
+      expect.stringContaining('not copied later by themselves')
+    );
   });
 
   it('resolves memory_facts against its own canonical list', async () => {
@@ -314,5 +326,39 @@ describe('keepNonNullColumns — preserve existing non-null value on conflict', 
     const [, updateSetSection] = queries[0].split('DO UPDATE SET');
     expect(updateSetSection?.trim()).toBe('"id" = EXCLUDED."id", "name" = EXCLUDED."name"');
     expect(queries[0]).not.toContain('COALESCE');
+  });
+});
+
+describe('fetchAllRows — non-vector resolvedColumns', () => {
+  beforeEach(() => {
+    vi.mocked(assertValidColumnName).mockClear();
+  });
+
+  it('uses SELECT * when resolvedColumns is omitted', async () => {
+    const client = {
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+    } as unknown as PrismaClient;
+
+    await fetchAllRows(client, 'users');
+    expect(client.$queryRawUnsafe).toHaveBeenCalledWith('SELECT * FROM "users"');
+  });
+
+  it('validates and double-quotes each resolved column for non-vector tables', async () => {
+    const client = {
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+    } as unknown as PrismaClient;
+
+    await fetchAllRows(client, 'users', ['id', 'username']);
+    expect(assertValidColumnName).toHaveBeenCalledWith('id');
+    expect(assertValidColumnName).toHaveBeenCalledWith('username');
+    expect(client.$queryRawUnsafe).toHaveBeenCalledWith('SELECT "id", "username" FROM "users"');
+  });
+
+  it('throws when resolvedColumns is empty for a non-vector table', async () => {
+    const client = {
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+    } as unknown as PrismaClient;
+
+    await expect(fetchAllRows(client, 'users', [])).rejects.toThrow(/zero resolved columns/);
   });
 });

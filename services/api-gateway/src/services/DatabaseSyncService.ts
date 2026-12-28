@@ -59,14 +59,13 @@ import {
   type PendingDelete,
 } from './sync/utils/syncTombstoneUtils.js';
 import {
-  fetchAllRows,
-  resolveVectorSyncColumns,
-  VECTOR_SYNC_TABLES,
   buildRowMap,
   compareTimestamps,
+  fetchAllRows,
   upsertRow,
 } from './sync/SyncUpsertBuilder.js';
 import { copyOwnerDiagnosticLogs } from './sync/ownerDiagnosticLogCopy.js';
+import { loadSkewSchemas, resolveScanColumns } from './sync/syncColumnResolver.js';
 
 const logger = createLogger('db-sync');
 
@@ -176,12 +175,13 @@ export class DatabaseSyncService {
       await this.devClient.$connect();
       await this.prodClient.$connect();
 
-      const schemaVersion = await checkSchemaVersions(
+      const { schemaVersion, skewed } = await checkSchemaVersions(
         this.devClient,
         this.prodClient,
         options.allowSchemaSkew ?? false
       );
       logger.info({ schemaVersion }, 'Schema versions verified');
+      const skewSchemas = await loadSkewSchemas(this.devClient, this.prodClient, skewed);
 
       const configValidation = await validateSyncConfig(this.devClient, SYNC_CONFIG);
       // Drift guard: every synced table's tombstone trigger present on BOTH
@@ -220,18 +220,20 @@ export class DatabaseSyncService {
       const devBoundDeletes: PendingDelete[] = [];
       const prodBoundDeletes: PendingDelete[] = [];
 
+      const buckets = {
+        devBoundWrites,
+        prodBoundWrites,
+        devBoundDeletes,
+        prodBoundDeletes,
+        syncTombstones,
+        skewSchemas,
+        warnings,
+      };
       logger.info('Phase 1: Scanning tables and accumulating pending writes');
       for (const tableName of SYNC_TABLE_ORDER) {
         const config = SYNC_CONFIG[tableName];
         logger.info({ table: tableName }, 'Scanning table');
-
-        const tableStats = await this.scanTable(tableName, config, {
-          devBoundWrites,
-          prodBoundWrites,
-          devBoundDeletes,
-          prodBoundDeletes,
-          syncTombstones,
-        });
+        const tableStats = await this.scanTable(tableName, config, buckets);
         stats[tableName] = tableStats;
 
         if (tableStats.conflicts > 0) {
@@ -425,20 +427,25 @@ export class DatabaseSyncService {
       devBoundDeletes: PendingDelete[];
       prodBoundDeletes: PendingDelete[];
       syncTombstones: Map<string, Date>;
+      skewSchemas?: Awaited<ReturnType<typeof loadSkewSchemas>>;
+      warnings: string[];
     }
   ): Promise<{ devToProd: number; prodToDev: number; conflicts: number; deleted: number }> {
     const { devBoundWrites, prodBoundWrites, devBoundDeletes, prodBoundDeletes, syncTombstones } =
       buckets;
-    // Vector tables (memories, memory_facts): resolve the skew-tolerant
-    // column set once per run so a migration-soak window (schema ahead on
-    // one side) degrades to a WARN + skipped columns instead of breaking
-    // the whole sync.
-    const resolvedColumns =
-      tableName in VECTOR_SYNC_TABLES
-        ? await resolveVectorSyncColumns(this.devClient, this.prodClient, tableName)
-        : undefined;
-    const devRows = await fetchAllRows(this.devClient, tableName, resolvedColumns);
-    const prodRows = await fetchAllRows(this.prodClient, tableName, resolvedColumns);
+    const plan = await resolveScanColumns({
+      devClient: this.devClient,
+      prodClient: this.prodClient,
+      tableName,
+      config,
+      skewSchemas: buckets.skewSchemas,
+      warnings: buckets.warnings,
+    });
+    if (plan.skip) {
+      return { devToProd: 0, prodToDev: 0, conflicts: 0, deleted: 0 };
+    }
+    const devRows = await fetchAllRows(this.devClient, tableName, plan.columns);
+    const prodRows = await fetchAllRows(this.prodClient, tableName, plan.columns);
 
     const devMap = buildRowMap(devRows, config.pk);
     const prodMap = buildRowMap(prodRows, config.pk);
