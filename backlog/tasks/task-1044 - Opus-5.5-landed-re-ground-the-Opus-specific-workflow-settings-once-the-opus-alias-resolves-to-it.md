@@ -3,14 +3,15 @@ id: TASK-1044
 title: >-
   Opus 5.5 landed: re-ground the Opus-specific workflow settings once the opus
   alias resolves to it
-status: To Do
-assignee: []
-created_date: '2026-09-22 16:36'
-updated_date: '2026-09-22 18:28'
+status: In Progress
+assignee:
+  - tzurot-b
+created_date: '2026-09-22T16:36:00Z'
+updated_date: '2026-12-28T10:29:06Z'
 labels:
-  - 'area:tooling'
-  - 'size:S'
-  - 'state:dependent'
+  - area:tooling
+  - size:S
+  - state:dependent
 dependencies: []
 priority: medium
 ordinal: 1038000
