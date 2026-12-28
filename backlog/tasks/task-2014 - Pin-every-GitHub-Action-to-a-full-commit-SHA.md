@@ -1,9 +1,11 @@
 ---
 id: TASK-2014
 title: Pin every GitHub Action to a full commit SHA
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-28T13:21:02Z'
+updated_date: '2026-12-28T23:23:10Z'
 labels:
   - area:ci
   - size:S
