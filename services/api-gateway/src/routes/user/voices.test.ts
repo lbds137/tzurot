@@ -10,13 +10,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import {
-  describeProviderError,
   handleClearVoices,
   handleDeleteVoice,
   handleListVoiceModels,
   handleListVoices,
 } from './voices.js';
-import { ErrorCode } from '../../types.js';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 
 // Mock common-types
@@ -564,41 +562,5 @@ describe('Voice Management Routes', () => {
       expect(res.status).toBe(404);
       expect(res.body.message).toContain('audio provider API key');
     });
-  });
-});
-
-describe('describeProviderError', () => {
-  const baseStamp = '2026-05-03T17:00:00.000Z';
-
-  it('classifies UNAUTHORIZED as "API key invalid or expired"', () => {
-    expect(
-      describeProviderError({
-        error: ErrorCode.UNAUTHORIZED,
-        message: 'whatever',
-        timestamp: baseStamp,
-      })
-    ).toBe('API key invalid or expired');
-  });
-
-  it('classifies INTERNAL_ERROR as "Provider temporarily unavailable"', () => {
-    expect(
-      describeProviderError({
-        error: ErrorCode.INTERNAL_ERROR,
-        message: 'whatever',
-        timestamp: baseStamp,
-      })
-    ).toBe('Provider temporarily unavailable');
-  });
-
-  it('falls back to "Couldn\'t load voices" for unrecognized error codes', () => {
-    // NOT_FOUND isn't reachable through the current voice clients, but the
-    // fallback exists as defense-in-depth — exercises the branch directly.
-    expect(
-      describeProviderError({
-        error: ErrorCode.NOT_FOUND,
-        message: 'whatever',
-        timestamp: baseStamp,
-      })
-    ).toBe("Couldn't load voices");
   });
 });

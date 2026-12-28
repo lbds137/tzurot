@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { Redis } from 'ioredis';
 import { AccountEraserService } from './AccountEraserService.js';
-import type { AccountDeletionSummary } from './AccountDeletionService.js';
+import { RetentionIneligibleError, type AccountDeletionSummary } from './AccountDeletionService.js';
+import type { AudioProviderId } from '@tzurot/common-types/types/audio-provider';
 
 const {
   mockDeleteAccount,
@@ -11,6 +12,9 @@ const {
   mockClearModeEndedMarkers,
   mockUserCacheInvalidate,
   mockDeleteAvatars,
+  mockResolveKeys,
+  mockPurge,
+  mockSettleOffDb,
 } = vi.hoisted(() => ({
   mockDeleteAccount: vi.fn(),
   mockProvisioningInvalidate: vi.fn(),
@@ -18,6 +22,19 @@ const {
   mockClearModeEndedMarkers: vi.fn().mockResolvedValue(0),
   mockUserCacheInvalidate: vi.fn().mockResolvedValue(undefined),
   mockDeleteAvatars: vi.fn().mockResolvedValue(undefined),
+  mockResolveKeys: vi.fn(),
+  mockPurge: vi.fn(),
+  mockSettleOffDb: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../utils/audioProviderKeyResolver.js', () => ({
+  resolveAudioProviderKeys: mockResolveKeys,
+}));
+vi.mock('../utils/tzurotVoices.js', () => ({
+  purgeProviderVoices: mockPurge,
+}));
+vi.mock('./retention/purgeAudit.js', () => ({
+  settleOffDb: mockSettleOffDb,
 }));
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -35,6 +52,7 @@ vi.mock('./AccountDeletionService.js', () => ({
   AccountDeletionService: function MockDeletionService() {
     return { deleteAccount: mockDeleteAccount };
   },
+  RetentionIneligibleError: class MockRetentionIneligibleError extends Error {},
 }));
 vi.mock('./AuthMiddleware.js', () => ({
   getOrCreateUserService: vi.fn(() => ({ invalidateUser: mockProvisioningInvalidate })),
@@ -108,6 +126,9 @@ describe('AccountEraserService.erase', () => {
     mockClearModeEndedMarkers.mockResolvedValue(0);
     mockUserCacheInvalidate.mockResolvedValue(undefined);
     mockDeleteAvatars.mockResolvedValue(undefined);
+    mockResolveKeys.mockResolvedValue({ keys: new Map(), unreadable: [] });
+    mockPurge.mockResolvedValue('done');
+    mockSettleOffDb.mockResolvedValue(undefined);
   });
 
   it('runs the DB erase in the given mode, then off-DB cleanup over the deleted set', async () => {
@@ -133,7 +154,8 @@ describe('AccountEraserService.erase', () => {
     expect(invalidatePersonality).toHaveBeenCalledWith('x2');
     expect(mockDeleteAvatars).toHaveBeenCalledWith('xbot', expect.any(String));
     expect(mockDeleteAvatars).toHaveBeenCalledWith('ybot', expect.any(String));
-    expect(result).toBe(summary);
+    // The result is the summary plus the provider-voice purge outcome (no keys: nothing to purge).
+    expect(result).toEqual({ ...summary, providerVoicesCleanup: 'done' });
   });
 
   it('passes self-serve mode straight through', async () => {
@@ -323,6 +345,162 @@ describe('AccountEraserService.erase', () => {
 
       expect(ok).toBe(true);
       expect(queueAdd).not.toHaveBeenCalled();
+    });
+
+    it('retries the enqueue for the self-serve erase only', async () => {
+      vi.useFakeTimers();
+      try {
+        const { deps, queueAdd } = makeDeps({ withAiQueue: true });
+        queueAdd.mockRejectedValueOnce(new Error('redis timeout'));
+        mockDeleteAccount.mockResolvedValue(makeSummary({ characterSlugs: ['erased-a'] }));
+
+        const pending = new AccountEraserService(deps).erase({
+          userId: 'u1',
+          discordUserId: 'd1',
+          mode: 'self-serve',
+        });
+        await vi.runAllTimersAsync();
+        await pending;
+
+        expect(queueAdd).toHaveBeenCalledTimes(2);
+        expect(queueAdd.mock.calls[0]?.[2]).toMatchObject({ jobId: expect.any(String) });
+        expect(queueAdd.mock.calls[1]?.[2]).toEqual(queueAdd.mock.calls[0]?.[2]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not retry the enqueue for the retention erase', async () => {
+      const { deps, queueAdd } = makeDeps({ withAiQueue: true });
+      queueAdd.mockRejectedValueOnce(new Error('redis timeout'));
+      mockDeleteAccount.mockResolvedValue(makeSummary({ characterSlugs: ['erased-a'] }));
+
+      await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'retention',
+      });
+
+      expect(queueAdd).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('provider voice purge', () => {
+    const keys = new Map([['elevenlabs', 'el-secret-key-1']]);
+    const noneUnreadable: AudioProviderId[] = [];
+
+    it('reads the provider keys before deleteAccount removes the user row', async () => {
+      mockResolveKeys.mockResolvedValue({ keys, unreadable: noneUnreadable });
+      mockDeleteAccount.mockResolvedValue(makeSummary());
+      const { deps } = makeDeps();
+
+      await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'self-serve',
+      });
+
+      expect(mockResolveKeys.mock.invocationCallOrder[0]).toBeLessThan(
+        mockDeleteAccount.mock.invocationCallOrder[0] ?? Infinity
+      );
+      expect(mockPurge).toHaveBeenCalledWith(keys);
+    });
+
+    it('purges the readable key and reports incomplete when another stored key is unreadable', async () => {
+      mockResolveKeys.mockResolvedValue({
+        keys: new Map([['elevenlabs', 'el-secret-key-1']]),
+        unreadable: ['mistral'],
+      });
+      mockPurge.mockResolvedValue('done');
+      mockDeleteAccount.mockResolvedValue(makeSummary());
+      const { deps } = makeDeps();
+
+      const result = await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'self-serve',
+      });
+
+      expect(mockPurge).toHaveBeenCalledWith(new Map([['elevenlabs', 'el-secret-key-1']]));
+      expect(result).toMatchObject({ providerVoicesCleanup: 'incomplete' });
+    });
+
+    it('does not fetch when deleteAccount throws', async () => {
+      mockResolveKeys.mockResolvedValue({ keys, unreadable: noneUnreadable });
+      mockDeleteAccount.mockRejectedValue(new Error('db down'));
+      const { deps } = makeDeps();
+
+      await expect(
+        new AccountEraserService(deps).erase({
+          userId: 'u1',
+          discordUserId: 'd1',
+          mode: 'self-serve',
+        })
+      ).rejects.toThrow('db down');
+      expect(mockPurge).not.toHaveBeenCalled();
+    });
+
+    it('does not purge on the retention-ineligible path (null)', async () => {
+      mockResolveKeys.mockResolvedValue({ keys, unreadable: noneUnreadable });
+      mockDeleteAccount.mockRejectedValue(new RetentionIneligibleError());
+      const { deps } = makeDeps();
+
+      const result = await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'retention',
+      });
+
+      expect(result).toBeNull();
+      expect(mockPurge).not.toHaveBeenCalled();
+    });
+
+    it('reports incomplete and still erases when the keys cannot be read (errorResponse)', async () => {
+      mockResolveKeys.mockResolvedValue({
+        errorResponse: { error: 'NOT_FOUND', message: 'User not found', timestamp: 'x' },
+      });
+      mockDeleteAccount.mockResolvedValue(makeSummary());
+      const { deps } = makeDeps();
+
+      const result = await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'self-serve',
+      });
+
+      expect(result).toMatchObject({ providerVoicesCleanup: 'incomplete' });
+      expect(mockPurge).not.toHaveBeenCalled();
+    });
+
+    it('reports incomplete and still erases when reading the keys throws', async () => {
+      mockResolveKeys.mockRejectedValue(new Error('decrypt failed'));
+      mockDeleteAccount.mockResolvedValue(makeSummary());
+      const { deps } = makeDeps();
+
+      const result = await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'self-serve',
+      });
+
+      expect(result).toMatchObject({ providerVoicesCleanup: 'incomplete' });
+      expect(mockPurge).not.toHaveBeenCalled();
+    });
+
+    it('keeps an incomplete purge out of the off-DB ledger (settles done)', async () => {
+      mockResolveKeys.mockResolvedValue({ keys, unreadable: noneUnreadable });
+      mockPurge.mockResolvedValue('incomplete');
+      mockDeleteAccount.mockResolvedValue(makeSummary({ auditLogId: 'audit-1' }));
+      const { deps } = makeDeps();
+
+      const result = await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'retention',
+      });
+
+      expect(result).toMatchObject({ providerVoicesCleanup: 'incomplete' });
+      expect(mockSettleOffDb).toHaveBeenCalledWith(deps.prisma, 'audit-1', 'done');
     });
   });
 });

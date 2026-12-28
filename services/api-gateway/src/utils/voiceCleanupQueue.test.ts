@@ -93,4 +93,50 @@ describe('enqueueVoiceCleanup', () => {
 
     await expect(enqueueVoiceCleanup(queue, ['alpha'])).resolves.toBe(false);
   });
+
+  describe('retry option', () => {
+    it('with retry, a first add that rejects and a second that lands is true, under one jobId and payload', async () => {
+      const add = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('timed out'))
+        .mockResolvedValue({ id: 'job-1' });
+      const queue = makeQueue(add);
+
+      const pending = enqueueVoiceCleanup(queue, ['alpha'], { retry: true });
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toBe(true);
+      expect(add).toHaveBeenCalledTimes(2);
+      const [firstOpts, secondOpts] = add.mock.calls.map(call => call[2] as { jobId: string });
+      expect(secondOpts.jobId).toBe(firstOpts.jobId);
+      expect(add.mock.calls[1]?.[1]).toEqual(add.mock.calls[0]?.[1]);
+    });
+
+    it('with retry, three rejects give false after three adds, 1 s then 3 s apart', async () => {
+      const add = vi.fn().mockRejectedValue(new Error('redis down'));
+      const queue = makeQueue(add);
+
+      const pending = enqueueVoiceCleanup(queue, ['alpha'], { retry: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(add).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(add).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(add).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(add).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(pending).resolves.toBe(false);
+      expect(add).toHaveBeenCalledTimes(3);
+    });
+
+    it('without the option, a rejected add is tried once and gives false', async () => {
+      const add = vi.fn().mockRejectedValue(new Error('redis down'));
+      const queue = makeQueue(add);
+
+      await expect(enqueueVoiceCleanup(queue, ['alpha'])).resolves.toBe(false);
+      expect(add).toHaveBeenCalledTimes(1);
+    });
+  });
 });

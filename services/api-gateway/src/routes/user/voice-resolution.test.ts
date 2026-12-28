@@ -27,7 +27,7 @@ vi.mock('../../utils/audioProviderKeyResolver.js', () => ({
 }));
 
 const mockFetchAllTzurotVoices = vi.fn();
-vi.mock('./voices.js', () => ({
+vi.mock('../../utils/tzurotVoices.js', () => ({
   fetchAllTzurotVoices: (...args: unknown[]) => mockFetchAllTzurotVoices(...args),
 }));
 

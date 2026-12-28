@@ -19,7 +19,11 @@ import {
 
 const logger = createLogger('VoiceEngineClient');
 
-/** Per-call timeout for deleting a slug's stored voices (a small, bounded engine operation). */
+/**
+ * Per-call timeout for deleting a slug's stored voices (a small, bounded engine operation).
+ * A sleeping engine is expected to time out the first try, and the job's backoff covers
+ * the retry (expected, not observed in a live run).
+ */
 const VOICE_DELETE_TIMEOUT_MS = 10_000;
 
 export interface TranscriptionResult {

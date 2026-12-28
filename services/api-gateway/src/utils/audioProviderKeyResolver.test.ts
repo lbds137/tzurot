@@ -68,6 +68,7 @@ describe('resolveAudioProviderKeys', () => {
     expect('keys' in result).toBe(true);
     if ('keys' in result) {
       expect(result.keys.size).toBe(0);
+      expect(result.unreadable).toEqual([]);
     }
   });
 
@@ -85,6 +86,7 @@ describe('resolveAudioProviderKeys', () => {
     if ('keys' in result) {
       expect(result.keys.get('elevenlabs')).toBe('sk_el_decrypted');
       expect(result.keys.has('mistral')).toBe(false);
+      expect(result.unreadable).toEqual([]);
     }
   });
 
@@ -104,6 +106,7 @@ describe('resolveAudioProviderKeys', () => {
       expect(result.keys.get('elevenlabs')).toBe('sk_el_decrypted');
       expect(result.keys.get('mistral')).toBe('mi_decrypted');
       expect(result.keys.size).toBe(2);
+      expect(result.unreadable).toEqual([]);
     }
   });
 
@@ -123,6 +126,7 @@ describe('resolveAudioProviderKeys', () => {
       // ElevenLabs decrypted fine; Mistral threw and got skipped silently
       expect(result.keys.get('elevenlabs')).toBe('sk_el_decrypted');
       expect(result.keys.has('mistral')).toBe(false);
+      expect(result.unreadable).toEqual(['mistral']);
     }
   });
 });

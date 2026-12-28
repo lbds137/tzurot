@@ -37,6 +37,8 @@ import type { RouteDef } from './types.js';
  * manifest's cap for a route without a LONG_SYNC exemption. It matches the
  * transaction budget rather than outwaiting it: the pre-transaction checks and
  * the post-transaction off-DB cleanup can still push a worst-case call past it.
+ * That post-transaction work now includes the provider-voice purge, which has
+ * its own 30s budget, so a worst-case call can run past 60s too.
  */
 const RETENTION_PURGE_TIMEOUT_MS = 60_000;
 
