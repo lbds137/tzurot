@@ -149,7 +149,7 @@ export const EXPORT_NOTES = [
   'Stored export/import file contents are not re-embedded; only job metadata is listed.',
   'Usage is an aggregate summary per provider/model; raw per-request logs are not included.',
   'Memory rows omit internal bookkeeping (summarization status, attempt counts, internal error text, summarizer model and prompt-version stamps, request/completion timestamps, content hashes, and retrieval counters with their timestamps); memories you have not forgotten are included, with their content and summary.',
-  'Forgotten memories and facts, deleted messages and rerolled replies are not included. A deleted message or rerolled reply is erased by a daily cleanup at most about 30 days after it was deleted. A forgotten memory or fact stays stored until its persona or character is deleted, or the account is erased.',
+  'Forgotten memories and facts, deleted messages and rerolled replies are not included. A deleted message or rerolled reply is erased by a daily cleanup at most about 30 days after it was deleted. A forgotten memory is erased by a daily cleanup about 30 days after it was forgotten. A forgotten fact stays stored, hidden, until its persona or character is deleted, or the account is erased.',
 ];
 
 /**
