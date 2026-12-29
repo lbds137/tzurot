@@ -1268,11 +1268,12 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/VoiceTranscriptionService.ts | attachments | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | author | 2 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | channel | 3 |
-| services/bot-client/src/services/VoiceTranscriptionService.ts | channelId | 1 |
+| services/bot-client/src/services/VoiceTranscriptionService.ts | channelId | 2 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | client | 2 |
+| services/bot-client/src/services/VoiceTranscriptionService.ts | createdTimestamp | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | delete | 2 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | flags | 1 |
-| services/bot-client/src/services/VoiceTranscriptionService.ts | id | 11 |
+| services/bot-client/src/services/VoiceTranscriptionService.ts | id | 12 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | send | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | user | 2 |
 | services/bot-client/src/services/catalogAlert/setupCatalogDriftAlertWorker.ts | addFields | 2 |
@@ -3214,4 +3215,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3144 entries across 7194 sites.
+Total: 3145 entries across 7197 sites.

@@ -71,6 +71,7 @@ export interface Services {
   resultsListener: ResultsListener;
   jobFailureListener: JobFailureListener;
   responseOrderingService: ResponseOrderingService;
+  voiceTranscription: VoiceTranscriptionService;
   webhookManager: WebhookManager;
   cacheRedis: Redis;
   cacheInvalidationService: CacheInvalidationService;
@@ -446,6 +447,7 @@ export function createServices(client: Client): Services {
     resultsListener,
     jobFailureListener,
     responseOrderingService,
+    voiceTranscription,
     webhookManager,
     cacheRedis,
     ...caches,

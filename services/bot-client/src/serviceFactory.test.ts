@@ -398,6 +398,7 @@ describe('createServices', () => {
     expect(services.resultsListener).toBe(S.resultsListener);
     expect(services.jobFailureListener).toBe(S.jobFailureListener);
     expect(services.responseOrderingService).toBe(S.responseOrderingService);
+    expect(services.voiceTranscription).toBe(S.voiceTranscription);
     expect(services.webhookManager).toBe(S.webhookManager);
     expect(services.cacheRedis).toBe(S.cacheRedis);
     expect(services.cacheInvalidationService).toBe(S.cacheInvalidationService);

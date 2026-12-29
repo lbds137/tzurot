@@ -968,4 +968,53 @@ describe('ResponseOrderingService', () => {
       expect(() => serviceWithCleanup.stopCleanup()).not.toThrow();
     });
   });
+
+  describe('shutdown with in-flight drain', () => {
+    it('awaits an in-flight drain without double-delivering and flushes remaining buffered entries in order', async () => {
+      const channelId = 'chan-shutdown-race';
+      const time1 = new Date('2024-01-01T10:00:00Z');
+      const time2 = new Date('2024-01-01T10:01:00Z');
+      const time3 = new Date('2024-01-01T10:02:00Z');
+      const events: string[] = [];
+      let releaseFirst!: () => void;
+
+      service.registerJob(channelId, 'job-1', time1);
+      service.registerJob(channelId, 'job-2', time2); // stays pending (never arrives)
+      service.registerJob(channelId, 'job-3', time3);
+
+      const firstPromise = service.handleResult(
+        channelId,
+        'job-1',
+        createResult('First'),
+        time1,
+        () =>
+          new Promise<void>(resolve => {
+            events.push('job-1-start');
+            releaseFirst = () => {
+              events.push('job-1-end');
+              resolve();
+            };
+          })
+      );
+      const thirdPromise = service.handleResult(
+        channelId,
+        'job-3',
+        createResult('Third'),
+        time3,
+        async () => {
+          events.push('job-3');
+        }
+      );
+
+      await Promise.resolve();
+      expect(events).toEqual(['job-1-start']);
+
+      const shutdownPromise = service.shutdown();
+      releaseFirst();
+
+      await Promise.all([firstPromise, thirdPromise, shutdownPromise]);
+      expect(events).toEqual(['job-1-start', 'job-1-end', 'job-3']);
+      expect(service.getStats()).toEqual({ channelCount: 0, totalPending: 0, totalBuffered: 0 });
+    });
+  });
 });
