@@ -16,6 +16,7 @@
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { KeyedSerialQueue } from './channelQueueLock.js';
 
 const logger = createLogger('ResponseOrderingService');
 
@@ -58,7 +59,15 @@ interface ChannelQueue {
   timeoutTimer?: ReturnType<typeof setTimeout>;
 }
 
-/** Delivery callback type */
+/**
+ * Delivery callback type.
+ *
+ * Contract:
+ * - Must settle; a hanging `deliverFn` stalls subsequent passes and the
+ *   `MAX_WAIT_MS` timeout escape for that channel (per-channel serialization).
+ * - Must not re-enter `handleResult` for the same channel (re-entrancy deadlock
+ *   against `channelLocks`).
+ */
 type DeliverFn = (jobId: string, result: LLMGenerationResult) => Promise<void>;
 
 /** Cleanup interval: 5 minutes (run stale job cleanup periodically) */
@@ -68,8 +77,8 @@ export class ResponseOrderingService {
   /** Channel-scoped queues (different channels are independent) */
   private channelQueues = new Map<string, ChannelQueue>();
 
-  /** Per-channel serialization promises so drain passes do not interleave */
-  private readonly channelLocks = new Map<string, Promise<void>>();
+  /** Per-channel serialization queue so drain passes do not interleave */
+  private readonly channelLocks = new KeyedSerialQueue();
 
   /**
    * Safety timeout — held equal to MULTI_TAG.COORDINATOR_TIMEOUT_MS (18 min).
@@ -258,25 +267,13 @@ export class ResponseOrderingService {
   /**
    * Serialize queue draining per channel so timer callbacks and concurrent
    * handleResult calls run one pass at a time without interleaving deliverFn.
+   *
+   * `deliverFn` must settle (a hanging delivery stalls subsequent passes and
+   * the `MAX_WAIT_MS` timeout escape on that channel) and must not re-enter
+   * `handleResult` on the same channel (would deadlock against `channelLocks`).
    */
   private processQueue(channelId: string): Promise<void> {
-    const previous = this.channelLocks.get(channelId);
-    const run =
-      previous !== undefined
-        ? previous
-            .catch(() => {
-              // Prior pass errors surface to that caller; keep subsequent passes unblocked
-            })
-            .then(() => this.drainChannelQueue(channelId))
-        : this.drainChannelQueue(channelId);
-
-    const settled = run.finally(() => {
-      if (this.channelLocks.get(channelId) === settled) {
-        this.channelLocks.delete(channelId);
-      }
-    });
-    this.channelLocks.set(channelId, settled);
-    return settled;
+    return this.channelLocks.run(channelId, () => this.drainChannelQueue(channelId));
   }
 
   /**
@@ -456,29 +453,35 @@ export class ResponseOrderingService {
       this.clearChannelTimer(queue);
     }
 
+    await this.channelLocks.drainAll();
+
+    const toDeliver: { channelId: string; buffered: BufferedResult }[] = [];
     for (const [channelId, queue] of this.channelQueues) {
-      // Sort by userMessageTime and deliver all
+      this.clearChannelTimer(queue);
+      // Sort by userMessageTime and drain before awaiting so an in-flight pass
+      // or concurrent shutdown cannot double-deliver buffered entries.
       queue.bufferedResults.sort(
         (a, b) => a.userMessageTime.getTime() - b.userMessageTime.getTime()
       );
+      for (const buffered of queue.bufferedResults.splice(0)) {
+        toDeliver.push({ channelId, buffered });
+      }
+      queue.pendingJobs.clear();
+    }
+    this.channelQueues.clear();
 
-      for (const buffered of queue.bufferedResults) {
-        try {
-          await buffered.deliverFn(buffered.jobId, buffered.result);
-          logger.debug(
-            { channelId, jobId: buffered.jobId },
-            'Delivered buffered result on shutdown'
-          );
-        } catch (error) {
-          logger.error(
-            { err: error, channelId, jobId: buffered.jobId },
-            'Failed to deliver buffered result on shutdown'
-          );
-        }
+    for (const { channelId, buffered } of toDeliver) {
+      try {
+        await buffered.deliverFn(buffered.jobId, buffered.result);
+        logger.debug({ channelId, jobId: buffered.jobId }, 'Delivered buffered result on shutdown');
+      } catch (error) {
+        logger.error(
+          { err: error, channelId, jobId: buffered.jobId },
+          'Failed to deliver buffered result on shutdown'
+        );
       }
     }
 
-    this.channelQueues.clear();
     logger.info('Shutdown complete');
   }
 

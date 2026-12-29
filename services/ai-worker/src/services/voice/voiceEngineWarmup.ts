@@ -8,17 +8,11 @@
  * Used by both TTS (TTSStep) and STT (AudioProcessor) paths.
  */
 
+import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { VoiceEngineClient } from './VoiceEngineClient.js';
 
 const logger = createLogger('VoiceEngineWarmup');
-
-/** Total time budget for health polling during voice engine cold start (ms).
- * Railway Serverless model loading takes ~25s (voices are lazy-loaded, not
- * pre-loaded). 120s gives ample margin for variable Railway container startup.
- * Note: effective poll count varies — ECONNREFUSED resolves instantly (~40 polls),
- * but once Railway's LB is up the 5s health timeout may reduce it to ~15 polls. */
-const DEFAULT_BUDGET_MS = 120_000;
 
 /** Interval between health check polls (ms) */
 const DEFAULT_POLL_INTERVAL_MS = 3_000;
@@ -48,7 +42,7 @@ export async function waitForVoiceEngine(
   capability: 'asr' | 'tts',
   options?: WarmupOptions
 ): Promise<WarmupResult> {
-  const budgetMs = options?.budgetMs ?? DEFAULT_BUDGET_MS;
+  const budgetMs = options?.budgetMs ?? TIMEOUTS.VOICE_ENGINE_WARMUP;
   const pollIntervalMs = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const startTime = Date.now();
   const deadline = startTime + budgetMs;

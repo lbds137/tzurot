@@ -37,9 +37,11 @@ vi.mock('@tzurot/common-types/utils/discord', async () => {
   };
 });
 
+import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { splitMessage } from '@tzurot/common-types/utils/discord';
 import {
   AudioTooLongError,
+  TimeoutError,
   UnsupportedAudioFormatError,
   SttUnavailableError,
 } from '@tzurot/common-types/utils/errors';
@@ -1574,6 +1576,472 @@ describe('VoiceTranscriptionService', () => {
       });
     });
   });
+
+  describe('transcript reply ordering', () => {
+    const extractReplyText = (payload: unknown): string => {
+      if (typeof payload === 'string') {
+        return payload;
+      }
+      if (typeof payload === 'object' && payload !== null && 'content' in payload) {
+        return String((payload as { content?: unknown }).content);
+      }
+      return String(payload);
+    };
+
+    it('posts replies in message send order even when the second finishes transcribing first', async () => {
+      const replyOrder: string[] = [];
+      let resolveFirst!: (value: { content: string }) => void;
+      let resolveSecond!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const first = createMockMessage({
+        id: '1001',
+        channelId: 'chan-order-1',
+        createdTimestamp: 1_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/1.ogg', contentType: 'audio/ogg', duration: 5 },
+        ],
+      });
+      const second = createMockMessage({
+        id: '1002',
+        channelId: 'chan-order-1',
+        createdTimestamp: 2_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/2.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+
+      vi.mocked(first.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-1' } as never;
+      });
+      vi.mocked(second.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-2' } as never;
+      });
+
+      const p1 = service.transcribe(first, false, false);
+      const p2 = service.transcribe(second, false, false);
+
+      expect(vi.mocked(transcribe)).toHaveBeenCalledTimes(2);
+
+      // Second finishes first, first finishes second.
+      resolveSecond({ content: 'second' });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      resolveFirst({ content: 'first' });
+      await Promise.all([p1, p2]);
+
+      expect(replyOrder).toEqual(['first', 'second']);
+    });
+
+    it('holds a fast clip behind a cold-starting retry clip without a duplicate taking-longer notice and caches immediately', async () => {
+      const replyOrder: string[] = [];
+      let resolveFirst!: (value: { content: string }) => void;
+      let resolveSecond!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const first = createMockMessage({
+        id: '2001',
+        channelId: 'chan-cold-start',
+        createdTimestamp: 1_000,
+        channelSend: true,
+        attachments: [
+          {
+            url: 'https://cdn.discord.com/voice/cold-1.ogg',
+            contentType: 'audio/ogg',
+            duration: 5,
+          },
+        ],
+      });
+      const second = createMockMessage({
+        id: '2002',
+        channelId: 'chan-cold-start',
+        createdTimestamp: 2_000,
+        channelSend: true,
+        attachments: [
+          {
+            url: 'https://cdn.discord.com/voice/cold-2.ogg',
+            contentType: 'audio/ogg',
+            duration: 2,
+          },
+        ],
+      });
+
+      const firstSendNotice = (first.channel as unknown as { send: ReturnType<typeof vi.fn> }).send;
+      const secondSendNotice = (second.channel as unknown as { send: ReturnType<typeof vi.fn> })
+        .send;
+
+      vi.mocked(first.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-1' } as never;
+      });
+      vi.mocked(second.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-2' } as never;
+      });
+
+      const p1 = service.transcribe(first, false, false);
+      const p2 = service.transcribe(second, false, false);
+
+      // Second clip hits the awake engine and finishes in 2s.
+      await vi.advanceTimersByTimeAsync(2_000);
+      resolveSecond({ content: 'awake-second' });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Cached immediately while posting is held back.
+      expect(voiceTranscriptCache.store).toHaveBeenCalledWith(
+        'https://cdn.discord.com/voice/cold-2.ogg',
+        'awake-second'
+      );
+      expect(replyOrder).toEqual([]);
+
+      // Advance past the 24s notice tick while clip 1 is still cold-starting + retrying (130s total).
+      await vi.advanceTimersByTimeAsync(128_000);
+      expect(firstSendNotice).toHaveBeenCalledTimes(1);
+      expect(secondSendNotice).not.toHaveBeenCalled();
+      expect(replyOrder).toEqual([]);
+
+      resolveFirst({ content: 'cold-first' });
+      await Promise.all([p1, p2]);
+
+      expect(replyOrder).toEqual(['cold-first', 'awake-second']);
+      const sentNotice = await firstSendNotice.mock.results[0].value;
+      expect(sentNotice.delete).toHaveBeenCalledTimes(1);
+    });
+
+    it('unblocks later clips immediately when an earlier clip fails or times out', async () => {
+      const replyOrder: string[] = [];
+      let rejectFirst!: (err: unknown) => void;
+      let resolveSecond!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectFirst = reject;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const first = createMockMessage({
+        id: '3001',
+        channelId: 'chan-error',
+        createdTimestamp: 1_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/err-1.ogg', contentType: 'audio/ogg', duration: 5 },
+        ],
+      });
+      const second = createMockMessage({
+        id: '3002',
+        channelId: 'chan-error',
+        createdTimestamp: 2_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/err-2.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+
+      vi.mocked(first.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-err-1' } as never;
+      });
+      vi.mocked(second.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-2' } as never;
+      });
+
+      const p1 = service.transcribe(first, false, false);
+      const p2 = service.transcribe(second, false, false);
+
+      resolveSecond({ content: 'second-ok' });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(replyOrder).toEqual([]);
+
+      rejectFirst(new TimeoutError(TIMEOUTS.VOICE_ENGINE_API, 'voice transcription'));
+      const [r1, r2] = await Promise.all([p1, p2]);
+
+      expect(r1).toBeNull();
+      expect(r2?.transcript).toBe('second-ok');
+      expect(replyOrder).toHaveLength(2);
+      expect(replyOrder[0]).toContain('taking too long');
+      expect(replyOrder[1]).toBe('second-ok');
+    });
+
+    it('releases a waiting clip after VOICE_TRANSCRIPT_ORDERING_MAX_WAIT and still posts the late predecessor', async () => {
+      const replyOrder: string[] = [];
+      let resolveFirst!: (value: { content: string }) => void;
+      let resolveSecond!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const first = createMockMessage({
+        id: '4001',
+        channelId: 'chan-timeout',
+        createdTimestamp: 1_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/to-1.ogg', contentType: 'audio/ogg', duration: 5 },
+        ],
+      });
+      const second = createMockMessage({
+        id: '4002',
+        channelId: 'chan-timeout',
+        createdTimestamp: 2_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/to-2.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+
+      vi.mocked(first.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-1' } as never;
+      });
+      vi.mocked(second.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-2' } as never;
+      });
+
+      const p1 = service.transcribe(first, false, false);
+      const p2 = service.transcribe(second, false, false);
+
+      resolveSecond({ content: 'second-fast' });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      await vi.advanceTimersByTimeAsync(TIMEOUTS.VOICE_TRANSCRIPT_ORDERING_MAX_WAIT - 1);
+      expect(replyOrder).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await p2;
+      expect(replyOrder).toEqual(['second-fast']);
+
+      resolveFirst({ content: 'first-late' });
+      await p1;
+      expect(replyOrder).toEqual(['second-fast', 'first-late']);
+    });
+
+    it('orders clips in the same DM while keeping a different DM unblocked', async () => {
+      const replyOrder: string[] = [];
+      let resolveDm1First!: (value: { content: string }) => void;
+      let resolveDm1Second!: (value: { content: string }) => void;
+      let resolveDm2First!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveDm1First = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveDm1Second = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveDm2First = resolve;
+            })
+        );
+
+      const dm1First = createMockMessage({
+        id: '5001',
+        channelId: 'dm-user-1',
+        createdTimestamp: 1_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/dm1-1.ogg', contentType: 'audio/ogg', duration: 5 },
+        ],
+      });
+      const dm1Second = createMockMessage({
+        id: '5002',
+        channelId: 'dm-user-1',
+        createdTimestamp: 2_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/dm1-2.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+      const dm2First = createMockMessage({
+        id: '5003',
+        channelId: 'dm-user-2',
+        createdTimestamp: 3_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/dm2-1.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+
+      for (const msg of [dm1First, dm1Second, dm2First]) {
+        vi.mocked(msg.reply).mockImplementation(async payload => {
+          replyOrder.push(extractReplyText(payload));
+          return { id: 'reply' } as never;
+        });
+      }
+
+      const p1 = service.transcribe(dm1First, false, false);
+      const p2 = service.transcribe(dm1Second, false, false);
+      const p3 = service.transcribe(dm2First, false, false);
+
+      resolveDm1Second({ content: 'dm1-second' });
+      resolveDm2First({ content: 'dm2-first' });
+      await p3;
+      expect(replyOrder).toEqual(['dm2-first']);
+
+      resolveDm1First({ content: 'dm1-first' });
+      await Promise.all([p1, p2]);
+      expect(replyOrder).toEqual(['dm2-first', 'dm1-first', 'dm1-second']);
+    });
+
+    it('keeps all chunks of an earlier multi-chunk transcript ahead of a faster later clip', async () => {
+      const replyOrder: string[] = [];
+      let resolveFirst!: (value: { content: string }) => void;
+      let resolveSecond!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const first = createMockMessage({
+        id: '6001',
+        channelId: 'chan-chunks',
+        createdTimestamp: 1_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/ch-1.ogg', contentType: 'audio/ogg', duration: 5 },
+        ],
+      });
+      const second = createMockMessage({
+        id: '6002',
+        channelId: 'chan-chunks',
+        createdTimestamp: 2_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/ch-2.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+
+      vi.mocked(first.reply).mockImplementation(async payload => {
+        const text = extractReplyText(payload);
+        replyOrder.push(`first:${text.length}`);
+        return { id: 'reply-1' } as never;
+      });
+      vi.mocked(second.reply).mockImplementation(async payload => {
+        replyOrder.push(extractReplyText(payload));
+        return { id: 'reply-2' } as never;
+      });
+
+      const p1 = service.transcribe(first, false, false);
+      const p2 = service.transcribe(second, false, false);
+
+      resolveSecond({ content: 'second-short' });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(replyOrder).toEqual([]);
+
+      resolveFirst({ content: 'a'.repeat(2_500) });
+      await Promise.all([p1, p2]);
+
+      expect(replyOrder).toEqual(['first:2000', 'first:500', 'second-short']);
+    });
+
+    it('does not let skipped own-bot forwarded audio block a subsequent human voice transcript', async () => {
+      const botAudio = createMockMessage({
+        id: '7001',
+        channelId: 'chan-bot-skip',
+        createdTimestamp: 1_000,
+        attachments: [],
+        messageSnapshots: [
+          {
+            attachments: [
+              {
+                url: 'https://cdn.discord.com/voice/bot-tts.ogg',
+                contentType: 'audio/ogg',
+                name: 'bot-user-999-aria-mon8lv05.ogg',
+                size: 50000,
+                duration: 4.0,
+              },
+            ],
+          },
+        ],
+      });
+      const human = createMockMessage({
+        id: '7002',
+        channelId: 'chan-bot-skip',
+        createdTimestamp: 2_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/human.ogg', contentType: 'audio/ogg', duration: 2 },
+        ],
+      });
+
+      vi.mocked(transcribe).mockResolvedValue({ content: 'human transcript' });
+
+      const rBot = await service.transcribe(botAudio, false, false);
+      const rHuman = await service.transcribe(human, false, false);
+
+      expect(rBot?.transcript).toContain('not re-transcribed');
+      expect(rHuman?.transcript).toBe('human transcript');
+      expect(human.reply).toHaveBeenCalledTimes(1);
+      expect(botAudio.reply).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // Helper function to create mock Discord message
@@ -1600,6 +2068,9 @@ interface MockMessageSnapshot {
 }
 
 interface MockMessageOptions {
+  id?: string;
+  channelId?: string;
+  createdTimestamp?: number;
   attachments?: MockAttachment[];
   messageSnapshots?: MockMessageSnapshot[];
   /** Discord's IsVoiceMessage message flag, for the Vencord/Vesktop video/webm case. */
@@ -1714,12 +2185,14 @@ function createMockMessage(options: MockMessageOptions = {}): Message {
       : null;
 
   return {
+    ...(options.id !== undefined && { id: options.id }),
+    ...(options.createdTimestamp !== undefined && { createdTimestamp: options.createdTimestamp }),
     attachments,
     messageSnapshots,
     reference,
     flags: options.flags,
     channel,
-    channelId: 'test-channel-456',
+    channelId: options.channelId ?? 'test-channel-456',
     author: { id: options.authorId ?? 'test-user-123' },
     client: { user: { id: 'bot-user-999' } },
     reply: vi.fn().mockResolvedValue({ id: 'reply-123' }),

@@ -14,6 +14,14 @@ import type { IPersonalityLoader } from '../types/IPersonalityLoader.js';
 // Mock dependencies
 vi.mock('../utils/gatewayServiceCalls.js', () => ({
   getAdminSettingsCached: vi.fn(),
+  transcribe: vi.fn(),
+}));
+
+vi.mock('../redis.js', () => ({
+  voiceTranscriptCache: {
+    store: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn(),
+  },
 }));
 
 vi.mock('@tzurot/common-types/config/config', async () => {
@@ -47,7 +55,8 @@ vi.mock('../utils/personalityMentionParser.js', () => ({
 
 import { getConfig } from '@tzurot/common-types/config/config';
 import { findPersonalityMentions } from '../utils/personalityMentionParser.js';
-import { getAdminSettingsCached } from '../utils/gatewayServiceCalls.js';
+import { getAdminSettingsCached, transcribe } from '../utils/gatewayServiceCalls.js';
+import { VoiceTranscriptionService as RealVoiceTranscriptionService } from '../services/VoiceTranscriptionService.js';
 
 function createMockMessage(overrides: Record<string, unknown> = {}): Message {
   return {
@@ -368,6 +377,109 @@ describe('VoiceMessageProcessor', () => {
       const transcript = VoiceMessageProcessor.getVoiceTranscript(message);
 
       expect(transcript).toBeUndefined();
+    });
+  });
+
+  describe('Real-chain ordering wiring', () => {
+    it('transcribes concurrent voice messages in parallel and posts replies in send order', async () => {
+      const realProcessor = new VoiceMessageProcessor(
+        new RealVoiceTranscriptionService(),
+        mockPersonalityService as unknown as IPersonalityLoader
+      );
+      vi.mocked(findPersonalityMentions).mockResolvedValue([]);
+
+      const replyOrder: string[] = [];
+      let resolveFirst!: (value: { content: string }) => void;
+      let resolveSecond!: (value: { content: string }) => void;
+
+      vi.mocked(transcribe)
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const createVoiceMsg = (id: string, createdTimestamp: number, url: string): Message => {
+        const attachments = new Map([
+          [
+            'att-0',
+            {
+              url,
+              contentType: 'audio/ogg',
+              name: 'voice.ogg',
+              size: 1000,
+              duration: 3,
+            },
+          ],
+        ]) as unknown as Map<
+          string,
+          { url: string; contentType: string; name: string; size: number; duration: number }
+        > & {
+          some: (
+            predicate: (value: {
+              url: string;
+              contentType: string;
+              name: string;
+              size: number;
+              duration: number;
+            }) => boolean
+          ) => boolean;
+        };
+        attachments.some = function (predicate) {
+          for (const value of this.values()) {
+            if (predicate(value)) {
+              return true;
+            }
+          }
+          return false;
+        };
+        const msg = createMockMessage({
+          id,
+          channelId: 'chan-wiring',
+          createdTimestamp,
+          content: '',
+          attachments,
+          channel: {},
+          reply: vi.fn(async (payload: string | { content: string }) => {
+            replyOrder.push(typeof payload === 'string' ? payload : payload.content);
+            return { id: `reply-${id}` };
+          }),
+        });
+        return msg;
+      };
+
+      const m1 = createVoiceMsg('8001', 1_000, 'https://cdn.discord.com/voice/w1.ogg');
+      const m2 = createVoiceMsg('8002', 2_000, 'https://cdn.discord.com/voice/w2.ogg');
+
+      const p1 = realProcessor.process(m1);
+      const p2 = realProcessor.process(m2);
+
+      // Flush admin-settings + mention-parse microtasks so both transcribe calls start.
+      await vi.waitFor(() => {
+        expect(vi.mocked(transcribe)).toHaveBeenCalledTimes(2);
+      });
+
+      resolveSecond({ content: 'second-transcript' });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(replyOrder).toEqual([]);
+
+      resolveFirst({ content: 'first-transcript' });
+      const [handled1, handled2] = await Promise.all([p1, p2]);
+
+      expect(handled1).toBe(false);
+      expect(handled2).toBe(false);
+      expect(replyOrder).toEqual(['first-transcript', 'second-transcript']);
+      expect(VoiceMessageProcessor.getVoiceTranscript(m1)).toBe('first-transcript');
+      expect(VoiceMessageProcessor.getVoiceTranscript(m2)).toBe('second-transcript');
     });
   });
 });

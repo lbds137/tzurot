@@ -36,6 +36,7 @@ import {
 import { hasVoiceMessageFlag, isVoiceAttachment } from '../utils/voiceAttachment.js';
 import { sendTypingIndicator } from '../utils/typingErrorClassifier.js';
 import { classifyBotAudio } from '../utils/botAudioClassifier.js';
+import { VoiceTranscriptOrdering } from './VoiceTranscriptOrdering.js';
 
 const logger = createLogger('VoiceTranscriptionService');
 
@@ -148,6 +149,59 @@ class TakingLongerNotice {
       });
     }
   }
+}
+
+/**
+ * Start the typing indicator interval and one-shot taking-longer notice for a
+ * voice transcription, returning an idempotent stopper so callers can clear
+ * both before buffering a ready transcript behind an earlier clip.
+ */
+function startTranscriptionIndicators(message: Message): () => Promise<void> {
+  let typingInterval: NodeJS.Timeout | undefined;
+  const notice = new TakingLongerNotice(message);
+  let stopped = false;
+
+  // Show typing indicator (if channel supports it). All sendTyping calls
+  // route through the helper for fire-and-forget semantics + latency
+  // telemetry — see sendTypingIndicator's docstring for why we never
+  // await sendTyping directly.
+  //
+  // Order matters: arm the interval BEFORE the initial send so that if
+  // the initial send fails with `channel-unreachable`, handleTypingError
+  // can clear the interval immediately. Reversed order means the initial
+  // send sees `typingInterval = undefined` and the interval fires once
+  // more before self-terminating. JobTracker.trackJob uses this same
+  // order for the same reason.
+  if ('sendTyping' in message.channel) {
+    const channel = message.channel;
+    typingInterval = setInterval(() => {
+      sendTypingIndicator(channel, {
+        logger,
+        source: 'voice-transcription-interval',
+        typingInterval,
+        extraContext: { messageId: message.id },
+      });
+      notice.onTick();
+    }, TYPING_INDICATOR_INTERVAL_MS);
+    sendTypingIndicator(channel, {
+      logger,
+      source: 'voice-transcription-initial',
+      typingInterval,
+      extraContext: { messageId: message.id },
+    });
+  }
+
+  return async () => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    if (typingInterval !== undefined) {
+      clearInterval(typingInterval);
+      typingInterval = undefined;
+    }
+    await notice.finish();
+  };
 }
 
 /**
@@ -299,6 +353,13 @@ interface VoiceTranscriptionResult {
  * Handles voice message transcription and caching
  */
 export class VoiceTranscriptionService {
+  constructor(private readonly ordering: VoiceTranscriptOrdering = new VoiceTranscriptOrdering()) {}
+
+  /** Flush any buffered transcript replies in send order during shutdown. */
+  shutdown(): Promise<void> {
+    return this.ordering.shutdown();
+  }
+
   /**
    * Check if message contains voice attachment (in direct attachments or forwarded
    * message snapshots).
@@ -350,42 +411,16 @@ export class VoiceTranscriptionService {
       return this.handleOwnBotAudio(attachments, ownAuthoredSlugs, hasMention, isReply);
     }
 
-    let typingInterval: NodeJS.Timeout | undefined;
-    const notice = new TakingLongerNotice(message);
+    const slot = this.ordering.register(message.channelId, message.id, message.createdTimestamp);
+    const stopIndicators = startTranscriptionIndicators(message);
     try {
-      // Show typing indicator (if channel supports it). All sendTyping calls
-      // route through the helper for fire-and-forget semantics + latency
-      // telemetry — see sendTypingIndicator's docstring for why we never
-      // await sendTyping directly.
-      //
-      // Order matters: arm the interval BEFORE the initial send so that if
-      // the initial send fails with `channel-unreachable`, handleTypingError
-      // can clear the interval immediately. Reversed order means the initial
-      // send sees `typingInterval = undefined` and the interval fires once
-      // more before self-terminating. JobTracker.trackJob uses this same
-      // order for the same reason.
-      if ('sendTyping' in message.channel) {
-        const channel = message.channel;
-        typingInterval = setInterval(() => {
-          sendTypingIndicator(channel, {
-            logger,
-            source: 'voice-transcription-interval',
-            typingInterval,
-            extraContext: { messageId: message.id },
-          });
-          notice.onTick();
-        }, TYPING_INDICATOR_INTERVAL_MS);
-        sendTypingIndicator(channel, {
-          logger,
-          source: 'voice-transcription-initial',
-          typingInterval,
-          extraContext: { messageId: message.id },
-        });
-      }
-
       // Send transcribe job to api-gateway (include userId for BYOK key resolution
       // and channelId for footerStyle cascade resolution)
       const response = await transcribe(attachments, message.author.id, message.channelId);
+
+      // Stop typing and clear any taking-longer notice before buffering for
+      // delivery so a fast later clip never emits a duplicate notice while waiting.
+      await stopIndicators();
 
       if (!response?.content) {
         throw new Error('No transcript returned from transcription service');
@@ -412,14 +447,17 @@ export class VoiceTranscriptionService {
         );
       }
 
-      // Send chunks + the attribution suffix to Discord as message replies.
+      // Hold back posting only (never transcribing or caching) until no earlier
+      // voice message in this channel is still pending, or the bounded wait expires.
       // These appear BEFORE the personality webhook response so the user
       // sees their transcript first. Footer is suppressed when the user
       // has set `footerStyle: 'off'` (resolved server-side).
-      await sendTranscriptChunks(
-        message,
-        chunks,
-        formatProviderAttribution(response.provider, response.footerStyle)
+      await this.ordering.deliver(slot, () =>
+        sendTranscriptChunks(
+          message,
+          chunks,
+          formatProviderAttribution(response.provider, response.footerStyle)
+        )
       );
 
       // Determine if we should continue to personality handler
@@ -436,27 +474,28 @@ export class VoiceTranscriptionService {
         continueToPersonalityHandler,
       };
     } catch (error) {
+      await stopIndicators();
       logger.error({ err: error }, 'Error transcribing voice message');
 
       const userMessage = classifyTranscriptionErrorMessage(error);
 
-      await message
-        .reply({
-          content: userMessage,
-          allowedMentions: { parse: [], repliedUser: false },
-        })
-        .catch(replyError => {
-          logger.warn(
-            { err: replyError, messageId: message.id },
-            'Failed to send error message to user'
-          );
-        });
+      await this.ordering.deliver(slot, async () => {
+        await message
+          .reply({
+            content: userMessage,
+            allowedMentions: { parse: [], repliedUser: false },
+          })
+          .catch(replyError => {
+            logger.warn(
+              { err: replyError, messageId: message.id },
+              'Failed to send error message to user'
+            );
+          });
+      });
       return null;
     } finally {
-      if (typingInterval !== undefined) {
-        clearInterval(typingInterval);
-      }
-      await notice.finish();
+      this.ordering.release(slot);
+      await stopIndicators();
     }
   }
 

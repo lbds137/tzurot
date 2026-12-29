@@ -31,6 +31,17 @@ export const TIMEOUTS = {
   VOICE_ENGINE_API: 480000,
   /** Audio file download timeout (30 seconds - Discord CDN is fast) */
   AUDIO_FETCH: 30000,
+  /** Total time budget for health polling during voice engine cold start (2 minutes).
+   * Railway Serverless model loading takes ~25–56s; 120s gives ample margin for
+   * variable container startup. Single source of truth for voiceEngineWarmup.ts. */
+  VOICE_ENGINE_WARMUP: 120_000,
+  /** Max time (4 minutes) a ready voice transcript waits to post behind an earlier
+   * voice message in the same channel. Sized to cover a full serverless cold start
+   * (VOICE_ENGINE_WARMUP, 120s) + AUDIO_FETCH (30s) + a transient attempt-1 failure
+   * and retry backoff (VOICE_ENGINE_RETRY, 3s) + inference on a typical clip (~57s,
+   * ~2 min of audio at ~0.5x RTF on CPU), while staying well under STT_GATEWAY (540s)
+   * so a stuck clip cannot hold later clips for the full 9-minute gateway wait. */
+  VOICE_TRANSCRIPT_ORDERING_MAX_WAIT: 240_000,
   /** LLM invocation timeout for all retry attempts combined — the PER-HOP ceiling.
    * A full default ladder (3 attempts × 300s + 1s + 2s backoff = 903s) must fit inside it. */
   LLM_INVOCATION: 910000,

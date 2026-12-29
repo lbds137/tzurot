@@ -268,7 +268,10 @@ async function disposeBotClient(): Promise<void> {
   // Then deliver any buffered results — each result uses its own captured
   // deliverFn (multi-tag groups use their deliverGroup closure; single-
   // personality results use the per-jobId routing closure from handleResult).
-  await services.responseOrderingService.shutdown().finally(async () => {
+  await Promise.allSettled([
+    services.responseOrderingService.shutdown(),
+    services.voiceTranscription.shutdown(),
+  ]).finally(async () => {
     services.jobTracker.cleanup();
     const orphanHandlersDrained = await services.jobTracker.drainOrphanHandlers(2_000);
     if (!orphanHandlersDrained) {
