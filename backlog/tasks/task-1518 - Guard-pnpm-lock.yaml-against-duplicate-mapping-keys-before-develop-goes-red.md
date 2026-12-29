@@ -1,11 +1,10 @@
 ---
 id: TASK-1518
 title: Guard pnpm-lock.yaml against duplicate mapping keys before develop goes red
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-11-24T00:53:00Z'
-updated_date: '2026-12-29T01:34:43Z'
+updated_date: '2026-12-29T03:22:05Z'
 labels:
   - area:ci
   - size:S

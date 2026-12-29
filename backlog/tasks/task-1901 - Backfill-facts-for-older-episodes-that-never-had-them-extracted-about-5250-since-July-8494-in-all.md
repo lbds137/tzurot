@@ -3,19 +3,20 @@ id: TASK-1901
 title: >-
   Backfill facts for older episodes that never had them extracted (about 5,250
   since July, 8,494 in all)
-status: In Progress
-assignee:
-  - Tzurot
+status: To Do
+assignee: []
 created_date: '2026-12-23T10:46:11Z'
-updated_date: '2026-12-27T22:04:17Z'
+updated_date: '2026-12-29T03:22:10Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:ready
+  - state:dependent
 dependencies:
   - TASK-1910
 priority: medium
 ordinal: 1860000
+blocked_on:
+  - owner:"Lila confirms a clean link reply on 3.6.0, then re-confirms backfill before queueing or taking undo records"
 ---
 
 ## Description
