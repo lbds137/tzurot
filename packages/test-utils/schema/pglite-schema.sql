@@ -68,6 +68,18 @@ CREATE TABLE "retention_purge_log" (
 );
 
 -- CreateTable
+CREATE TABLE "erased_entity_suppressions" (
+    "id" UUID NOT NULL,
+    "salt" VARCHAR(64) NOT NULL,
+    "name_hashes" TEXT[],
+    "talked_personality_ids" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "erased_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expires_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "erased_entity_suppressions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "usage_logs" (
     "id" UUID NOT NULL,
     "user_id" UUID NOT NULL,
@@ -699,6 +711,9 @@ CREATE INDEX "users_default_tts_config_id_idx" ON "users"("default_tts_config_id
 
 -- CreateIndex
 CREATE INDEX "users_default_persona_id_idx" ON "users"("default_persona_id");
+
+-- CreateIndex
+CREATE INDEX "erased_entity_suppressions_expires_at_idx" ON "erased_entity_suppressions"("expires_at");
 
 -- CreateIndex
 CREATE INDEX "usage_logs_user_id_idx" ON "usage_logs"("user_id");

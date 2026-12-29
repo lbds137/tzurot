@@ -1058,6 +1058,8 @@ describe('AccountDeletionService per-table residue coverage (component, PGLite)'
     sync_tombstones:
       'row ids only, so the other environment deletes the row too; pruned on a schedule',
     denylisted_entities: 'a block outlives the account it blocks',
+    erased_entity_suppressions:
+      'temporary 90-day salted name hashes with no account ID or plaintext names, used to suppress late fact extraction of pre-deletion episodes',
     retention_purge_log:
       'the record that an inactive account was removed; not written by self-serve deletion',
   } as const satisfies Record<string, string>;
@@ -1514,5 +1516,253 @@ describe('AccountDeletionService per-table residue coverage (component, PGLite)'
       where: { type: 'USER', discordId: ACCOUNT_A.discordId },
     });
     expect(denylistRow).not.toBeNull();
+  });
+
+  it('writes an erased_entity_suppressions row with zero plaintext needles or deleted character ids', async () => {
+    expect(await prisma.erasedEntitySuppression.count()).toBe(1);
+    expect(await scanTable(pglite, 'erased_entity_suppressions', accountNeedles(ACCOUNT_A))).toBe(
+      0
+    );
+  });
+});
+
+describe('AccountDeletionService person: sweep and erasure suppression (component, PGLite)', () => {
+  const P_USER_A = 'de1e0000-0000-4000-8000-0000000006a1';
+  const P_PERSONA_A = 'de1e0000-0000-4000-8000-0000000006a2';
+  const P_DISCORD_A = '900000000000000601';
+  const P_CHAR_UNUSED = 'de1e0000-0000-4000-8000-0000000006a3';
+
+  const P_USER_B = 'de1e0000-0000-4000-8000-0000000006b1';
+  const P_PERSONA_B = 'de1e0000-0000-4000-8000-0000000006b2';
+  const P_DISCORD_B = '900000000000000602';
+
+  const P_USER_C = 'de1e0000-0000-4000-8000-0000000006c1';
+  const P_PERSONA_C = 'de1e0000-0000-4000-8000-0000000006c2';
+  const P_DISCORD_C = '900000000000000603';
+
+  const P_CHAR_MEM = 'de1e0000-0000-4000-8000-0000000006d1';
+  const P_CHAR_HIST = 'de1e0000-0000-4000-8000-0000000006d2';
+  const P_CHAR_FACT = 'de1e0000-0000-4000-8000-0000000006d3';
+  const P_CHAR_UNTOUCHED = 'de1e0000-0000-4000-8000-0000000006d4';
+
+  let pSeq = 0;
+  const pId = (): string =>
+    `de1e0000-0000-4000-8000-0000000006${(pSeq++).toString(16).padStart(2, '0')}`;
+
+  const cases: {
+    label: string;
+    personalityId: string;
+    personaId: string;
+    statement: string;
+    entityTags: string[];
+    expected: 'goes' | 'stays';
+  }[] = [
+    {
+      label: 'sweeps person: tag on character talked to via memories',
+      personalityId: P_CHAR_MEM,
+      personaId: P_PERSONA_B,
+      statement: 'person via memories',
+      entityTags: ['Person:PersonAlice'],
+      expected: 'goes',
+    },
+    {
+      label: 'sweeps person: tag on character talked to via conversation_history',
+      personalityId: P_CHAR_HIST,
+      personaId: P_PERSONA_B,
+      statement: 'person via history',
+      entityTags: ['person:personpref'],
+      expected: 'goes',
+    },
+    {
+      label: 'sweeps person: tag on character talked to via memory_facts',
+      personalityId: P_CHAR_FACT,
+      personaId: P_PERSONA_B,
+      statement: 'person via fact',
+      entityTags: ['person:puseralice'],
+      expected: 'goes',
+    },
+    {
+      label: 'spares person: tag on character the deleted user never talked to',
+      personalityId: P_CHAR_UNTOUCHED,
+      personaId: P_PERSONA_B,
+      statement: 'person untouched char',
+      entityTags: ['person:personalice'],
+      expected: 'stays',
+    },
+    {
+      label: 'still sweeps user: tag on character the deleted user never talked to',
+      personalityId: P_CHAR_UNTOUCHED,
+      personaId: P_PERSONA_B,
+      statement: 'user untouched char',
+      entityTags: ['user:personalice'],
+      expected: 'goes',
+    },
+    {
+      label: 'spares person: tag under a namesake owner on a talked-to character',
+      personalityId: P_CHAR_MEM,
+      personaId: P_PERSONA_C,
+      statement: 'person namesake holder',
+      entityTags: ['person:personalice'],
+      expected: 'stays',
+    },
+    {
+      label: 'spares character: and friend: tags even on a talked-to character',
+      personalityId: P_CHAR_MEM,
+      personaId: P_PERSONA_B,
+      statement: 'non-person tags',
+      entityTags: ['character:personalice', 'friend:personalice'],
+      expected: 'stays',
+    },
+  ];
+
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+
+    await seedUserWithPersona(prisma, {
+      userId: P_USER_A,
+      personaId: P_PERSONA_A,
+      discordId: P_DISCORD_A,
+      username: 'puseralice',
+      personaName: 'PersonAlice',
+      personaPreferredName: 'PersonPref',
+      personaContent: 'A persona',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: P_USER_B,
+      personaId: P_PERSONA_B,
+      discordId: P_DISCORD_B,
+      username: 'puserbob',
+      personaName: 'PersonBob',
+      personaPreferredName: 'BobPref',
+      personaContent: 'B persona',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: P_USER_C,
+      personaId: P_PERSONA_C,
+      discordId: P_DISCORD_C,
+      username: 'personalice',
+      personaName: 'OtherCharlie',
+      personaContent: 'C namesake persona',
+    });
+
+    await prisma.personality.createMany({
+      data: [
+        {
+          id: P_CHAR_UNUSED,
+          name: 'UnusedOwned',
+          slug: 'unused-owned',
+          ownerId: P_USER_A,
+          characterInfo: 'unused',
+          personalityTraits: 'unused',
+        },
+        {
+          id: P_CHAR_MEM,
+          name: 'CharMem',
+          slug: 'char-mem',
+          ownerId: P_USER_B,
+          characterInfo: 'mem',
+          personalityTraits: 'mem',
+        },
+        {
+          id: P_CHAR_HIST,
+          name: 'CharHist',
+          slug: 'char-hist',
+          ownerId: P_USER_B,
+          characterInfo: 'hist',
+          personalityTraits: 'hist',
+        },
+        {
+          id: P_CHAR_FACT,
+          name: 'CharFact',
+          slug: 'char-fact',
+          ownerId: P_USER_B,
+          characterInfo: 'fact',
+          personalityTraits: 'fact',
+        },
+        {
+          id: P_CHAR_UNTOUCHED,
+          name: 'CharUntouched',
+          slug: 'char-untouched',
+          ownerId: P_USER_B,
+          characterInfo: 'untouched',
+          personalityTraits: 'untouched',
+        },
+      ],
+    });
+
+    // Establish A's talked-to relationship across all three activity tables plus an unused owned char.
+    await prisma.memory.create({
+      data: {
+        id: pId(),
+        personaId: P_PERSONA_A,
+        personalityId: P_CHAR_MEM,
+        content: 'talked mem',
+        senders: ['puseralice'],
+      },
+    });
+    await prisma.memory.create({
+      data: {
+        id: pId(),
+        personaId: P_PERSONA_A,
+        personalityId: P_CHAR_UNUSED,
+        content: 'unused own char mem',
+        senders: ['puseralice'],
+      },
+    });
+    await prisma.conversationHistory.create({
+      data: {
+        id: pId(),
+        channelId: 'ch-hist',
+        personalityId: P_CHAR_HIST,
+        personaId: P_PERSONA_A,
+        role: 'user',
+        content: 'talked hist',
+      },
+    });
+    await prisma.memoryFact.create({
+      data: {
+        id: pId(),
+        personalityId: P_CHAR_FACT,
+        personaId: P_PERSONA_A,
+        statement: 'talked fact',
+        entityTags: ['topic:tea'],
+      },
+    });
+
+    await prisma.memoryFact.createMany({
+      data: cases.map(row => ({
+        id: pId(),
+        personalityId: row.personalityId,
+        personaId: row.personaId,
+        statement: row.statement,
+        entityTags: row.entityTags,
+      })),
+    });
+
+    await new AccountDeletionService(prisma).deleteAccount(P_USER_A, P_DISCORD_A, 'self-serve');
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  it.each(cases)('$label', async ({ statement, expected }) => {
+    const fact = await prisma.memoryFact.findFirst({ where: { statement } });
+    expect(fact === null ? 'goes' : 'stays').toBe(expected);
+  });
+
+  it('stores only surviving talked-to character IDs in erased_entity_suppressions', async () => {
+    const rows = await prisma.erasedEntitySuppression.findMany();
+    expect(rows).toHaveLength(1);
+    expect([...rows[0].talkedPersonalityIds].sort()).toEqual(
+      [P_CHAR_FACT, P_CHAR_HIST, P_CHAR_MEM].sort()
+    );
+    expect(rows[0].nameHashes).toHaveLength(3);
   });
 });

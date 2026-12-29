@@ -23,9 +23,14 @@ describe('groupEpisodesByPersona', () => {
     expect(groups.get('a')).toMatchObject({
       ids: ['1', '3'],
       texts: ['one', 'three'],
+      oldestSourceAt: new Date(Date.UTC(2026, 0, 1)),
       newestSourceAt: new Date(Date.UTC(2026, 0, 2)),
     });
-    expect(groups.get('b')).toMatchObject({ ids: ['2'], texts: ['two'] });
+    expect(groups.get('b')).toMatchObject({
+      ids: ['2'],
+      texts: ['two'],
+      oldestSourceAt: new Date(Date.UTC(2026, 0, 3)),
+    });
   });
 
   it('normal mode keeps an unreadable episode id without its text and counts it', () => {
@@ -38,7 +43,7 @@ describe('groupEpisodesByPersona', () => {
     expect(groups.get('a')).toMatchObject({ ids: ['1', '2'], texts: ['ok'] });
   });
 
-  it('does not let an omitted episode advance newestSourceAt (omitted-first or omitted-last)', () => {
+  it('does not let an omitted episode shift oldestSourceAt or newestSourceAt (omitted-first or omitted-last)', () => {
     const omittedFirst = groupEpisodesByPersona(
       [row('1', UNSPLITTABLE, 'a', 10), row('2', 'ok', 'a', 2), row('3', 'older', 'a', 1)],
       false
@@ -46,6 +51,7 @@ describe('groupEpisodesByPersona', () => {
     expect(omittedFirst.groups.get('a')).toMatchObject({
       ids: ['1', '2', '3'],
       texts: ['ok', 'older'],
+      oldestSourceAt: new Date(Date.UTC(2026, 0, 1)),
       newestSourceAt: new Date(Date.UTC(2026, 0, 2)),
     });
 
@@ -56,7 +62,17 @@ describe('groupEpisodesByPersona', () => {
     expect(omittedLast.groups.get('a')).toMatchObject({
       ids: ['1', '2'],
       texts: ['ok'],
+      oldestSourceAt: new Date(Date.UTC(2026, 0, 2)),
       newestSourceAt: new Date(Date.UTC(2026, 0, 2)),
+    });
+
+    const omittedEarliest = groupEpisodesByPersona(
+      [row('1', UNSPLITTABLE, 'a', 1), row('2', 'ok', 'a', 5), row('3', 'mid', 'a', 3)],
+      false
+    );
+    expect(omittedEarliest.groups.get('a')).toMatchObject({
+      oldestSourceAt: new Date(Date.UTC(2026, 0, 3)),
+      newestSourceAt: new Date(Date.UTC(2026, 0, 5)),
     });
   });
 

@@ -7,6 +7,9 @@ export interface EpisodeGroup {
    * from other personas sharing the batch window. */
   ids: string[];
   texts: string[];
+  /** Oldest text-carrying episode's createdAt — checked against account-erasure
+   * suppression records so only pre-deletion episodes drop deleted subjects. */
+  oldestSourceAt: Date;
   /** Newest source episode's createdAt — becomes the fact's valid_from, so a
    * fact's recency reflects when its EVIDENCE is from, not when the extractor
    * ran (a bulk backfill of months-old episodes must not mint "fresh" facts). */
@@ -19,6 +22,18 @@ interface EpisodeRow {
   personaId: string | null;
   isFiction: boolean;
   createdAt: Date;
+}
+
+function appendEpisodeText(group: EpisodeGroup, text: string, createdAt: Date): void {
+  if (group.texts.length === 0) {
+    group.oldestSourceAt = createdAt;
+    group.newestSourceAt = createdAt;
+  } else if (createdAt < group.oldestSourceAt) {
+    group.oldestSourceAt = createdAt;
+  } else if (createdAt > group.newestSourceAt) {
+    group.newestSourceAt = createdAt;
+  }
+  group.texts.push(text);
 }
 
 /**
@@ -48,14 +63,12 @@ export function groupEpisodesByPersona(
       isFiction: ep.isFiction,
       ids: [],
       texts: [],
+      oldestSourceAt: ep.createdAt,
       newestSourceAt: ep.createdAt,
     };
     group.ids.push(ep.id);
     if (text !== null) {
-      if (group.texts.length === 0 || ep.createdAt > group.newestSourceAt) {
-        group.newestSourceAt = ep.createdAt;
-      }
-      group.texts.push(text);
+      appendEpisodeText(group, text, ep.createdAt);
     }
     groups.set(ep.personaId, group);
   }

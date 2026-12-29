@@ -39,6 +39,7 @@ import {
 } from '../systemModel/systemModelCall.js';
 import type { ExtractionBudget } from './ExtractionBudget.js';
 import { groupEpisodesByPersona, type EpisodeGroup } from './episodeGrouping.js';
+import { filterUnsuppressedFacts } from './erasedEntitySuppression.js';
 import { type FactStore, type FactForContext } from './FactStore.js';
 import {
   isProtectedFromAutoSupersession,
@@ -326,8 +327,16 @@ export class FactExtractionService {
     // Prepare all embeddings and supersession targets BEFORE opening the DB
     // transaction; any embedding or lookup error aborts before committing so
     // neither partial facts nor facts_extracted_at stamps land.
+    const unsuppressed = await filterUnsuppressedFacts({
+      prisma: this.prisma,
+      personalityId: job.personalityId,
+      personaId: group.personaId,
+      oldestSourceAt: group.oldestSourceAt,
+      episodeCount: group.ids.length,
+      facts: parsed,
+    });
     const prepared: PreparedFact[] = [];
-    for (const fact of parsed) {
+    for (const fact of unsuppressed) {
       const ready = await this.prepareExtractedFact(job, group, knownFacts, fact, extractionJobId);
       if (ready !== null) {
         prepared.push(ready);
@@ -511,7 +520,8 @@ export class FactExtractionService {
     };
   }
 
-  /** True when a near-identical fact was forgotten after this fact's evidence. */
+  /** True when a near-identical fact was forgotten after this fact's evidence.
+   * Runs before the claim transaction, so a forget landing mid-extraction is not seen. */
   private async restatesForgottenFact(fact: NewFact, embedding: number[]): Promise<boolean> {
     const forgotten = await this.factStore.findForgottenFacts(
       embedding,

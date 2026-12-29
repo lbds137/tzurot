@@ -42,6 +42,8 @@ const mockInvoker = (content: string): Mock<SystemModelInvoker> =>
   });
 import { ConcurrentExtractionConflictError, FactStore } from './FactStore.js';
 import { ExtractionBudget } from './ExtractionBudget.js';
+import { cleanupExpiredErasedEntitySuppressions } from './erasedEntitySuppression.js';
+import { hashErasedEntityName } from '@tzurot/common-types/utils/erasedEntityNames';
 
 const USER = '4f9b0f66-0000-4000-8000-00000000f001';
 const PERSONA = '4f9b0f66-0000-4000-8000-00000000f002';
@@ -94,6 +96,7 @@ describe('FactExtractionService (component, PGLite)', () => {
     await prisma.$executeRaw`DELETE FROM memory_facts`;
     await prisma.$executeRaw`DELETE FROM memories`;
     await prisma.$executeRaw`DELETE FROM usage_logs`;
+    await prisma.$executeRaw`DELETE FROM erased_entity_suppressions`;
   });
 
   function makeBudget(allowed = true): ExtractionBudget {
@@ -1346,6 +1349,165 @@ describe('FactExtractionService (component, PGLite)', () => {
       await extract(MAY, BOSTON);
 
       expect((await row(aId)).supersededAt).toBeNull();
+    });
+  });
+
+  describe('account-erasure suppression (TASK-1989)', () => {
+    const SALT = '0123456789abcdef0123456789abcdef';
+    const ERASED_AT = new Date('2026-06-01T00:00:00Z');
+    const FUTURE = new Date('2099-01-01T00:00:00Z');
+    const PAST = new Date('2020-01-01T00:00:00Z');
+    const OTHER_CHAR = '4f9b0f66-0000-4000-8000-00000000f009';
+
+    async function seedSuppression(
+      overrides: {
+        name?: string;
+        talkedPersonalityIds?: string[];
+        erasedAt?: Date;
+        expiresAt?: Date;
+      } = {}
+    ): Promise<void> {
+      await prisma.erasedEntitySuppression.create({
+        data: {
+          salt: SALT,
+          nameHashes: [hashErasedEntityName(SALT, overrides.name ?? 'deletedperson')],
+          talkedPersonalityIds: overrides.talkedPersonalityIds ?? [PERSONALITY],
+          erasedAt: overrides.erasedAt ?? ERASED_AT,
+          expiresAt: overrides.expiresAt ?? FUTURE,
+        },
+      });
+    }
+
+    async function runExtract(
+      episodes: { text: string; createdAt: string }[],
+      statement: string,
+      entityTags: string[]
+    ): Promise<{ epIds: string[]; written: number }> {
+      const epIds: string[] = [];
+      for (const ep of episodes) {
+        epIds.push(await seedEpisode(ep.text, ep.createdAt));
+      }
+      const service = new FactExtractionService(
+        prisma,
+        factStore,
+        makeBudget(),
+        mockInvoker(
+          JSON.stringify({
+            facts: [{ statement, entityTags, salience: 0.7, supersedesIndex: null }],
+          })
+        )
+      );
+      const written = await service.processBatch(makeJob(epIds));
+      return { epIds, written };
+    }
+
+    it('drops a user:-tagged fact from a pre-deletion episode and still stamps facts_extracted_at', async () => {
+      await seedSuppression({ talkedPersonalityIds: [] });
+
+      const { epIds, written } = await runExtract(
+        [{ text: '{user}: DeletedPerson loves chess', createdAt: '2026-05-01T00:00:00Z' }],
+        'DeletedPerson loves chess',
+        ['user:deletedperson']
+      );
+
+      expect(written).toBe(0);
+      expect(await prisma.memoryFact.count()).toBe(0);
+      const ep = await prisma.memory.findUniqueOrThrow({ where: { id: epIds[0] } });
+      expect(ep.factsExtractedAt).not.toBeNull();
+    });
+
+    it('drops person: only on talked-to characters and writes it on untouched characters', async () => {
+      await seedSuppression({ talkedPersonalityIds: [PERSONALITY] });
+
+      const talked = await runExtract(
+        [{ text: '{user}: DeletedPerson moved away', createdAt: '2026-05-01T00:00:00Z' }],
+        'DeletedPerson moved away',
+        ['person:deletedperson']
+      );
+      expect(talked.written).toBe(0);
+      expect(await prisma.memoryFact.count()).toBe(0);
+
+      await prisma.erasedEntitySuppression.deleteMany();
+      await seedSuppression({ talkedPersonalityIds: [OTHER_CHAR] });
+
+      const untouched = await runExtract(
+        [{ text: '{user}: DeletedPerson likes baking', createdAt: '2026-05-01T00:00:00Z' }],
+        'DeletedPerson likes baking',
+        ['person:deletedperson']
+      );
+      expect(untouched.written).toBe(1);
+      expect(await prisma.memoryFact.count()).toBe(1);
+    });
+
+    it('writes the fact when the holding owner is a namesake (matches holder username)', async () => {
+      await seedSuppression({ name: 'factuser', talkedPersonalityIds: [PERSONALITY] });
+
+      const { written } = await runExtract(
+        [{ text: '{user}: factuser likes coffee', createdAt: '2026-05-01T00:00:00Z' }],
+        'factuser likes coffee',
+        ['user:factuser']
+      );
+
+      expect(written).toBe(1);
+    });
+
+    it('writes the fact from a post-deletion episode (createdAt > erasedAt)', async () => {
+      await seedSuppression();
+
+      const { written } = await runExtract(
+        [{ text: '{user}: DeletedPerson returned', createdAt: '2026-07-01T00:00:00Z' }],
+        'DeletedPerson returned',
+        ['user:deletedperson']
+      );
+
+      expect(written).toBe(1);
+    });
+
+    it('drops the fact for a mixed pre/post-deletion batch because oldestSourceAt <= erasedAt', async () => {
+      await seedSuppression();
+
+      const { written } = await runExtract(
+        [
+          { text: '{user}: DeletedPerson spoke earlier', createdAt: '2026-05-01T00:00:00Z' },
+          { text: '{user}: DeletedPerson spoke later', createdAt: '2026-07-01T00:00:00Z' },
+        ],
+        'DeletedPerson spoke twice',
+        ['user:deletedperson']
+      );
+
+      expect(written).toBe(0);
+    });
+
+    it('writes the fact when the suppression record is expired or the tag prefix is character:', async () => {
+      await seedSuppression({ expiresAt: PAST });
+      const expired = await runExtract(
+        [{ text: '{user}: DeletedPerson likes jazz', createdAt: '2026-05-01T00:00:00Z' }],
+        'DeletedPerson likes jazz',
+        ['user:deletedperson']
+      );
+      expect(expired.written).toBe(1);
+
+      await prisma.erasedEntitySuppression.deleteMany();
+      await seedSuppression();
+      const nonPerson = await runExtract(
+        [{ text: '{user}: DeletedPerson character note', createdAt: '2026-05-01T00:00:00Z' }],
+        'DeletedPerson character note',
+        ['character:deletedperson']
+      );
+      expect(nonPerson.written).toBe(1);
+    });
+
+    it('cleanupExpiredErasedEntitySuppressions deletes only expired rows', async () => {
+      await seedSuppression({ expiresAt: PAST });
+      await seedSuppression({ name: 'stillactive', expiresAt: FUTURE });
+
+      const result = await cleanupExpiredErasedEntitySuppressions(
+        prisma,
+        new Date('2026-12-29T00:00:00Z')
+      );
+
+      expect(result.deletedCount).toBe(1);
+      expect(await prisma.erasedEntitySuppression.count()).toBe(1);
     });
   });
 });

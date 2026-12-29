@@ -61,6 +61,8 @@ export const EXCLUDED_TABLES: Record<string, string> = {
     'Environment-local secret-rotation ledger — each env rotates (and nags) on its own clock',
   retention_purge_log:
     'Environment-local retention purge audit + off-DB reconciliation ledger — each env purges its own userbase',
+  erased_entity_suppressions:
+    'Environment-local 90-day salted name hashes from account deletions — each env suppresses late extraction against its own deleted accounts',
   persona_personality_digests:
     'Derived recent-days digests regenerated per environment from conversation_history by the sweep; syncing would carry one env epoch state into the other',
 };

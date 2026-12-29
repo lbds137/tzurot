@@ -30,7 +30,13 @@ import {
 } from '@tzurot/common-types/schemas/api/account';
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { buildNormalizedAccountNames } from '@tzurot/common-types/utils/erasedEntityNames';
 import type { z } from 'zod';
+import {
+  findTalkedPersonalityIds,
+  recordErasedEntitySuppression,
+  sweepFactsByEntityTags,
+} from './accountDeletionFactSweep.js';
 import { ensureOrphanSentinel } from './OrphanSentinelBootstrap.js';
 import { countCrossUserReach } from './retention/crossUserReach.js';
 import { isStillEligibleForPurge } from './retention/eligibility.js';
@@ -130,27 +136,6 @@ function blastRadiusFilter(
 }
 
 /**
- * Case-insensitive `user:` tag vocabulary: username + persona names +
- * preferred names. entityTags are model-produced free text with no
- * normalization, so the sweep lowercases both sides.
- * Keep this name list equal to the namesake check in `sweepLooseRefs`.
- */
-function buildTagVocabulary(
-  username: string,
-  personas: { name: string; preferredName: string | null }[]
-): string[] {
-  const names = new Set<string>();
-  names.add(username.toLowerCase());
-  for (const persona of personas) {
-    names.add(persona.name.toLowerCase());
-    if (persona.preferredName !== null && persona.preferredName !== '') {
-      names.add(persona.preferredName.toLowerCase());
-    }
-  }
-  return [...names].map(name => `user:${name}`);
-}
-
-/**
  * Delete the rows the FK graph can't reach: the three no-FK tables that would
  * otherwise silently orphan. Runs BEFORE the cascade, inside the same
  * transaction, so a mid-flight failure leaves the account fully intact.
@@ -159,8 +144,8 @@ async function sweepLooseRefs(
   tx: Prisma.TransactionClient,
   args: {
     userId: string;
-    username: string;
-    personas: { name: string; preferredName: string | null }[];
+    normalizedNames: readonly string[];
+    talkedPersonalityIds: readonly string[];
     scope: ReturnType<typeof blastRadiusFilter>;
     discordUserId: string;
   }
@@ -170,35 +155,13 @@ async function sweepLooseRefs(
   diagnosticLogs: number;
   commandEvents: number;
 }> {
-  const { userId, username, personas, scope, discordUserId } = args;
+  const { userId, normalizedNames, talkedPersonalityIds, scope, discordUserId } = args;
 
-  // Facts ABOUT the user under any scope (other personas, other owners'
-  // characters, NULL-persona world facts). Case-insensitive because the
-  // tags are model-produced free text. Per tag, a match does not count
-  // when the fact sits under another user's persona and that user goes by
-  // the same name (username, or any of their personas' name or preferred
-  // name); a fact is deleted when at least one matching tag still counts.
-  // Keep the SQL name list equal to `buildTagVocabulary`.
-  const tagList = buildTagVocabulary(username, personas);
-  const factsSweptByTag = await tx.$executeRaw`
-    DELETE FROM memory_facts f
-    WHERE EXISTS (
-      SELECT 1 FROM unnest(f.entity_tags) AS t(tag)
-      WHERE lower(t.tag) = ANY(${tagList}::text[])
-        AND NOT EXISTS (
-          SELECT 1
-          FROM personas holder
-          JOIN users u ON u.id = holder.owner_id AND u.id <> ${userId}::uuid
-          JOIN personas named ON named.owner_id = u.id
-          WHERE holder.id = f.persona_id
-            AND lower(t.tag) IN (
-              'user:' || lower(u.username),
-              'user:' || lower(named.name),
-              'user:' || lower(named.preferred_name)
-            )
-        )
-    )
-  `;
+  const factsSweptByTag = await sweepFactsByEntityTags(tx, {
+    userId,
+    normalizedNames,
+    talkedPersonalityIds,
+  });
 
   // NULL-persona memories: nothing writes them today (pools are a future phase
   // that must define its own erasure semantics before shipping); no sweep here.
@@ -423,16 +386,21 @@ async function executeAccountDeletionTx(
     tx.memoryFact.count({ where: scope }),
   ]);
 
+  const normalizedNames = buildNormalizedAccountNames(user.username, personas);
+  const talkedPersonalityIds = await findTalkedPersonalityIds(tx, personaIds, deletedIds);
+
   const swept = await sweepLooseRefs(tx, {
     userId,
-    username: user.username,
-    personas,
+    normalizedNames,
+    talkedPersonalityIds,
     scope,
     discordUserId,
   });
 
   // Everything else is one cascade.
   await tx.user.delete({ where: { id: userId } });
+
+  await recordErasedEntitySuppression(tx, { normalizedNames, talkedPersonalityIds });
 
   const characterSlugs = deletedCharacters.map(character => character.slug);
   const counts = {

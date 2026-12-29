@@ -89,6 +89,7 @@ export const STORED: Record<Prisma.ModelName, StoreRule> = {
   ReleaseDeliveryLog: { keeps: 'ids' },
   RetentionPurgeLog: { keeps: 'ids' },
   ImportJob: { keeps: 'ids' },
+  ErasedEntitySuppression: { keeps: 'nothing' },
   // Configuration, credentials, settings, and user-typed text that is not a turn.
   User: { keeps: 'nothing' },
   AdminSettings: { keeps: 'nothing' },

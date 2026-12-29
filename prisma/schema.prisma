@@ -191,6 +191,33 @@ model RetentionPurgeLog {
   @@map("retention_purge_log")
 }
 
+/// Temporary salted hashes of names belonging to a deleted account, used by
+/// fact extraction to drop facts about the deleted person when another user's
+/// pre-deletion episode is extracted or backfilled later. Swept after 90 days
+/// (`CLEANUP_DEFAULTS.DAYS_TO_KEEP_ERASED_ENTITY_SUPPRESSIONS`).
+model ErasedEntitySuppression {
+  id                   String   @id @default(uuid()) @db.Uuid
+  /// Per-erasure 128-bit random hex salt for `nameHashes` (no global secret coupling).
+  salt                 String   @db.VarChar(64)
+  /// Hex-encoded SHA-256(`salt + ":" + lower(name)`) digests of the deleted
+  /// account's username, persona names, and preferred names (names only, no prefix).
+  nameHashes           String[] @map("name_hashes")
+  /// Character IDs the deleted account had talked to (memories, conversation_history,
+  /// or memory_facts), excluding unused characters deleted with the account.
+  /// `person:<name>` suppression applies only to these characters; `user:<name>`
+  /// suppression applies to every character.
+  talkedPersonalityIds String[] @default([]) @map("talked_personality_ids")
+  /// Timestamp of account erasure — only episode groups whose oldest text-carrying
+  /// episode predates or equals this timestamp are checked.
+  erasedAt             DateTime @default(now()) @map("erased_at")
+  /// Expiry timestamp (`erasedAt + 90 days`); rows past this are ignored at read
+  /// time and hard-deleted by the daily retention sweep.
+  expiresAt            DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("erased_entity_suppressions")
+}
+
 /// Tracks API usage per user for monitoring, billing, and abuse prevention.
 /// Even with BYOK, we track usage to prevent infrastructure abuse.
 /// Row EXISTENCE is deliberate-use evidence for retention (eligibility.ts

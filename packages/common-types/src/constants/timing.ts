@@ -270,6 +270,12 @@ export const CLEANUP_DEFAULTS = {
    * retention job erases it, when FORGOTTEN_MEMORY_ERASE_ENABLED is on.
    */
   DAYS_TO_KEEP_FORGOTTEN_MEMORIES: 30,
+  /**
+   * Days to keep salted name-hash rows written on account deletion so late
+   * fact extraction of other users' pre-deletion episodes does not recreate
+   * erased facts about the deleted user.
+   */
+  DAYS_TO_KEEP_ERASED_ENTITY_SUPPRESSIONS: 90,
   /** Minimum allowed days to keep (1 day) */
   MIN_DAYS: 1,
   /** Maximum allowed days to keep (365 days) */
