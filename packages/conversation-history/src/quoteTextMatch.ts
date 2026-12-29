@@ -54,6 +54,28 @@ function extractEnrichmentDescriptions(raw: unknown): string[] {
   return descriptions;
 }
 
+function extractStoredTexts(record: Record<string, unknown>): string[] {
+  const storedTexts: string[] = [];
+  const content = typeof record.content === 'string' ? record.content.trim() : '';
+  if (content.length > 0) {
+    storedTexts.push(content);
+  }
+  const descriptions = extractEnrichmentDescriptions(record.attachmentEnrichment);
+  if (descriptions.length > 0) {
+    const parts = content.length > 0 ? [content, ...descriptions] : descriptions;
+    storedTexts.push(parts.join('\n'));
+  }
+  return storedTexts;
+}
+
+function readReferencedMessages(messageMetadata: unknown): unknown[] {
+  if (messageMetadata === null || typeof messageMetadata !== 'object') {
+    return [];
+  }
+  const refs = (messageMetadata as Record<string, unknown>).referencedMessages;
+  return Array.isArray(refs) ? refs : [];
+}
+
 function extractStoredEntry(
   entry: unknown,
   deletedIdSet: ReadonlySet<string>
@@ -66,17 +88,23 @@ function extractStoredEntry(
   if (typeof id !== 'string' || !deletedIdSet.has(id)) {
     return null;
   }
-  const storedTexts: string[] = [];
-  const content = typeof record.content === 'string' ? record.content.trim() : '';
-  if (content.length > 0) {
-    storedTexts.push(content);
+  return { discordMessageId: id, storedTexts: extractStoredTexts(record) };
+}
+
+function extractStoredEntryByAuthor(
+  entry: unknown,
+  authorDiscordId: string
+): StoredQuotedReference | null {
+  if (entry === null || typeof entry !== 'object') {
+    return null;
   }
-  const descriptions = extractEnrichmentDescriptions(record.attachmentEnrichment);
-  if (descriptions.length > 0) {
-    const parts = content.length > 0 ? [content, ...descriptions] : descriptions;
-    storedTexts.push(parts.join('\n'));
+  const record = entry as Record<string, unknown>;
+  if (record.authorDiscordId !== authorDiscordId) {
+    return null;
   }
-  return { discordMessageId: id, storedTexts };
+  const discordMessageId =
+    typeof record.discordMessageId === 'string' ? record.discordMessageId : '';
+  return { discordMessageId, storedTexts: extractStoredTexts(record) };
 }
 
 /**
@@ -88,16 +116,32 @@ export function extractQuotedReferences(
   messageMetadata: unknown,
   deletedIdSet: ReadonlySet<string>
 ): StoredQuotedReference[] {
-  if (messageMetadata === null || typeof messageMetadata !== 'object') {
-    return [];
+  const matched: StoredQuotedReference[] = [];
+  for (const entry of readReferencedMessages(messageMetadata)) {
+    const parsed = extractStoredEntry(entry, deletedIdSet);
+    if (parsed !== null) {
+      matched.push(parsed);
+    }
   }
-  const refs = (messageMetadata as Record<string, unknown>).referencedMessages;
-  if (!Array.isArray(refs)) {
+  return matched;
+}
+
+/**
+ * Extract stored quote snapshots authored by `authorDiscordId` from a quoting
+ * row's `message_metadata.referencedMessages` JSONB blob before
+ * `removeStoredQuotesByAuthor` strips them. Returns `[]` when `authorDiscordId`
+ * is empty. Pinned in `quoteTextMatch.test.ts`.
+ */
+export function extractQuotedReferencesByAuthor(
+  messageMetadata: unknown,
+  authorDiscordId: string
+): StoredQuotedReference[] {
+  if (authorDiscordId.length === 0) {
     return [];
   }
   const matched: StoredQuotedReference[] = [];
-  for (const entry of refs) {
-    const parsed = extractStoredEntry(entry, deletedIdSet);
+  for (const entry of readReferencedMessages(messageMetadata)) {
+    const parsed = extractStoredEntryByAuthor(entry, authorDiscordId);
     if (parsed !== null) {
       matched.push(parsed);
     }

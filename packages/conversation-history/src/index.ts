@@ -49,6 +49,12 @@ export { ConversationRetentionService } from './ConversationRetentionService.js'
 export { ConversationSyncService } from './ConversationSyncService.js';
 export { propagateDeletionToFacts } from './memoryDeletionPropagation.js';
 export { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
+export { type QuoteCutResult } from './cutQuotedTextFromMemories.js';
+export {
+  stripAuthorQuotesInTx,
+  cutAuthorQuotesAfterCommit,
+  type StrippedAuthorQuotes,
+} from './clearAuthorQuotes.js';
 export { eraseForgottenMemories } from './forgottenMemoryErase.js';
 export { findUsableAssistantSummariesByTriggerIds } from './assistantSummaryLookup.js';
 export { findImmediateTriggerRow, triggerMemoryExists } from './legacyIncognitoEvidence.js';

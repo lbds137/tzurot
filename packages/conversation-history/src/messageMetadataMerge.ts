@@ -291,6 +291,161 @@ export async function removeStoredQuotes(
   `;
 }
 
+type RawExecuteTx = Pick<Prisma.TransactionClient, '$executeRaw'>;
+
+function hasAuthorTarget(rowIds: readonly string[], authorDiscordId: string): boolean {
+  return rowIds.length > 0 && authorDiscordId.length > 0;
+}
+
+/** Row IDs partitioned by whether they quote or forward the departed author. */
+export interface AuthorMetadataRows {
+  readonly quotingIds: string[];
+  readonly forwardedIds: string[];
+}
+
+/**
+ * Find `conversation_history` row ids whose `message_metadata` either quotes
+ * `authorDiscordId` (`referencedMessages[].authorDiscordId`) or attributes a
+ * forward to `authorDiscordId` (`forwardedFrom.authorId`) in ONE table scan.
+ *
+ * Unbounded in time (account deletion clears older surviving rows too) and
+ * unscoped by channel, persona, personality, or `deleted_at`. Empty
+ * `authorDiscordId` returns empty arrays with no query. Pinned in
+ * `messageMetadataMerge.test.ts` and `AccountDeletionService.component.test.ts`.
+ */
+export async function findRowsWithAuthorMetadata(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  authorDiscordId: string
+): Promise<AuthorMetadataRows> {
+  if (authorDiscordId.length === 0) {
+    return { quotingIds: [], forwardedIds: [] };
+  }
+
+  const rows = await tx.$queryRaw<{ id: string; hasQuote: boolean; hasForward: boolean }[]>`
+    SELECT id, has_quote AS "hasQuote", has_forward AS "hasForward"
+    FROM (
+      SELECT
+        id,
+        CASE
+          WHEN jsonb_typeof(message_metadata) = 'object'
+           AND jsonb_typeof(message_metadata -> 'referencedMessages') = 'array'
+          THEN EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(message_metadata -> 'referencedMessages') AS elem
+            WHERE (elem ->> 'authorDiscordId') = ${authorDiscordId}
+          )
+          ELSE false
+        END AS has_quote,
+        CASE
+          WHEN jsonb_typeof(message_metadata) = 'object'
+           AND jsonb_typeof(message_metadata -> 'forwardedFrom') = 'object'
+          THEN (message_metadata -> 'forwardedFrom' ->> 'authorId') = ${authorDiscordId}
+          ELSE false
+        END AS has_forward
+      FROM conversation_history
+    ) matched
+    WHERE has_quote OR has_forward
+  `;
+
+  const quotingIds: string[] = [];
+  const forwardedIds: string[] = [];
+  for (const row of rows) {
+    if (row.hasQuote) {
+      quotingIds.push(row.id);
+    }
+    if (row.hasForward) {
+      forwardedIds.push(row.id);
+    }
+  }
+  return { quotingIds, forwardedIds };
+}
+
+/**
+ * Remove stored quote entries whose `authorDiscordId` equals `authorDiscordId`
+ * from `message_metadata.referencedMessages` across `rowIds` in one UPDATE.
+ *
+ * Preserves original order and entries missing `authorDiscordId`, drops
+ * `'referencedMessages'` when no entry remains while keeping sibling keys, and
+ * bumps `updated_at = NOW()` for sync-tracked LWW. Returns `0` with no query on
+ * empty inputs. Pinned in `messageMetadataMerge.test.ts` and
+ * `AccountDeletionService.component.test.ts`.
+ */
+export async function removeStoredQuotesByAuthor(
+  tx: RawExecuteTx,
+  rowIds: string[],
+  authorDiscordId: string
+): Promise<number> {
+  if (!hasAuthorTarget(rowIds, authorDiscordId)) {
+    return 0;
+  }
+
+  return tx.$executeRaw`
+    WITH matched AS MATERIALIZED (
+      SELECT id, message_metadata
+      FROM conversation_history
+      WHERE id = ANY(${rowIds}::uuid[])
+        AND CASE
+              WHEN jsonb_typeof(message_metadata) = 'object'
+               AND jsonb_typeof(message_metadata -> 'referencedMessages') = 'array'
+              THEN EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements(message_metadata -> 'referencedMessages') AS elem
+                WHERE (elem ->> 'authorDiscordId') = ${authorDiscordId}
+              )
+              ELSE false
+            END
+    ),
+    filtered AS (
+      SELECT
+        m.id,
+        (
+          SELECT jsonb_agg(e.elem ORDER BY e.ord)
+          FROM jsonb_array_elements(m.message_metadata -> 'referencedMessages') WITH ORDINALITY AS e(elem, ord)
+          WHERE NOT COALESCE((e.elem ->> 'authorDiscordId') = ${authorDiscordId}, false)
+        ) AS remaining
+      FROM matched m
+    )
+    UPDATE conversation_history ch
+    SET message_metadata = CASE
+          WHEN f.remaining IS NULL THEN ch.message_metadata - 'referencedMessages'
+          ELSE jsonb_set(ch.message_metadata, '{referencedMessages}', f.remaining)
+        END,
+        updated_at = NOW()
+    FROM filtered f
+    WHERE ch.id = f.id
+  `;
+}
+
+/**
+ * Remove `forwardedFrom` from `message_metadata` on matching `rowIds` where
+ * `forwardedFrom.authorId` equals `authorDiscordId`, preserving `isForwarded`
+ * and all sibling keys and bumping `updated_at = NOW()`. Returns `0` with no
+ * query on empty inputs. Pinned in `messageMetadataMerge.test.ts` and
+ * `AccountDeletionService.component.test.ts`.
+ */
+export async function clearForwardedOriginByAuthor(
+  tx: RawExecuteTx,
+  rowIds: string[],
+  authorDiscordId: string
+): Promise<number> {
+  if (!hasAuthorTarget(rowIds, authorDiscordId)) {
+    return 0;
+  }
+
+  return tx.$executeRaw`
+    UPDATE conversation_history
+    SET message_metadata = message_metadata - 'forwardedFrom',
+        updated_at = NOW()
+    WHERE id = ANY(${rowIds}::uuid[])
+      AND CASE
+            WHEN jsonb_typeof(message_metadata) = 'object'
+             AND jsonb_typeof(message_metadata -> 'forwardedFrom') = 'object'
+            THEN (message_metadata -> 'forwardedFrom' ->> 'authorId') = ${authorDiscordId}
+            ELSE false
+          END
+  `;
+}
+
 /**
  * Remove `proxyRepostDeferral` from `message_metadata` on the named rows in
  * one UPDATE, bumping `updated_at = NOW()` for cross-environment LWW sync.
