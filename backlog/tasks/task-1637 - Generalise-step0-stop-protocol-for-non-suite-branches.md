@@ -1,7 +1,8 @@
 ---
 id: TASK-1637
 title: Generalise .claude/cloud/step0.md stop protocol for non-suite branches
-status: Done
+status: Merged
+merged_into: TASK-1894
 assignee: []
 created_date: '2026-12-03T16:59:30Z'
 updated_date: '2026-12-23T06:39:36Z'

@@ -3,7 +3,8 @@ id: TASK-1129
 title: >-
   characters:import mirrors two cross-package facts without a pin: the
   list-route caps and the UserService username guard
-status: Done
+status: Merged
+merged_into: TASK-1874
 assignee: []
 created_date: '2026-09-27 18:01'
 updated_date: '2026-12-23T06:32:20Z'

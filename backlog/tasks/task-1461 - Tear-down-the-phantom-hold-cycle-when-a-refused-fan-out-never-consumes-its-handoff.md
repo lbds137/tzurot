@@ -3,7 +3,8 @@ id: TASK-1461
 title: >-
   Tear down the phantom hold cycle when a refused fan-out never consumes its
   handoff
-status: Done
+status: Merged
+merged_into: TASK-1883
 assignee: []
 created_date: '2026-11-19T06:40:00Z'
 updated_date: '2026-12-23T06:36:08Z'

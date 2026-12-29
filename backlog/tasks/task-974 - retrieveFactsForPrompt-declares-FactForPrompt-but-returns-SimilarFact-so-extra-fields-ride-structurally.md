@@ -3,7 +3,8 @@ id: TASK-974
 title: >-
   retrieveFactsForPrompt declares FactForPrompt but returns SimilarFact, so
   extra fields ride structurally
-status: Done
+status: Merged
+merged_into: TASK-992
 assignee: []
 created_date: '2026-09-14 01:32'
 updated_date: '2026-09-16 18:11'

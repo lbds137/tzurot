@@ -3,7 +3,8 @@ id: TASK-1139
 title: >-
   Nested dispatch contract: the inner worker never runs a heavy gate while the
   orchestrator does
-status: Done
+status: Merged
+merged_into: TASK-1893
 assignee: []
 created_date: '2026-09-27 22:38'
 updated_date: '2026-12-23T06:39:21Z'

@@ -3,7 +3,8 @@ id: TASK-1189
 title: >-
   Reasoning-model detection misses GLM-5.x, so maxTokens is not scaled by the
   thinking level
-status: Done
+status: Merged
+merged_into: TASK-1898
 assignee: []
 created_date: '2026-10-07 15:45'
 updated_date: '2026-12-23T06:40:50Z'

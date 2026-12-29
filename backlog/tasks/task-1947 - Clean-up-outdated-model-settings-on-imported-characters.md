@@ -1,7 +1,8 @@
 ---
 id: TASK-1947
 title: Clean up outdated model settings on imported characters
-status: Ruled Out
+status: Merged
+merged_into: TASK-1624
 assignee: []
 created_date: '2026-12-24T19:18:03Z'
 updated_date: '2026-12-24T19:21:10Z'

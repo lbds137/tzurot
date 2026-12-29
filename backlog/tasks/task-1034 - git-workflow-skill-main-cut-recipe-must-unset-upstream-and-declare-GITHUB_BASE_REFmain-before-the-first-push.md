@@ -3,7 +3,8 @@ id: TASK-1034
 title: >-
   git-workflow skill: main-cut recipe must unset upstream and declare
   GITHUB_BASE_REF=main before the first push
-status: Done
+status: Merged
+merged_into: TASK-1875
 assignee: []
 created_date: '2026-09-21 15:36'
 updated_date: '2026-12-23T06:32:35Z'

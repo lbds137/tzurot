@@ -3,7 +3,8 @@ id: TASK-1124
 title: >-
   Plain-webm reference path: make the voice promotion and transcript guards
   self-contained
-status: Done
+status: Merged
+merged_into: TASK-1879
 assignee: []
 created_date: '2026-09-27 13:22'
 updated_date: '2026-12-23T06:34:14Z'

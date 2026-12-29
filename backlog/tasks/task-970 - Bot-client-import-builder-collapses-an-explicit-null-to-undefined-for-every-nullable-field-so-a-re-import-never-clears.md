@@ -3,7 +3,8 @@ id: TASK-970
 title: >-
   Bot-client import builder collapses an explicit null to undefined for every
   nullable field, so a re-import never clears
-status: Done
+status: Merged
+merged_into: TASK-1873
 assignee: []
 created_date: '2026-09-13 21:39'
 updated_date: '2026-12-23T06:31:59Z'

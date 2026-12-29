@@ -3,7 +3,8 @@ id: TASK-1448
 title: >-
   diagnosticCost residue from the PR 2762 final reviews (log wording, test
   overlap, -1 tier overlay)
-status: Done
+status: Merged
+merged_into: TASK-1882
 assignee: []
 created_date: '2026-11-17T23:52:00Z'
 updated_date: '2026-12-23T06:35:45Z'

@@ -3,7 +3,8 @@ id: TASK-1272
 title: >-
   removed-identifier-sweep precision: cap recall vs local consts, .md prose
   extraction, probe/doc riders
-status: Done
+status: Merged
+merged_into: TASK-1892
 assignee: []
 created_date: '2026-10-23 23:41'
 updated_date: '2026-12-23T06:39:01Z'

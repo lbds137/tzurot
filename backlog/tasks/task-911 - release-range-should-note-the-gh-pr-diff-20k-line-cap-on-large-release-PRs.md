@@ -1,7 +1,8 @@
 ---
 id: TASK-911
 title: 'release:range should note the gh pr diff 20k-line cap on large release PRs'
-status: Done
+status: Merged
+merged_into: TASK-1875
 assignee: []
 created_date: '2026-09-07 22:05'
 updated_date: '2026-12-23T06:32:35Z'

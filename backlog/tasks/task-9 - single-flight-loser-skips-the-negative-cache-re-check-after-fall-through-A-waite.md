@@ -1,7 +1,8 @@
 ---
 id: TASK-9
 title: 'Vision single-flight loser: re-check negative cache after fall-through'
-status: Done
+status: Merged
+merged_into: TASK-1876
 assignee: []
 created_date: '2026-07-12 00:00'
 updated_date: '2026-12-23T06:33:00Z'

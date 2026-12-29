@@ -3,7 +3,8 @@ id: TASK-1190
 title: >-
   tzurot-git-workflow still names session-per-release as the owners preferred
   cadence
-status: Done
+status: Merged
+merged_into: TASK-1875
 assignee: []
 created_date: '2026-10-08 13:16'
 updated_date: '2026-12-23T06:32:35Z'

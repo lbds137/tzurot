@@ -1,7 +1,8 @@
 ---
 id: TASK-1530
 title: Log why a z.ai promotion has no OpenRouter fallback on the promotion info line
-status: Done
+status: Merged
+merged_into: TASK-1895
 assignee: []
 created_date: '2026-11-24T14:30:00Z'
 updated_date: '2026-12-23T06:39:51Z'

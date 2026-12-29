@@ -1,7 +1,8 @@
 ---
 id: TASK-1635
 title: Extract shared coalescing-hold test fixtures module
-status: Done
+status: Merged
+merged_into: TASK-1883
 assignee: []
 created_date: '2026-12-03T05:47:00Z'
 updated_date: '2026-12-23T06:36:08Z'

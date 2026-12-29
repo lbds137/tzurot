@@ -3,7 +3,8 @@ id: TASK-1531
 title: >-
   Make the ModelCapabilityChecker free-suffix strip and capability cache
   case-consistent
-status: Done
+status: Merged
+merged_into: TASK-1896
 assignee: []
 created_date: '2026-11-24T14:30:00Z'
 updated_date: '2026-12-23T06:40:15Z'

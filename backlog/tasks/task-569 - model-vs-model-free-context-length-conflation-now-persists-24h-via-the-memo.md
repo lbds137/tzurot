@@ -1,7 +1,8 @@
 ---
 id: TASK-569
 title: 'model vs model:free context-length conflation now persists 24h via the memo'
-status: Done
+status: Merged
+merged_into: TASK-1896
 assignee: []
 created_date: '2026-08-12 22:38'
 updated_date: '2026-12-23T06:40:15Z'

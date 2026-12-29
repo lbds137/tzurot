@@ -3,7 +3,8 @@ id: TASK-874
 title: >-
   Three structurally identical vision cache-key option types should share one
   exported definition
-status: Done
+status: Merged
+merged_into: TASK-1876
 assignee: []
 created_date: '2026-09-03 02:09'
 updated_date: '2026-12-23T06:33:00Z'

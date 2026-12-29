@@ -1,7 +1,8 @@
 ---
 id: TASK-1710
 title: Pin LLMInvoker model-cache growth under per-N affordable retries
-status: Done
+status: Merged
+merged_into: TASK-1890
 assignee: []
 created_date: '2026-12-09T00:29:21Z'
 updated_date: '2026-12-23T06:38:29Z'

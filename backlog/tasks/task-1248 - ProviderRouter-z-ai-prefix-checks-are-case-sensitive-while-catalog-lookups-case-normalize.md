@@ -3,7 +3,8 @@ id: TASK-1248
 title: >-
   ProviderRouter z-ai/ prefix checks are case-sensitive while catalog lookups
   case-normalize
-status: Done
+status: Merged
+merged_into: TASK-1895
 assignee: []
 created_date: '2026-10-18 23:32'
 updated_date: '2026-12-23T06:39:51Z'

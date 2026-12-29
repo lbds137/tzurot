@@ -1,7 +1,8 @@
 ---
 id: TASK-1191
 title: ProviderRouter z.ai key check reads a bare vi.fn() undefined as a key
-status: Done
+status: Merged
+merged_into: TASK-1895
 assignee: []
 created_date: '2026-10-08 14:57'
 updated_date: '2026-12-23T06:39:51Z'

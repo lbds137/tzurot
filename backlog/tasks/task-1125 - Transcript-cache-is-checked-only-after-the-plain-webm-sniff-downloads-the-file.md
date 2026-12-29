@@ -1,7 +1,8 @@
 ---
 id: TASK-1125
 title: Transcript cache is checked only after the plain-webm sniff downloads the file
-status: Done
+status: Merged
+merged_into: TASK-1879
 assignee: []
 created_date: '2026-09-27 13:22'
 updated_date: '2026-12-23T06:34:14Z'

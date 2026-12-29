@@ -1,7 +1,8 @@
 ---
 id: TASK-1464
 title: Sweep doc-66 hold-registry headers and comments to the shipped behavior
-status: Done
+status: Merged
+merged_into: TASK-1883
 assignee: []
 created_date: '2026-11-19T06:40:00Z'
 updated_date: '2026-12-23T06:36:08Z'

@@ -3,7 +3,8 @@ id: TASK-1434
 title: >-
   Vision negative cache stores key-bound failures that no live path reads;
   describeImage skipNegativeCache=false default is test-only
-status: Done
+status: Merged
+merged_into: TASK-1876
 assignee: []
 created_date: '2026-11-17T03:29:00Z'
 updated_date: '2026-12-23T06:33:00Z'

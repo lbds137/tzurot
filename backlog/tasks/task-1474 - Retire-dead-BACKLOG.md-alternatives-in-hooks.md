@@ -1,7 +1,8 @@
 ---
 id: TASK-1474
 title: Retire dead BACKLOG.md alternatives in hooks
-status: Done
+status: Merged
+merged_into: TASK-1885
 assignee: []
 created_date: '2026-11-20T04:02:00Z'
 updated_date: '2026-12-23T06:36:43Z'

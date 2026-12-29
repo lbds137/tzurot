@@ -1,7 +1,8 @@
 ---
 id: TASK-1544
 title: parallelRetry tests leak fake timers; tier-count wording; constant name
-status: Done
+status: Merged
+merged_into: TASK-1887
 assignee: []
 created_date: '2026-11-25T15:25:00Z'
 updated_date: '2026-12-23T06:37:20Z'

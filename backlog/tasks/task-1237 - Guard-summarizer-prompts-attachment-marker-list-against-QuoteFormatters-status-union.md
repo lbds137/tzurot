@@ -3,7 +3,8 @@ id: TASK-1237
 title: >-
   Guard summarizer prompt's attachment-marker list against QuoteFormatter's
   status union
-status: Done
+status: Merged
+merged_into: TASK-1877
 assignee: []
 created_date: '2026-10-16 16:51'
 updated_date: '2026-12-23T06:33:20Z'

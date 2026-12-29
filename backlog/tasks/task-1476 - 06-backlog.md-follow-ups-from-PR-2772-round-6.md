@@ -1,7 +1,8 @@
 ---
 id: TASK-1476
 title: 06-backlog.md follow-ups from PR 2772 round 6
-status: Done
+status: Merged
+merged_into: TASK-1885
 assignee: []
 created_date: '2026-11-20T05:54:00Z'
 updated_date: '2026-12-23T06:36:43Z'

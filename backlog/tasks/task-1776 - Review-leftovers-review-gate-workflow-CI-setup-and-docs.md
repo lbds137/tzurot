@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-28T23:56:29Z'
+updated_date: '2026-12-29T00:58:56Z'
 labels:
   - area:ci
   - size:M
@@ -100,4 +100,8 @@ PR #3166 R1 lows (1)-(4) disposed in PR #3172 (b1c9c91b8: (1)-(3) fixed, (4) dec
 PR #3174 R1 lows (PASS 2faa2bf6ff, 0M/4L, claudeCodeReviewSigMatched.test.ts): (1) make definition slice order-independent (Math.min or assert quotaStart < authStart < fnStart); (2) comment column-0 '\n}' assumption in loadZaiFallbackDefinitions; (3) add a pinning case for a quoted number with no colon (e.g. "401", code="429"); (4) follow-up test covering auth-before-quota precedence in zai-fallback-gate caller.
 
 PR #3175 R1 low (PASS 176e15629a, 0M/3L, TASK-2014): (2) add a test in workflow-job-contexts.test.ts (or sibling) failing on any remote uses: line not pinned to a 40-hex SHA so ci.yml/weekly-audit.yml cannot regress. (Low 1 covered by live gh api dereference verification pre-push; low 3 informational Dependabot tradeoff.)
+
+PR #3176 round 1 (PASS, 5 lows): (1) verify backlog.md CLI preserves merged_into: through task edit/archive and document hand-edit exception in 06-backlog.md; (2) distinct lint error message for non-string merged_into: (and optional TASK-N format check); (3) fix TrackerTask.mergedInto JSDoc and consider making field required (string | null); (4) document or check target status / archived Merged chain in backlogMergedChecks.ts; (5) reword cycle error for nodes leading into a cycle and assert all 3 entries in that test.
+
+Note (PR #3176 post-merge): verified backlog.md v1.57.4 task edit preserves merged_into: (moves it to end of frontmatter on TASK-2013); archive path still unchecked.
 <!-- SECTION:NOTES:END -->

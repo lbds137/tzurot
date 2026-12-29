@@ -1,7 +1,8 @@
 ---
 id: TASK-1716
 title: Expose the resolved max_tokens on ChatModelResult for the 402 affordable retry
-status: Done
+status: Merged
+merged_into: TASK-1890
 assignee: []
 created_date: '2026-12-09T00:37:01Z'
 updated_date: '2026-12-23T06:38:29Z'

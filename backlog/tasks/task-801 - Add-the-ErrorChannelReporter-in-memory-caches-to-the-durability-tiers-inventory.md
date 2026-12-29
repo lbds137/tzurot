@@ -3,7 +3,8 @@ id: TASK-801
 title: >-
   Add the ErrorChannelReporter in-memory caches to the durability-tiers
   inventory
-status: Done
+status: Merged
+merged_into: TASK-1872
 assignee: []
 created_date: '2026-08-28 22:56'
 updated_date: '2026-12-23T06:31:43Z'

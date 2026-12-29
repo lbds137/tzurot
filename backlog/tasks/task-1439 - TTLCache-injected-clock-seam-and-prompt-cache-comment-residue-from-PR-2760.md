@@ -1,7 +1,8 @@
 ---
 id: TASK-1439
 title: TTLCache injected-clock seam and prompt-cache comment residue from PR 2760
-status: Done
+status: Merged
+merged_into: TASK-1881
 assignee: []
 created_date: '2026-11-17T19:38:00Z'
 updated_date: '2026-12-23T06:35:20Z'

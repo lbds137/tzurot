@@ -1,7 +1,8 @@
 ---
 id: TASK-1714
 title: Pin how the affordable retry interacts with duplicate-detection retries
-status: Done
+status: Merged
+merged_into: TASK-1890
 assignee: []
 created_date: '2026-12-09T00:31:13Z'
 updated_date: '2026-12-23T06:38:29Z'

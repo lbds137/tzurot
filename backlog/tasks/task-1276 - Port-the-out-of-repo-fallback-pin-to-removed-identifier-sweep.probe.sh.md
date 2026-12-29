@@ -1,7 +1,8 @@
 ---
 id: TASK-1276
 title: Port the out-of-repo fallback pin to removed-identifier-sweep.probe.sh
-status: Done
+status: Merged
+merged_into: TASK-1892
 assignee: []
 created_date: '2026-10-24 09:11'
 updated_date: '2026-12-23T06:39:01Z'

@@ -3,7 +3,8 @@ id: TASK-1731
 title: >-
   GLM_THINKING name regex matches glm-4.x only, so GLM 5 ids read as
   non-reasoning by name
-status: Done
+status: Merged
+merged_into: TASK-1898
 assignee: []
 created_date: '2026-12-09T17:39:41Z'
 updated_date: '2026-12-23T06:40:50Z'

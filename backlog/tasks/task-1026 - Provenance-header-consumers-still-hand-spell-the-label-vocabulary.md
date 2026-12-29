@@ -1,7 +1,8 @@
 ---
 id: TASK-1026
 title: Provenance-header consumers still hand-spell the label vocabulary
-status: Done
+status: Merged
+merged_into: TASK-1891
 assignee: []
 created_date: '2026-09-20 19:36'
 updated_date: '2026-12-23T06:38:44Z'

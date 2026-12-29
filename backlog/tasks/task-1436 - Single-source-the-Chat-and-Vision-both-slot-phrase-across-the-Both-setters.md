@@ -1,7 +1,8 @@
 ---
 id: TASK-1436
 title: Single-source the Chat and Vision both-slot phrase across the Both setters
-status: Done
+status: Merged
+merged_into: TASK-1880
 assignee: []
 created_date: '2026-11-17T14:06:00Z'
 updated_date: '2026-12-23T06:34:48Z'

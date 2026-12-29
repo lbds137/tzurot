@@ -3,7 +3,8 @@ id: TASK-1438
 title: >-
   Read promptCacheGate back from the model instance instead of recomputing it at
   log time
-status: Done
+status: Merged
+merged_into: TASK-1881
 assignee: []
 created_date: '2026-11-17T18:58:00Z'
 updated_date: '2026-12-23T06:35:20Z'

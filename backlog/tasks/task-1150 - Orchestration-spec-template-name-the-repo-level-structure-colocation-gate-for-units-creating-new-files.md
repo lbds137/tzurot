@@ -3,7 +3,8 @@ id: TASK-1150
 title: >-
   Orchestration spec template: name the repo-level structure/colocation gate for
   units creating new files
-status: Done
+status: Merged
+merged_into: TASK-1893
 assignee: []
 created_date: '2026-10-01 03:30'
 updated_date: '2026-12-23T06:39:21Z'

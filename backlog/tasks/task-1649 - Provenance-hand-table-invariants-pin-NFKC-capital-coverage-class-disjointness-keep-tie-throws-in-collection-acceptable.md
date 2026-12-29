@@ -3,7 +3,8 @@ id: TASK-1649
 title: >-
   Provenance hand-table invariants: pin NFKC capital coverage, class
   disjointness, keep tie throws in-collection acceptable
-status: Done
+status: Merged
+merged_into: TASK-1886
 assignee: []
 created_date: '2026-12-03T23:29:54Z'
 updated_date: '2026-12-23T06:37:00Z'

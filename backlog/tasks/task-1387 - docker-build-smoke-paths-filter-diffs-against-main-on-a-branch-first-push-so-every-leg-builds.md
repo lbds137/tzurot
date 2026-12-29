@@ -3,7 +3,8 @@ id: TASK-1387
 title: >-
   docker-build-smoke paths-filter diffs against main on a branch first push, so
   every leg builds
-status: Done
+status: Merged
+merged_into: TASK-1889
 assignee: []
 created_date: '2026-11-10T14:23:00Z'
 updated_date: '2026-12-23T06:38:09Z'

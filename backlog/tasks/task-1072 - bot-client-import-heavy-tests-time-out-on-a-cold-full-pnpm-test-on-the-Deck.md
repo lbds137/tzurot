@@ -1,7 +1,8 @@
 ---
 id: TASK-1072
 title: bot-client import-heavy tests time out on a cold full pnpm test on the Deck
-status: Done
+status: Merged
+merged_into: TASK-1884
 assignee: []
 created_date: '2026-09-24 02:52'
 updated_date: '2026-12-23T06:36:27Z'

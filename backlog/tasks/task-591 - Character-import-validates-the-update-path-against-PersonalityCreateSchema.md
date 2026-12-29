@@ -1,7 +1,8 @@
 ---
 id: TASK-591
 title: Character import validates the update path against PersonalityCreateSchema
-status: Done
+status: Merged
+merged_into: TASK-1873
 assignee: []
 created_date: '2026-08-13 18:56'
 updated_date: '2026-12-23T06:31:59Z'

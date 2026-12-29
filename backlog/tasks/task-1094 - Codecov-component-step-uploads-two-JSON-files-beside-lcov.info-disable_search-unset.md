@@ -3,7 +3,8 @@ id: TASK-1094
 title: >-
   Codecov component step uploads two JSON files beside lcov.info (disable_search
   unset)
-status: Done
+status: Merged
+merged_into: TASK-1888
 assignee: []
 created_date: '2026-09-25 01:23'
 updated_date: '2026-12-23T06:37:41Z'

@@ -1,7 +1,8 @@
 ---
 id: TASK-1640
 title: 'PR #2879 round-6 review remainder: Cloud-dispatch prose fixes'
-status: Done
+status: Merged
+merged_into: TASK-1894
 assignee: []
 created_date: '2026-12-03T19:36:53Z'
 updated_date: '2026-12-23T06:39:36Z'

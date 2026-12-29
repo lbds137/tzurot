@@ -1,7 +1,8 @@
 ---
 id: TASK-583
 title: Collapse the dedup reserve SET-then-GET into one atomic SET NX EX GET
-status: Done
+status: Merged
+merged_into: TASK-1899
 assignee: []
 created_date: '2026-08-13 11:14'
 updated_date: '2026-12-23T06:31:26Z'

@@ -1,7 +1,8 @@
 ---
 id: TASK-582
 title: AIRoutes.component.test.ts mocks a deduplicationCache shape that never existed
-status: Done
+status: Merged
+merged_into: TASK-1899
 assignee: []
 created_date: '2026-08-13 11:13'
 updated_date: '2026-12-23T06:31:26Z'

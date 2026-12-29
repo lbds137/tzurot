@@ -1,7 +1,8 @@
 ---
 id: TASK-15
 title: 'release:finalize prerelease-sweep follow-ups (doc sync)'
-status: Done
+status: Merged
+merged_into: TASK-1875
 assignee: []
 created_date: '2026-07-12 00:00'
 updated_date: '2026-12-23T06:32:35Z'

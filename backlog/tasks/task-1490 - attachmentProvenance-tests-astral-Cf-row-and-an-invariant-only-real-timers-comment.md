@@ -3,7 +3,8 @@ id: TASK-1490
 title: >-
   attachmentProvenance tests: astral Cf row and an invariant-only real-timers
   comment
-status: Done
+status: Merged
+merged_into: TASK-1886
 assignee: []
 created_date: '2026-11-21T03:31:00Z'
 updated_date: '2026-12-23T06:37:00Z'

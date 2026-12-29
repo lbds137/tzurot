@@ -3,7 +3,8 @@ id: TASK-1713
 title: >-
   Skip the wasted off-thinking retry for always-reasoning models below the
   minimal cap
-status: Done
+status: Merged
+merged_into: TASK-1890
 assignee: []
 created_date: '2026-12-09T00:30:50Z'
 updated_date: '2026-12-23T06:38:29Z'

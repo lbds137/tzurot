@@ -3,7 +3,8 @@ id: TASK-1351
 title: >-
   Summarize report diagnosability residue - denominator note and cross-service
   JSDoc pointer
-status: Done
+status: Merged
+merged_into: TASK-1878
 assignee: []
 created_date: '2026-11-04T18:47:00Z'
 updated_date: '2026-12-23T06:33:45Z'

@@ -3,7 +3,8 @@ id: TASK-1352
 title: >-
   Summarize round-8 review residue - seam assertion on the new query and dead
   re-admission wording
-status: Done
+status: Merged
+merged_into: TASK-1878
 assignee: []
 created_date: '2026-11-04T18:59:00Z'
 updated_date: '2026-12-23T06:33:45Z'

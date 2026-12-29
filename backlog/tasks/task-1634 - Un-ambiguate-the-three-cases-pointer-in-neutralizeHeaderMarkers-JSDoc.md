@@ -1,7 +1,8 @@
 ---
 id: TASK-1634
 title: Un-ambiguate the three-cases pointer in neutralizeHeaderMarkers JSDoc
-status: Done
+status: Merged
+merged_into: TASK-1886
 assignee: []
 created_date: '2026-12-03T05:35:58Z'
 updated_date: '2026-12-23T06:37:00Z'

@@ -1,7 +1,8 @@
 ---
 id: TASK-1340
 title: 'tracker:commit: AD/RD entries, shared porcelain parser, accurate refusal names'
-status: Done
+status: Merged
+merged_into: TASK-1897
 assignee: []
 created_date: '2026-11-02T05:54:00Z'
 updated_date: '2026-12-23T06:40:32Z'

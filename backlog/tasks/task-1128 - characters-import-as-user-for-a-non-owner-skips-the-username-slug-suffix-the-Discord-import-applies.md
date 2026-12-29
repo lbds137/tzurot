@@ -3,7 +3,8 @@ id: TASK-1128
 title: >-
   characters:import --as-user for a non-owner skips the -username slug suffix
   the Discord import applies
-status: Done
+status: Merged
+merged_into: TASK-1874
 assignee: []
 created_date: '2026-09-27 14:55'
 updated_date: '2026-12-23T06:32:20Z'

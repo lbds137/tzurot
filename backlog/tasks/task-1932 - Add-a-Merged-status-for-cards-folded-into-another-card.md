@@ -1,11 +1,10 @@
 ---
 id: TASK-1932
 title: Add a Merged status for cards folded into another card
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-24T02:26:07Z'
-updated_date: '2026-12-29T00:10:00Z'
+updated_date: '2026-12-29T00:58:09Z'
 labels:
   - area:tooling
   - size:S
@@ -31,3 +30,9 @@ Acceptance:
 - The lint fails a Merged card whose merged_into is missing or names no card.
 - Cards already closed because they were folded into another are switched to Merged.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3176 (e2fcda7e4): added Merged status to backlog.config.yml, excluded Merged from openTasks(), added checkMergedTasks() for merged_into validation, updated backlog/posture rules, and relabeled 73 previously folded cards to Merged.
+<!-- SECTION:NOTES:END -->

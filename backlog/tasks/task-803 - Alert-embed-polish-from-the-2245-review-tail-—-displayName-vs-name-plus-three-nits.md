@@ -3,7 +3,8 @@ id: TASK-803
 title: >-
   Alert-embed polish from the #2245 review tail — displayName vs name, plus
   three nits
-status: Done
+status: Merged
+merged_into: TASK-1872
 assignee: []
 created_date: '2026-08-28 23:24'
 updated_date: '2026-12-23T06:31:43Z'

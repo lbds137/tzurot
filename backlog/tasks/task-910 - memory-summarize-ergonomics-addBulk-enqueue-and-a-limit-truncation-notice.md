@@ -1,7 +1,8 @@
 ---
 id: TASK-910
 title: 'memory:summarize ergonomics: addBulk enqueue and a --limit truncation notice'
-status: Done
+status: Merged
+merged_into: TASK-1878
 assignee: []
 created_date: '2026-09-07 21:26'
 updated_date: '2026-12-23T06:33:45Z'

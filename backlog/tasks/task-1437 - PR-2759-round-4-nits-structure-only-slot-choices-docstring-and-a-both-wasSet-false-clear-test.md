@@ -3,7 +3,8 @@ id: TASK-1437
 title: >-
   PR 2759 round-4 nits: structure-only slot-choices docstring and a both +
   wasSet:false clear test
-status: Done
+status: Merged
+merged_into: TASK-1880
 assignee: []
 created_date: '2026-11-17T15:24:00Z'
 updated_date: '2026-12-23T06:34:48Z'

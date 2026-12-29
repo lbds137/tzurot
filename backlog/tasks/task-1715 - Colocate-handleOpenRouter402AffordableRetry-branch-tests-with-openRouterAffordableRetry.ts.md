@@ -3,7 +3,8 @@ id: TASK-1715
 title: >-
   Colocate handleOpenRouter402AffordableRetry branch tests with
   openRouterAffordableRetry.ts
-status: Done
+status: Merged
+merged_into: TASK-1890
 assignee: []
 created_date: '2026-12-09T00:31:38Z'
 updated_date: '2026-12-23T06:38:29Z'

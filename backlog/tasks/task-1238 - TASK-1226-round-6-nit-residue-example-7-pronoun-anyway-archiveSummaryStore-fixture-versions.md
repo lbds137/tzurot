@@ -3,7 +3,8 @@ id: TASK-1238
 title: >-
   TASK-1226 round-6 nit residue: example 7 pronoun + anyway; archiveSummaryStore
   fixture versions
-status: Done
+status: Merged
+merged_into: TASK-1877
 assignee: []
 created_date: '2026-10-16 18:00'
 updated_date: '2026-12-23T06:33:20Z'

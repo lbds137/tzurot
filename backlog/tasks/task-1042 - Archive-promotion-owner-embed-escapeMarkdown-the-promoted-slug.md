@@ -1,7 +1,8 @@
 ---
 id: TASK-1042
 title: 'Archive-promotion owner embed: escapeMarkdown the promoted slug'
-status: Done
+status: Merged
+merged_into: TASK-802
 assignee: []
 created_date: '2026-09-22 13:49'
 labels:
