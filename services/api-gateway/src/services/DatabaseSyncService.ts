@@ -55,7 +55,7 @@ import {
   loadSyncTombstones,
   flushPendingDeletes,
   pruneSyncTombstones,
-  tombstoneKey,
+  tombstoneSaysDelete,
   type PendingDelete,
 } from './sync/utils/syncTombstoneUtils.js';
 import {
@@ -525,39 +525,6 @@ function reconcileDeletedStats(
       tableStat.deleted = (devCounts[tableName] ?? 0) + (prodCounts[tableName] ?? 0);
     }
   }
-}
-
-/**
- * A one-sided row is normally copied to the missing side — UNLESS the
- * generalized deletion ledger says the row was deliberately deleted more
- * recently than it was last written. Then the side still HOLDING the row
- * gets a PendingDelete and the copy is skipped (the "delete presets twice"
- * resurrection killer). A row NEWER than its tombstone was re-created after
- * deletion and wins — it syncs normally and the tombstone goes inert. A
- * missing/non-Date timestamp fails SAFE toward preservation (copy, don't
- * delete). Comparison field mirrors compareTimestamps (updatedAt ?? createdAt).
- */
-function tombstoneSaysDelete(args: {
-  tableName: string;
-  rowKey: string;
-  row: unknown;
-  config: TableSyncConfig;
-  syncTombstones: Map<string, Date>;
-}): boolean {
-  const { tableName, rowKey, row, config, syncTombstones } = args;
-  const deletedAt = syncTombstones.get(tombstoneKey(tableName, rowKey));
-  if (deletedAt === undefined) {
-    return false;
-  }
-  const field = config.updatedAt ?? config.createdAt;
-  if (field === undefined) {
-    return false;
-  }
-  const rowTime = (row as Record<string, unknown>)[field];
-  if (!(rowTime instanceof Date)) {
-    return false;
-  }
-  return deletedAt > rowTime;
 }
 
 /**

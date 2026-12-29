@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { SYNC_CONFIG } from '../config/syncTables.js';
 import {
   loadSyncTombstones,
   flushPendingDeletes,
   pruneSyncTombstones,
   tombstoneKey,
+  tombstoneSaysDelete,
   TOMBSTONE_RETENTION_DAYS,
 } from './syncTombstoneUtils.js';
 
@@ -150,5 +152,112 @@ describe('pruneSyncTombstones', () => {
     ).mock.calls[0][0] as { where: { deletedAt: { lt: Date } } };
     const ageDays = (Date.now() - devArgs.where.deletedAt.lt.getTime()) / 86_400_000;
     expect(Math.round(ageDays)).toBe(TOMBSTONE_RETENTION_DAYS);
+  });
+});
+
+describe('tombstoneSaysDelete', () => {
+  const created = new Date('2026-07-01T00:00:00Z');
+  const deleted = new Date('2026-07-05T00:00:00Z');
+  const updatedAfterDelete = new Date('2026-07-09T00:00:00Z');
+  const recreatedAfterDelete = new Date('2026-07-08T00:00:00Z');
+
+  it.each(['users', 'memory_facts'] as const)(
+    'compares against created_at by default for %s so peer UPDATEs cannot resurrect',
+    tableName => {
+      const syncTombstones = new Map([[tombstoneKey(tableName, U1), deleted]]);
+      const config = SYNC_CONFIG[tableName];
+
+      expect(
+        tombstoneSaysDelete({
+          tableName,
+          rowKey: U1,
+          row: { id: U1, created_at: created, updated_at: updatedAfterDelete },
+          config,
+          syncTombstones,
+        })
+      ).toBe(true);
+
+      expect(
+        tombstoneSaysDelete({
+          tableName,
+          rowKey: U1,
+          row: { id: U1, created_at: recreatedAfterDelete, updated_at: updatedAfterDelete },
+          config,
+          syncTombstones,
+        })
+      ).toBe(false);
+    }
+  );
+
+  it.each(['conversation_history', 'memories'] as const)(
+    'compares against updated_at for %s so backdated re-imports win over older tombstones',
+    tableName => {
+      const syncTombstones = new Map([[tombstoneKey(tableName, U1), deleted]]);
+      const config = SYNC_CONFIG[tableName];
+
+      expect(
+        tombstoneSaysDelete({
+          tableName,
+          rowKey: U1,
+          row: { id: U1, created_at: created, updated_at: updatedAfterDelete },
+          config,
+          syncTombstones,
+        })
+      ).toBe(false);
+
+      expect(
+        tombstoneSaysDelete({
+          tableName,
+          rowKey: U1,
+          row: { id: U1, created_at: created, updated_at: created },
+          config,
+          syncTombstones,
+        })
+      ).toBe(true);
+    }
+  );
+
+  it('fails safe toward preservation on equal tie, missing/non-Date timestamp, or missing tombstone', () => {
+    const syncTombstones = new Map([[tombstoneKey('users', U1), deleted]]);
+
+    expect(
+      tombstoneSaysDelete({
+        tableName: 'users',
+        rowKey: U1,
+        row: { id: U1, created_at: new Date(deleted.getTime()), updated_at: updatedAfterDelete },
+        config: SYNC_CONFIG.users,
+        syncTombstones,
+      })
+    ).toBe(false);
+
+    expect(
+      tombstoneSaysDelete({
+        tableName: 'users',
+        rowKey: U1,
+        row: { id: U1, created_at: '2026-07-01T00:00:00Z' },
+        config: SYNC_CONFIG.users,
+        syncTombstones,
+      })
+    ).toBe(false);
+
+    expect(
+      tombstoneSaysDelete({
+        tableName: 'users',
+        rowKey: U1,
+        row: { id: U1 },
+        config: SYNC_CONFIG.users,
+        syncTombstones,
+      })
+    ).toBe(false);
+
+    expect(
+      tombstoneSaysDelete({
+        tableName: 'users',
+        rowKey: U2,
+        row: { id: U2, created_at: created, updated_at: created },
+        config: SYNC_CONFIG.users,
+        syncTombstones,
+      })
+    ).toBe(false);
   });
 });

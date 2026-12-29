@@ -85,6 +85,18 @@ export interface TableSyncConfig {
    * only list a column that no feature sets back to NULL.
    */
   keepNonNullColumns?: string[];
+  /**
+   * Which timestamp column tombstone comparison (`deleted_at > row[col]`)
+   * checks against a surviving one-sided row. Defaults to `'createdAt'`
+   * (falling back to `updatedAt` when no `createdAt` is configured) so a
+   * peer `UPDATE` that bumps `updated_at` cannot resurrect a deleted row —
+   * only a genuine re-creation (a newer `created_at`) beats the tombstone.
+   *
+   * Set `'updatedAt'` ONLY for tables whose re-creation under a deterministic
+   * PK can carry a backdated historical `created_at` (`conversation_history`
+   * and `memories`, where imports/backfills preserve message timestamps).
+   */
+  tombstoneCompareField?: 'createdAt' | 'updatedAt';
   // NOTE: `deferredFkColumns` was removed in the Ouroboros Insert refactor.
   // Circular and out-of-order FKs are now handled via an explicit
   // `SET CONSTRAINTS <named list> DEFERRED` (using SYNC_DEFERRED_CONSTRAINTS
@@ -274,6 +286,9 @@ export const SYNC_CONFIG: Record<SyncTableName, TableSyncConfig> = {
     // propagate via the sync_tombstone_conversation_history AFTER DELETE
     // trigger, like every other synced table.
     updatedAt: 'updated_at',
+    // Historical imports under deterministic PKs can carry a backdated
+    // created_at, so tombstone comparison checks updated_at.
+    tombstoneCompareField: 'updatedAt',
     uuidColumns: ['id', 'persona_id', 'personality_id'],
     timestampColumns: ['created_at', 'updated_at', 'deleted_at', 'edited_at'],
   },
@@ -284,6 +299,9 @@ export const SYNC_CONFIG: Record<SyncTableName, TableSyncConfig> = {
     // updated_at is genuinely mutated (lock toggles, deletion propagation,
     // content edits) — last-write-wins needs it, not the created_at fallback.
     updatedAt: 'updated_at',
+    // Historical imports/backfills under deterministic PKs can carry a
+    // backdated created_at, so tombstone comparison checks updated_at.
+    tombstoneCompareField: 'updatedAt',
     uuidColumns: [
       'id',
       'persona_id',
@@ -414,3 +432,16 @@ export const SYNC_TABLE_ORDER: SyncTableName[] = [
   'memory_facts',
   'shapes_persona_mappings',
 ];
+
+/**
+ * Resolve the timestamp column used when comparing a sync tombstone against
+ * a surviving one-sided row. Defaults to `createdAt` (falling back to
+ * `updatedAt` if no `createdAt` is configured); tables with
+ * `tombstoneCompareField: 'updatedAt'` check `updatedAt` first.
+ */
+export function resolveTombstoneTimestampColumn(config: TableSyncConfig): string | undefined {
+  if (config.tombstoneCompareField === 'updatedAt') {
+    return config.updatedAt ?? config.createdAt;
+  }
+  return config.createdAt ?? config.updatedAt;
+}

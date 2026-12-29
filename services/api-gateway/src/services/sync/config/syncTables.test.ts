@@ -14,6 +14,7 @@ import {
   SYNC_CONFIG,
   SYNC_TABLE_ORDER,
   EXCLUDED_TABLES,
+  resolveTombstoneTimestampColumn,
   type SyncTableName,
 } from './syncTables.js';
 
@@ -452,6 +453,45 @@ model RealModel {
             `Table "${tableName}" cannot exclude primary key column "${pkCol}"`
           ).not.toContain(pkCol);
         }
+      }
+    });
+  });
+
+  describe('tombstone timestamp configuration', () => {
+    it('opts conversation_history and memories into updated_at for backdated re-imports', () => {
+      expect(resolveTombstoneTimestampColumn(SYNC_CONFIG.conversation_history)).toBe('updated_at');
+      expect(resolveTombstoneTimestampColumn(SYNC_CONFIG.memories)).toBe('updated_at');
+    });
+
+    it('resolves every other synced table to its createdAt column by default', () => {
+      const updatedAtOptIns = new Set<SyncTableName>(['conversation_history', 'memories']);
+      for (const [tableName, config] of Object.entries(SYNC_CONFIG) as [
+        SyncTableName,
+        (typeof SYNC_CONFIG)[SyncTableName],
+      ][]) {
+        if (updatedAtOptIns.has(tableName)) {
+          continue;
+        }
+        expect(config.createdAt, `Table "${tableName}" must define createdAt`).toBeDefined();
+        expect(
+          resolveTombstoneTimestampColumn(config),
+          `Table "${tableName}" should compare tombstones against its createdAt column`
+        ).toBe(config.createdAt);
+      }
+    });
+
+    it('resolves a valid, non-excluded timestamp column for every synced table', () => {
+      for (const [tableName, config] of Object.entries(SYNC_CONFIG)) {
+        const col = resolveTombstoneTimestampColumn(config);
+        expect(col, `Table "${tableName}" must resolve a tombstone timestamp column`).toBeDefined();
+        expect(
+          config.timestampColumns,
+          `Table "${tableName}" tombstone column "${col}" must be in timestampColumns`
+        ).toContain(col);
+        expect(
+          config.excludeColumns ?? [],
+          `Table "${tableName}" tombstone column "${col}" must not be excluded`
+        ).not.toContain(col);
       }
     });
   });

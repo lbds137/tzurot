@@ -17,7 +17,12 @@
 import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { SYNC_TABLE_ORDER, SYNC_CONFIG } from '../config/syncTables.js';
+import {
+  SYNC_TABLE_ORDER,
+  SYNC_CONFIG,
+  resolveTombstoneTimestampColumn,
+  type TableSyncConfig,
+} from '../config/syncTables.js';
 import { assertValidTableName } from './syncValidation.js';
 
 const logger = createLogger('db-sync-tombstones');
@@ -40,6 +45,39 @@ export interface PendingDelete {
  * separator is unambiguous even for composite rowKeys. */
 export function tombstoneKey(tableName: string, rowKey: string): string {
   return `${tableName}|${rowKey}`;
+}
+
+/**
+ * Determine whether a surviving one-sided row should be deleted instead of
+ * copied to the missing side.
+ *
+ * Compares `deletedAt > row[field]` using `resolveTombstoneTimestampColumn(config)`:
+ * `created_at` by default so a peer `UPDATE` that only bumps `updated_at`
+ * cannot resurrect a deleted row, and `updated_at` only for tables whose
+ * re-creation can carry a backdated `created_at`. Equal timestamps and
+ * missing or non-Date values fail safe toward preservation (`false`).
+ */
+export function tombstoneSaysDelete(args: {
+  tableName: string;
+  rowKey: string;
+  row: unknown;
+  config: TableSyncConfig;
+  syncTombstones: Map<string, Date>;
+}): boolean {
+  const { tableName, rowKey, row, config, syncTombstones } = args;
+  const deletedAt = syncTombstones.get(tombstoneKey(tableName, rowKey));
+  if (deletedAt === undefined) {
+    return false;
+  }
+  const field = resolveTombstoneTimestampColumn(config);
+  if (field === undefined) {
+    return false;
+  }
+  const rowTime = (row as Record<string, unknown>)[field];
+  if (!(rowTime instanceof Date)) {
+    return false;
+  }
+  return deletedAt > rowTime;
 }
 
 async function loadFromDb(client: PrismaClient, dbName: string): Promise<Map<string, Date>> {

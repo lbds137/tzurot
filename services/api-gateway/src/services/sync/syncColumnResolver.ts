@@ -10,13 +10,15 @@
  *   is outside the intersection. Clean inserts into the side with extra columns
  *   require those extra columns to be nullable or have a default (otherwise the
  *   flush transaction fails loudly with 23502 and rolls back).
- * - Table present on exactly one side: skip with zero stats and a warning.
+ * - Table present on exactly one side: skip with zero stats and a warning
+ *   (pruning a skipped table's tombstones is safe because the missing side has
+ *   no rows to resurrect unless a creation migration backfills historical rows).
  * - Table missing on both sides: treat introspection as suspect and keep `SELECT *`.
  */
 
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import type { TableSyncConfig } from './config/syncTables.js';
+import { resolveTombstoneTimestampColumn, type TableSyncConfig } from './config/syncTables.js';
 import { VECTOR_SYNC_TABLES, resolveVectorSyncColumns } from './SyncUpsertBuilder.js';
 
 const logger = createLogger('db-sync');
@@ -27,7 +29,7 @@ export interface SyncSchemaColumns {
 }
 
 export type TableColumnResolution =
-  | { kind: 'all' }
+  | { kind: 'all'; warning?: string }
   | { kind: 'columns'; columns: readonly string[]; warning?: string }
   | { kind: 'skip'; warning: string };
 
@@ -86,6 +88,34 @@ export async function loadSkewSchemas(
   return introspectSyncSchemas(devClient, prodClient);
 }
 
+function assertRequiredSyncColumns(
+  tableName: string,
+  config: TableSyncConfig,
+  intersectionSet: ReadonlySet<string>
+): void {
+  const pkCols = typeof config.pk === 'string' ? [config.pk] : config.pk;
+  for (const pkCol of pkCols) {
+    if (!intersectionSet.has(pkCol)) {
+      throw new Error(
+        `Cannot sync table "${tableName}" under allow-schema-skew: primary-key column "${pkCol}" is not present on both databases`
+      );
+    }
+  }
+
+  const requiredTimestampCols = new Set<string>(
+    [config.updatedAt ?? config.createdAt, resolveTombstoneTimestampColumn(config)].filter(
+      (col): col is string => col !== undefined
+    )
+  );
+  for (const timestampCol of requiredTimestampCols) {
+    if (!intersectionSet.has(timestampCol)) {
+      throw new Error(
+        `Cannot sync table "${tableName}" under allow-schema-skew: timestamp column "${timestampCol}" is not present on both databases`
+      );
+    }
+  }
+}
+
 /**
  * Resolve a non-vector table's sync columns during an allowed schema skew.
  */
@@ -98,11 +128,9 @@ export function resolveTableSyncColumns(
   const prodCols = schemas.prod.get(tableName) ?? new Set<string>();
 
   if (devCols.size === 0 && prodCols.size === 0) {
-    logger.warn(
-      { tableName },
-      'schema introspection returned no columns on either side — keeping SELECT *'
-    );
-    return { kind: 'all' };
+    const warning = `${tableName}: schema introspection returned no columns on either side — keeping SELECT *`;
+    logger.warn({ tableName }, warning);
+    return { kind: 'all', warning };
   }
 
   if (devCols.size === 0 || prodCols.size === 0) {
@@ -113,23 +141,7 @@ export function resolveTableSyncColumns(
   }
 
   const intersection = [...devCols].filter(col => prodCols.has(col));
-  const intersectionSet = new Set(intersection);
-
-  const pkCols = typeof config.pk === 'string' ? [config.pk] : config.pk;
-  for (const pkCol of pkCols) {
-    if (!intersectionSet.has(pkCol)) {
-      throw new Error(
-        `Cannot sync table "${tableName}" under allow-schema-skew: primary-key column "${pkCol}" is not present on both databases`
-      );
-    }
-  }
-
-  const timestampCol = config.updatedAt ?? config.createdAt;
-  if (timestampCol !== undefined && !intersectionSet.has(timestampCol)) {
-    throw new Error(
-      `Cannot sync table "${tableName}" under allow-schema-skew: timestamp column "${timestampCol}" is not present on both databases`
-    );
-  }
+  assertRequiredSyncColumns(tableName, config, new Set(intersection));
 
   if (devCols.size === prodCols.size && intersection.length === devCols.size) {
     return { kind: 'all' };
@@ -170,6 +182,9 @@ export function resolveSkewedTableColumns(
       warnings.push(resolution.warning);
     }
     return { skip: false, columns: resolution.columns };
+  }
+  if (resolution.warning !== undefined) {
+    warnings.push(resolution.warning);
   }
   return { skip: false };
 }
