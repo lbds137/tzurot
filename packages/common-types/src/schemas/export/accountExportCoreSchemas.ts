@@ -6,7 +6,8 @@
  * `services/ai-worker/src/jobs/AccountExportFiles.ts` produces). This module
  * covers `personality-directory.json`, `profile.json`, `personas/*.json`,
  * `characters/*.json`, `conversations/*.json`, `memories/*.json`,
- * `facts/*.json`, `feedback.json`, and `usage-summary.json`. The
+ * `facts/*.json`, `pending-memories.json`, `feedback.json`, and
+ * `usage-summary.json`. The
  * config/account/telemetry sections live in sibling modules
  * (`accountExportConfigSchemas.ts`, `accountExportAccountSchemas.ts`);
  * `accountExportManifest.ts` maps each artifact path to the schema that
@@ -277,5 +278,23 @@ export const ExportUsageSummaryRowSchema = z
         tokensOut: z.number().int().nullable(),
       })
       .strict(),
+  })
+  .strict();
+
+// ============================================================================
+// pending-memories.json — array of PendingMemory rows, minus internal retry
+// bookkeeping (`attempts`, `lastAttemptAt`, `error`) omitted by the assembler
+// (`PENDING_MEMORY_EXPORT_OMIT` in `AccountExportQueries.ts`).
+// ============================================================================
+
+export const ExportPendingMemoryRowSchema = z
+  .object({
+    id: z.string(),
+    conversationHistoryId: z.string().nullable(),
+    personaId: z.string(),
+    personalityId: z.string(),
+    text: z.string(),
+    metadata: z.unknown(),
+    createdAt: z.string(),
   })
   .strict();

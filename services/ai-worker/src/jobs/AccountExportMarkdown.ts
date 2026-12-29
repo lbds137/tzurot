@@ -13,8 +13,10 @@ import {
   type ExportConversationRow,
   type ExportMemoryRow,
   type ExportFactRow,
+  type ExportPendingMemoryRow,
   type ExportFeedbackRow,
   type ExportUsageSummaryRow,
+  type PersonalityDirectoryEntry,
 } from './AccountExportAssembler.js';
 
 /** `YYYY-MM-DD HH:MM UTC` — compact and unambiguous for export documents. */
@@ -298,6 +300,29 @@ export function formatFactsMd(characterName: string, rows: ExportFactRow[]): str
     lines.push('', `## ${heading} (${String(sectionRows.length)})`, '');
     lines.push(...sectionRows.map(factBullet));
   }
+  lines.push('');
+  return lines.join('\n');
+}
+
+export function formatPendingMemoriesMd(
+  rows: ExportPendingMemoryRow[],
+  directory: ReadonlyMap<string, PersonalityDirectoryEntry>
+): string {
+  const sorted = [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const lines = ['# Pending Memories', '', `*${String(rows.length)} item(s)*`];
+  sorted.forEach((row, index) => {
+    const entry = directory.get(row.personalityId);
+    const name = entry?.name ?? 'Unknown character';
+    const slug = entry?.slug ?? `unknown-${row.personalityId.slice(0, 8)}`;
+    lines.push(
+      '',
+      `## Pending Memory #${String(index + 1)} — ${formatTimestamp(row.createdAt)}`,
+      '',
+      `**Character:** ${name} (${slug})`,
+      '',
+      row.text
+    );
+  });
   lines.push('');
   return lines.join('\n');
 }

@@ -18,7 +18,13 @@ export type { PersonalityDirectoryEntries };
 const DIRECTORY_PATH = 'personality-directory.json';
 
 /** Fixed `.md` paths that have no per-section `.json` counterpart to derive from. */
-const FIXED_MD_PATHS = new Set(['README.md', 'profile.md', 'feedback.md', 'usage-summary.md']);
+const FIXED_MD_PATHS = new Set([
+  'README.md',
+  'profile.md',
+  'pending-memories.md',
+  'feedback.md',
+  'usage-summary.md',
+]);
 
 /** Per-entity folders — every file under these must be individually expected. */
 const PER_ENTITY_PREFIXES = ['personas/', 'characters/', 'conversations/', 'memories/', 'facts/'];

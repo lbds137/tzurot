@@ -24,10 +24,12 @@ function makeData(overrides: Partial<AccountExportData> = {}): AccountExportData
     conversationHistory: [],
     memories: [],
     facts: [],
+    pendingMemories: [],
     personalityConfigs: [],
     personaHistoryConfigs: [],
     llmConfigs: [],
     ttsConfigs: [],
+    personalAliases: [],
     apiKeyMetadata: [],
     credentialMetadata: [],
     usageSummary: [],
@@ -36,6 +38,7 @@ function makeData(overrides: Partial<AccountExportData> = {}): AccountExportData
     exportJobs: [],
     releaseDeliveries: [],
     shapesMappings: [],
+    guildInfos: [],
     commandEvents: [],
     adminSettings: null,
     ...overrides,
@@ -51,6 +54,8 @@ describe('buildAccountExportFiles', () => {
     expect(files['personality-directory.json']).toBe('[]');
     expect(files['profile.json']).toContain('"username": "alice"');
     expect(files['profile.md']).toContain('# Account Profile');
+    expect(files['pending-memories.json']).toBe('[]');
+    expect(files['pending-memories.md']).toContain('# Pending Memories');
     expect(files['feedback.json']).toBe('[]');
     expect(files['feedback.md']).toContain('# Feedback');
     expect(files['usage-summary.md']).toContain('# Usage Summary');
@@ -60,11 +65,13 @@ describe('buildAccountExportFiles', () => {
       'configs/personality-overrides.json',
       'configs/persona-history.json',
       'configs/user-defaults.json',
+      'configs/aliases.json',
       'account/api-key-metadata.json',
       'account/credential-metadata.json',
       'account/jobs.json',
       'account/release-deliveries.json',
       'account/shapes-mappings.json',
+      'account/server-details.json',
       'telemetry/command-events.json',
     ]) {
       expect(files[jsonOnly]).toBeDefined();
@@ -245,5 +252,55 @@ describe('buildAccountExportFiles', () => {
     expect(files['characters/azura.json']).toContain('"slug": "azura"');
     expect(files['characters/azura.md']).toContain('sea spirit');
     expect(files['README.md']).toContain('**Characters (owned or co-owned):** 1');
+  });
+
+  it('writes populated pending memories, personal aliases, and server details with README counts', () => {
+    const files = buildAccountExportFiles(
+      makeData({
+        personalityDirectory: [{ id: 'char-1', name: 'Azura', slug: 'azura' }],
+        pendingMemories: [
+          {
+            id: 'pm-1',
+            conversationHistoryId: null,
+            personaId: 'persona-1',
+            personalityId: 'char-1',
+            text: 'waiting to embed',
+            metadata: { channelId: 'chan-1' },
+            createdAt: NOW,
+          },
+        ],
+        personalAliases: [
+          {
+            id: 'alias-1',
+            alias: 'az',
+            personalityId: 'char-1',
+            userId: 'user-1',
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+        guildInfos: [
+          {
+            userId: 'user-1',
+            guildId: '700000000000000001',
+            roles: ['Member'],
+            displayColor: '#336699',
+            joinedAt: NOW,
+            observedAt: NOW,
+          },
+        ],
+      })
+    );
+
+    expect(files['pending-memories.json']).toContain('waiting to embed');
+    expect(files['pending-memories.md']).toContain('**Character:** Azura (azura)');
+    expect(files['pending-memories.md']).toContain('waiting to embed');
+    expect(files['configs/aliases.json']).toContain('"alias": "az"');
+    expect(files['configs/aliases.md']).toBeUndefined();
+    expect(files['account/server-details.json']).toContain('700000000000000001');
+    expect(files['account/server-details.md']).toBeUndefined();
+    expect(files['README.md']).toContain('**Pending memories:** 1');
+    expect(files['README.md']).toContain('**Personal aliases:** 1');
+    expect(files['README.md']).toContain('**Server details:** 1');
   });
 });

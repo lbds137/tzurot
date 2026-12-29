@@ -16,6 +16,7 @@ import {
   ExportFactRowSchema,
   ExportFeedbackRowSchema,
   ExportMemoryRowSchema,
+  ExportPendingMemoryRowSchema,
   ExportPersonaSchema,
   ExportProfileSchema,
   ExportUsageSummaryRowSchema,
@@ -23,6 +24,7 @@ import {
 } from './accountExportCoreSchemas.js';
 import {
   ExportLlmConfigRowSchema,
+  ExportPersonalAliasRowSchema,
   ExportTtsConfigRowSchema,
   ExportUserDefaultsSchema,
   ExportUserPersonaHistoryConfigRowSchema,
@@ -33,6 +35,7 @@ import {
   ExportApiKeyMetadataRowSchema,
   ExportCommandEventRowSchema,
   ExportCredentialMetadataRowSchema,
+  ExportGuildInfoRowSchema,
   ExportJobsFileSchema,
   ExportReleaseDeliveryLogRowSchema,
   ExportShapesPersonaMappingRowSchema,
@@ -60,6 +63,8 @@ export const ACCOUNT_EXPORT_FIXED_PATHS: readonly string[] = [
   'personality-directory.json',
   'profile.json',
   'profile.md',
+  'pending-memories.json',
+  'pending-memories.md',
   'feedback.json',
   'feedback.md',
   'usage-summary.json',
@@ -69,11 +74,13 @@ export const ACCOUNT_EXPORT_FIXED_PATHS: readonly string[] = [
   'configs/personality-overrides.json',
   'configs/persona-history.json',
   'configs/user-defaults.json',
+  'configs/aliases.json',
   'account/api-key-metadata.json',
   'account/credential-metadata.json',
   'account/jobs.json',
   'account/release-deliveries.json',
   'account/shapes-mappings.json',
+  'account/server-details.json',
   'telemetry/command-events.json',
 ];
 
@@ -196,6 +203,7 @@ const EXACT_PATH_SCHEMAS: ReadonlyMap<string, ExportContentSchema> = new Map<
 >([
   ['personality-directory.json', PersonalityDirectorySchema],
   ['profile.json', ExportProfileSchema],
+  ['pending-memories.json', z.array(ExportPendingMemoryRowSchema)],
   ['feedback.json', z.array(ExportFeedbackRowSchema)],
   ['usage-summary.json', z.array(ExportUsageSummaryRowSchema)],
   ['configs/llm.json', z.array(ExportLlmConfigRowSchema)],
@@ -203,11 +211,13 @@ const EXACT_PATH_SCHEMAS: ReadonlyMap<string, ExportContentSchema> = new Map<
   ['configs/personality-overrides.json', z.array(ExportUserPersonalityConfigRowSchema)],
   ['configs/persona-history.json', z.array(ExportUserPersonaHistoryConfigRowSchema)],
   ['configs/user-defaults.json', ExportUserDefaultsSchema],
+  ['configs/aliases.json', z.array(ExportPersonalAliasRowSchema)],
   ['account/api-key-metadata.json', z.array(ExportApiKeyMetadataRowSchema)],
   ['account/credential-metadata.json', z.array(ExportCredentialMetadataRowSchema)],
   ['account/jobs.json', ExportJobsFileSchema],
   ['account/release-deliveries.json', z.array(ExportReleaseDeliveryLogRowSchema)],
   ['account/shapes-mappings.json', z.array(ExportShapesPersonaMappingRowSchema)],
+  ['account/server-details.json', z.array(ExportGuildInfoRowSchema)],
   ['telemetry/command-events.json', z.array(ExportCommandEventRowSchema)],
   ['account/admin-settings.json', ExportAdminSettingsSchema],
 ]);

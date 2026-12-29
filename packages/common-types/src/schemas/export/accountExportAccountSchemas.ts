@@ -1,6 +1,6 @@
 /**
- * Account export content schemas — `account/*.json` and
- * `telemetry/command-events.json` sections.
+ * Account export content schemas — `account/*.json` (including
+ * `account/server-details.json`) and `telemetry/command-events.json` sections.
  *
  * Sibling of `accountExportCoreSchemas.ts`; see that module's docstring for
  * the `.strict()` drift-guard rationale and the DateTime/Json serialization
@@ -163,5 +163,20 @@ export const ExportAdminSettingsSchema = z
     freeDefaultTtsConfigId: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
+  })
+  .strict();
+
+// ============================================================================
+// account/server-details.json — array of full UserGuildInfo rows
+// ============================================================================
+
+export const ExportGuildInfoRowSchema = z
+  .object({
+    userId: z.string(),
+    guildId: z.string(),
+    roles: z.array(z.string()),
+    displayColor: z.string().nullable(),
+    joinedAt: z.string().nullable(),
+    observedAt: z.string(),
   })
   .strict();

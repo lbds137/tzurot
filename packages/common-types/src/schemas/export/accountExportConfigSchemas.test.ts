@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ExportLlmConfigRowSchema,
+  ExportPersonalAliasRowSchema,
   ExportTtsConfigRowSchema,
   ExportUserDefaultsSchema,
   ExportUserPersonaHistoryConfigRowSchema,
@@ -99,5 +100,42 @@ describe('accountExportConfigSchemas', () => {
   it('accepts an arbitrary object for user-defaults (set)', () => {
     const result = ExportUserDefaultsSchema.safeParse({ someKey: 'someValue' });
     expect(result.success).toBe(true);
+  });
+
+  it('parses a valid personal alias row', () => {
+    const result = ExportPersonalAliasRowSchema.safeParse({
+      id: 'alias-1',
+      alias: 'az',
+      personalityId: 'char-1',
+      userId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a global alias row with userId: null (global alias guard)', () => {
+    const result = ExportPersonalAliasRowSchema.safeParse({
+      id: 'alias-1',
+      alias: 'az',
+      personalityId: 'char-1',
+      userId: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a personal alias row with an unrecognized key (drift guard)', () => {
+    const result = ExportPersonalAliasRowSchema.safeParse({
+      id: 'alias-1',
+      alias: 'az',
+      personalityId: 'char-1',
+      userId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      extraField: 'unexpected',
+    });
+    expect(result.success).toBe(false);
   });
 });

@@ -25,12 +25,14 @@ function makePrisma(): Record<string, { findMany?: ReturnType<typeof vi.fn> }> {
     conversationHistory: emptyModel(),
     memory: emptyModel(),
     memoryFact: emptyModel(),
+    pendingMemory: emptyModel(),
     shapesPersonaMapping: emptyModel(),
     commandEvent: emptyModel(),
     userPersonalityConfig: emptyModel(),
     userPersonaHistoryConfig: emptyModel(),
     llmConfig: emptyModel(),
     ttsConfig: emptyModel(),
+    personalityAlias: emptyModel(),
     userApiKey: emptyModel(),
     userCredential: emptyModel(),
     usageLog: { groupBy: vi.fn().mockResolvedValue([]) } as never,
@@ -38,6 +40,7 @@ function makePrisma(): Record<string, { findMany?: ReturnType<typeof vi.fn> }> {
     importJob: emptyModel(),
     exportJob: emptyModel(),
     releaseDeliveryLog: emptyModel(),
+    userGuildInfo: emptyModel(),
   };
 }
 
@@ -65,6 +68,9 @@ describe('assembleAccountExport', () => {
       'conversationHistory',
       'memories',
       'facts',
+      'pendingMemories',
+      'personalAliases',
+      'guildInfos',
       'usageSummary',
       'feedback',
       'apiKeyMetadata',
@@ -316,5 +322,67 @@ describe('assembleAccountExport', () => {
         slug: 'unknown-deadbeef',
       },
     ]);
+  });
+
+  it('omits internal retry bookkeeping from pendingMemory fetches and scopes to exported personas', async () => {
+    prisma.persona.findMany?.mockResolvedValue([{ id: 'persona-1' }]);
+
+    await assembleAccountExport(prisma as unknown as PrismaClient, 'user-1');
+
+    const call = prisma.pendingMemory.findMany?.mock.calls[0][0];
+    expect(call.where).toEqual({ personaId: { in: ['persona-1'] } });
+    expect(call.omit).toEqual({
+      attempts: true,
+      lastAttemptAt: true,
+      error: true,
+    });
+  });
+
+  it('queries personalityAlias scoped to userId and userGuildInfo ordered by guildId ascending', async () => {
+    await assembleAccountExport(prisma as unknown as PrismaClient, 'user-1');
+
+    const aliasCall = prisma.personalityAlias.findMany?.mock.calls[0][0];
+    expect(aliasCall.where).toEqual({ userId: 'user-1' });
+
+    const guildCall = prisma.userGuildInfo.findMany?.mock.calls[0][0];
+    expect(guildCall.where).toEqual({ userId: 'user-1' });
+    expect(guildCall.orderBy).toEqual({ guildId: 'asc' });
+  });
+
+  it('includes personalities referenced by personal aliases and pending memories in personalityDirectory', async () => {
+    prisma.persona.findMany?.mockResolvedValue([{ id: 'persona-1' }]);
+    prisma.pendingMemory.findMany?.mockResolvedValue([
+      { id: 'pm-1', personalityId: 'char-from-pending' },
+    ]);
+    prisma.personalityAlias.findMany?.mockResolvedValue([
+      { id: 'alias-1', alias: 'nick', personalityId: 'char-from-alias', userId: 'user-1' },
+    ]);
+    prisma.personality.findMany
+      ?.mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: 'char-from-pending', name: 'Pending Char', slug: 'pending-char' },
+        { id: 'char-from-alias', name: 'Alias Char', slug: 'alias-char' },
+      ]);
+
+    const payload = await assembleAccountExport(prisma as unknown as PrismaClient, 'user-1');
+
+    expect(payload.personalityDirectory).toEqual(
+      expect.arrayContaining([
+        { id: 'char-from-pending', name: 'Pending Char', slug: 'pending-char' },
+        { id: 'char-from-alias', name: 'Alias Char', slug: 'alias-char' },
+      ])
+    );
+  });
+
+  it('discloses held replies, diagnostic logs, preset change notices, account timestamps, and pending-memory retry bookkeeping in EXPORT_NOTES', async () => {
+    const payload = await assembleAccountExport(prisma as unknown as PrismaClient, 'user-1');
+
+    const notes = payload.meta.notes.join(' ');
+    expect(notes).toContain('Pending memories omit internal retry bookkeeping');
+    expect(notes).toContain('Held replies awaiting delivery confirmation');
+    expect(notes).toContain('7-day diagnostic logs');
+    expect(notes).toContain('one-time model-preset change notices');
+    expect(notes).toContain('internal account activity and retention timestamps');
   });
 });

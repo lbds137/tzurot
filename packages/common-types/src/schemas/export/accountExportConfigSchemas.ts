@@ -1,5 +1,6 @@
 /**
- * Account export content schemas — `configs/*.json` sections.
+ * Account export content schemas — `configs/*.json` sections (including
+ * `configs/aliases.json`).
  *
  * Sibling of `accountExportCoreSchemas.ts`; see that module's docstring for
  * the `.strict()` drift-guard rationale and the DateTime/Json serialization
@@ -93,3 +94,19 @@ export const ExportUserPersonaHistoryConfigRowSchema = z
 // ============================================================================
 
 export const ExportUserDefaultsSchema = z.unknown().nullable();
+
+// ============================================================================
+// configs/aliases.json — array of user-scoped PersonalityAlias rows
+// ============================================================================
+
+export const ExportPersonalAliasRowSchema = z
+  .object({
+    id: z.string(),
+    alias: z.string(),
+    personalityId: z.string(),
+    /** Non-nullable by design: global aliases carry a null userId and are excluded from personal exports (pinned in accountExportConfigSchemas.test.ts). */
+    userId: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .strict();

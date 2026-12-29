@@ -5,6 +5,7 @@ import {
   ExportFactRowSchema,
   ExportFeedbackRowSchema,
   ExportMemoryRowSchema,
+  ExportPendingMemoryRowSchema,
   ExportPersonaSchema,
   ExportProfileSchema,
   ExportUsageSummaryRowSchema,
@@ -562,5 +563,51 @@ describe('accountExportCoreSchemas', () => {
       _sum: { tokensIn: 100, tokensOut: null },
     });
     expect(result.success).toBe(true);
+  });
+
+  it('parses a valid pending-memory row without internal retry bookkeeping', () => {
+    const result = ExportPendingMemoryRowSchema.safeParse({
+      id: 'pm-1',
+      conversationHistoryId: 'conv-1',
+      personaId: 'persona-1',
+      personalityId: 'char-1',
+      text: 'Pending conversation snippet.',
+      metadata: { channelId: 'chan-1' },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(result.success).toBe(true);
+
+    const nullableResult = ExportPendingMemoryRowSchema.safeParse({
+      id: 'pm-2',
+      conversationHistoryId: null,
+      personaId: 'persona-1',
+      personalityId: 'char-1',
+      text: 'Pending conversation snippet.',
+      metadata: {},
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(nullableResult.success).toBe(true);
+  });
+
+  it('rejects a pending-memory row carrying internal retry bookkeeping (drift guard)', () => {
+    const base = {
+      id: 'pm-1',
+      conversationHistoryId: null,
+      personaId: 'persona-1',
+      personalityId: 'char-1',
+      text: 'Pending conversation snippet.',
+      metadata: {},
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(ExportPendingMemoryRowSchema.safeParse({ ...base, attempts: 1 }).success).toBe(false);
+    expect(
+      ExportPendingMemoryRowSchema.safeParse({
+        ...base,
+        lastAttemptAt: '2026-01-01T00:05:00.000Z',
+      }).success
+    ).toBe(false);
+    expect(
+      ExportPendingMemoryRowSchema.safeParse({ ...base, error: 'internal retry error' }).success
+    ).toBe(false);
   });
 });
