@@ -1,11 +1,10 @@
 ---
 id: TASK-1980
 title: Apply message edits to memory when they happen, not at the next turn
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T16:45:19Z'
-updated_date: '2026-12-29T07:00:33Z'
+updated_date: '2026-12-29T09:18:31Z'
 labels:
   - area:bot-client
   - size:M
