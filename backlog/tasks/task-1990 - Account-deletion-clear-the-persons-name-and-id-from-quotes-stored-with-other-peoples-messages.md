@@ -3,9 +3,11 @@ id: TASK-1990
 title: >-
   Account deletion: clear the person's name and id from quotes stored with other
   people's messages
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T20:29:52Z'
+updated_date: '2026-12-29T23:33:55Z'
 labels:
   - area:api-gateway
   - size:M
