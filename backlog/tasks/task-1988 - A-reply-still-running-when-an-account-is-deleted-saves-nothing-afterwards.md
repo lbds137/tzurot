@@ -1,11 +1,10 @@
 ---
 id: TASK-1988
 title: A reply still running when an account is deleted saves nothing afterwards
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T20:26:58Z'
-updated_date: '2026-12-29T13:46:01Z'
+updated_date: '2026-12-29T15:25:11Z'
 labels:
   - area:ai-worker
   - size:M
