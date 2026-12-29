@@ -1,10 +1,17 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { DiagnosticCollector } from '../../../../services/DiagnosticCollector.js';
 import { storeDiagnosticLog } from './diagnosticStorage.js';
 
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  debug: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
 vi.mock('@tzurot/common-types/utils/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => mockLogger,
 }));
 
 function collectorWith(payload: object): DiagnosticCollector {
@@ -24,6 +31,10 @@ const PAYLOAD = {
 };
 
 describe('storeDiagnosticLog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('writes the finalized payload with meta fields as columns when user exists (fire-and-forget)', async () => {
     const findUnique = vi.fn().mockResolvedValue({ id: 'u-1' });
     const create = vi.fn().mockResolvedValue({});
@@ -59,9 +70,12 @@ describe('storeDiagnosticLog', () => {
     } as unknown as PrismaClient;
 
     storeDiagnosticLog(prisma, collectorWith(PAYLOAD), 'glm-4.5-air', 'zai-coding');
-    await vi.waitFor(() => expect(findUnique).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() =>
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        { requestId: 'req-1' },
+        'User no longer exists; skipping diagnostic log'
+      )
+    );
 
     expect(findUnique).toHaveBeenCalledWith({
       where: { discordId: 'user-1' },
@@ -81,9 +95,12 @@ describe('storeDiagnosticLog', () => {
     expect(() =>
       storeDiagnosticLog(prisma, collectorWith(PAYLOAD), 'model', 'openrouter')
     ).not.toThrow();
-    await vi.waitFor(() => expect(findUnique).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() =>
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ requestId: 'req-1' }),
+        'Failed to store diagnostic log'
+      )
+    );
 
     expect(create).not.toHaveBeenCalled();
   });

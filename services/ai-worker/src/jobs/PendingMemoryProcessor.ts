@@ -8,6 +8,7 @@
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { deletePendings, isTurnDeleted } from '@tzurot/conversation-history';
+import { dropIfPersonaDeleted, personaExists } from '../services/LongTermMemoryService.js';
 import { type PgvectorMemoryAdapter } from '../services/PgvectorMemoryAdapter.js';
 import { MemoryMetadataSchema } from '../services/PgvectorTypes.js';
 import {
@@ -110,11 +111,7 @@ export class PendingMemoryProcessor {
     const { personaId, personalityId, messageIds } = validationResult.data;
 
     try {
-      const persona = await this.prisma.persona.findUnique({
-        where: { id: personaId },
-        select: { id: true },
-      });
-      if (persona === null) {
+      if (!(await personaExists(this.prisma, personaId))) {
         await deletePendings(this.prisma, { id: pending.id });
         stats.skipped++;
         logger.info(
@@ -156,32 +153,12 @@ export class PendingMemoryProcessor {
       stats.succeeded++;
       logger.debug({ pendingMemoryId: pending.id }, 'Successfully stored pending memory');
     } catch (error) {
-      if (await this.dropIfPersonaDeleted(pending.id, personaId)) {
+      if (await dropIfPersonaDeleted(this.prisma, pending.id, personaId, personalityId, logger)) {
         stats.skipped++;
         return;
       }
       await this.handleStorageFailure(pending, error);
       stats.failed++;
-    }
-  }
-
-  private async dropIfPersonaDeleted(pendingId: string, personaId: string): Promise<boolean> {
-    try {
-      const persona = await this.prisma.persona.findUnique({
-        where: { id: personaId },
-        select: { id: true },
-      });
-      if (persona !== null) {
-        return false;
-      }
-      await deletePendings(this.prisma, { id: pendingId });
-      logger.info(
-        { pendingMemoryId: pendingId, personaId },
-        'Dropped pending memory for a deleted persona'
-      );
-      return true;
-    } catch {
-      return false;
     }
   }
 
