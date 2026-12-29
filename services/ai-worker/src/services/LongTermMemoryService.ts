@@ -131,7 +131,7 @@ export class LongTermMemoryService {
           { pendingMemoryId, personaId, personalityId: personality.id },
           'Pending memory removed concurrently; skipping episode tail'
         );
-        return null;
+        return { memoryIds, pendingIds: [] };
       }
       logger.info(
         { canonScope: memoryMetadata.canonScope, personalityName: personality.name, personaId },
@@ -203,7 +203,7 @@ async function handleStoreFailure(ctx: StoreFailureContext): Promise<StoredInter
 }
 
 /** Check whether the persona row still exists (false after account deletion). */
-async function personaExists(prisma: PrismaClient, personaId: string): Promise<boolean> {
+export async function personaExists(prisma: PrismaClient, personaId: string): Promise<boolean> {
   const persona = await prisma.persona.findUnique({
     where: { id: personaId },
     select: { id: true },
@@ -215,24 +215,25 @@ async function personaExists(prisma: PrismaClient, personaId: string): Promise<b
  * Drop a pending row when its persona has been deleted; fail-safe on transient
  * DB errors (returns false so the caller keeps the pending row for retry).
  */
-async function dropIfPersonaDeleted(
+export async function dropIfPersonaDeleted(
   prisma: PrismaClient,
   pendingMemoryId: string,
   personaId: string,
-  personalityId: string
+  personalityId: string,
+  log: Pick<typeof logger, 'info' | 'debug'> = logger
 ): Promise<boolean> {
   try {
     if (await personaExists(prisma, personaId)) {
       return false;
     }
     await deletePendings(prisma, { id: pendingMemoryId });
-    logger.info(
+    log.info(
       { pendingMemoryId, personaId, personalityId },
       'Dropped pending memory for a deleted persona'
     );
     return true;
   } catch (checkError) {
-    logger.debug(
+    log.debug(
       { err: checkError, pendingMemoryId, personaId, personalityId },
       'Persona check failed during error cleanup; keeping pending memory for retry'
     );

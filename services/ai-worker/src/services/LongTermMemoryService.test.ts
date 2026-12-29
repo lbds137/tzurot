@@ -797,7 +797,7 @@ describe('LongTermMemoryService', () => {
       expect(result).toEqual(expect.objectContaining({ pendingIds: ['pending-1'] }));
     });
 
-    it('returns null and skips episode tail when pending row was concurrently deleted before post-store cleanup', async () => {
+    it('returns memoryIds and skips episode tail when pending row was concurrently deleted before post-store cleanup', async () => {
       mockPendingMemoryDelete.mockResolvedValueOnce({ count: 0 });
       const recordEpisode = vi.fn().mockResolvedValue(undefined);
       const trigger = { recordEpisode } as unknown as ExtractionTrigger;
@@ -805,7 +805,7 @@ describe('LongTermMemoryService', () => {
 
       const result = await withTrigger.storeInteraction(storeOptions);
 
-      expect(result).toBeNull();
+      expect(result).toEqual({ memoryIds: ['mem-1'], pendingIds: [] });
       expect(recordEpisode).not.toHaveBeenCalled();
     });
   });
