@@ -1,9 +1,10 @@
 ---
 id: TASK-2019
 title: 'Privacy policy: add person: tags and 90-day salted name-hash suppression note'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-29T15:54:00Z'
+updated_date: '2026-12-29T18:45:33Z'
 labels:
   - area:docs
   - size:S
@@ -32,3 +33,15 @@ Recommendation: Approve as written — it accurately states the 90-day window, t
 
 Acceptance: `docs/legal/PRIVACY_POLICY.md` updated with approved wording and `Last updated` bumped.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-29T18:45:33Z
+
+---
+
+Closed 2026-12-29: Lila approved the plainer final wording via AUQ in the Deck session (`~/Projects/deck/tzurot-privacy-2019.md`, 2026-12-29 13:30: "Yes, use this text (Recommended)"). Published word-for-word in `docs/legal/PRIVACY_POLICY.md` with `Last updated: 2026-12-29` in PR #3189 (merged to `develop` at `8f0983e0c`, `claude[bot]` PASS, 28/28 CI checks green). Clears the privacy-policy prerequisite for releasing PR #3188 (`TASK-1989` / `20261229155453_add_erased_entity_suppressions`); the release itself still waits on `TASK-2010` and Lila's OK.
+
+---
+<!-- COMMENTS:END -->
