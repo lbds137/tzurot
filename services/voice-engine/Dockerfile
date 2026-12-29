@@ -14,8 +14,11 @@ RUN apt-get update && apt-get install -y \
 
 # Install CPU-only PyTorch first (saves ~2GB vs CUDA version)
 # Pre-built wheels — no build-essential needed
+# Cap below 2.16.0: PyTorch 2.16.0 removed torch.jit.script, which
+# nemo_toolkit 2.x still imports at module top (nemo/collections/common/parts/utils.py).
+# Revisit when upgrading to nemo_toolkit>=3.0.
 RUN pip install --no-cache-dir \
-    "torch>=2.5.0,<3.0.0" "torchaudio>=2.5.0,<3.0.0" \
+    "torch>=2.5.0,<2.16.0" "torchaudio>=2.5.0,<2.16.0" \
     --index-url https://download.pytorch.org/whl/cpu
 
 # Install remaining Python dependencies
