@@ -411,6 +411,7 @@ describe('findContentRefs (against real repo)', () => {
       'guard:duplicate-exports',
       'guard:gate-parity',
       'guard:hook-probes',
+      'guard:lockfile-keys',
       'guard:monitor-command',
       'guard:ops-doc',
       'guard:proposal-links',
