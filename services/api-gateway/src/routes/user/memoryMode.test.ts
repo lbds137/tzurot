@@ -25,7 +25,7 @@ vi.mock('../../utils/asyncHandler.js', () => ({
 import { handleGetSessionModes, handleSetSessionMode } from './memoryMode.js';
 import { handleGetFreshStatus } from './memoryFresh.js';
 import type { MemoryModeDeps } from './memoryModeShared.js';
-import { resolveTurnMode } from '../../services/turnModeResolver.js';
+import { resolveTurnModeWithEnded } from '../../services/turnModeResolver.js';
 import { MemoryModeSessionManager } from '../../services/MemoryModeSessionManager.js';
 import {
   createMemoryModeRedisDouble,
@@ -242,9 +242,13 @@ describe('named-mode routes', () => {
         ],
         effectiveMode: 'fresh',
       });
-      await expect(resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID)).resolves.toMatchObject({
-        usesPast: false,
-        leavesTrace: true,
+      await expect(
+        resolveTurnModeWithEnded(double.redis, USER_ID, PERSONALITY_ID)
+      ).resolves.toMatchObject({
+        turnMode: {
+          usesPast: false,
+          leavesTrace: true,
+        },
       });
     });
 
@@ -276,9 +280,9 @@ describe('named-mode routes', () => {
       async ({ mode, duration, expected }) => {
         await put({ personalityId: PERSONALITY_ID, mode, duration });
 
-        await expect(resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID)).resolves.toMatchObject(
-          expected
-        );
+        await expect(
+          resolveTurnModeWithEnded(double.redis, USER_ID, PERSONALITY_ID)
+        ).resolves.toMatchObject({ turnMode: expected });
       }
     );
 
@@ -286,9 +290,13 @@ describe('named-mode routes', () => {
       await put({ personalityId: 'all', mode: 'incognito', duration: '1h' });
       await put({ personalityId: PERSONALITY_ID, mode: 'normal' });
 
-      await expect(resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID)).resolves.toMatchObject({
-        usesPast: false,
-        leavesTrace: false,
+      await expect(
+        resolveTurnModeWithEnded(double.redis, USER_ID, PERSONALITY_ID)
+      ).resolves.toMatchObject({
+        turnMode: {
+          usesPast: false,
+          leavesTrace: false,
+        },
       });
     });
 
@@ -296,9 +304,13 @@ describe('named-mode routes', () => {
       await put({ personalityId: 'all', mode: 'offRecord', duration: 'forever' });
       await put({ personalityId: PERSONALITY_ID, mode: 'fresh', duration: '30m' });
 
-      await expect(resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID)).resolves.toMatchObject({
-        usesPast: false,
-        leavesTrace: false,
+      await expect(
+        resolveTurnModeWithEnded(double.redis, USER_ID, PERSONALITY_ID)
+      ).resolves.toMatchObject({
+        turnMode: {
+          usesPast: false,
+          leavesTrace: false,
+        },
       });
     });
 

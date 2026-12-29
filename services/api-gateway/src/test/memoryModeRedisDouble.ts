@@ -24,9 +24,10 @@ export interface MemoryModeRedisDouble {
 
 type ExecFailure = 'error' | 'null' | null;
 
-/** The chainable MULTI surface the store uses: queue set/del, then exec. */
+/** The chainable MULTI surface the store uses: queue set/setex/del, then exec. */
 interface FakeMulti {
   set(key: string, value: string, ...rest: unknown[]): FakeMulti;
+  setex(key: string, seconds: number, value: string): FakeMulti;
   del(...keys: string[]): FakeMulti;
   exec(): Promise<unknown[] | null>;
 }
@@ -42,6 +43,50 @@ function deleteKeys(
   keys: string[]
 ): number {
   return keys.reduce((count, key) => (store.delete(key) ? count + 1 : count), 0);
+}
+
+/** Build a chainable FakeMulti bound to the backing store mutators. */
+function createFakeMulti(
+  write: (key: string, value: string, expiresAtMs: number | null) => void,
+  removeAll: (keys: string[]) => number,
+  consumeFailure: () => ExecFailure
+): FakeMulti {
+  const ops: (() => unknown)[] = [];
+  const tx: FakeMulti = {
+    set(key: string, value: string, ...rest: unknown[]): FakeMulti {
+      ops.push(() => {
+        write(key, value, expiryFrom(rest));
+        return 'OK';
+      });
+      return tx;
+    },
+    setex(key: string, seconds: number, value: string): FakeMulti {
+      ops.push(() => {
+        write(key, value, Date.now() + seconds * 1000);
+        return 'OK';
+      });
+      return tx;
+    },
+    del(...keys: string[]): FakeMulti {
+      ops.push(() => removeAll(keys));
+      return tx;
+    },
+    exec(): Promise<unknown[] | null> {
+      const mode = consumeFailure();
+      if (mode === 'null') {
+        return Promise.resolve(null);
+      }
+      const injectError = mode === 'error';
+      return Promise.resolve(
+        ops.map((op, index) =>
+          injectError && index === 1
+            ? [new Error('ERR injected per-command failure'), null]
+            : [null, op()]
+        )
+      );
+    },
+  };
+  return tx;
 }
 
 export function createMemoryModeRedisDouble(): MemoryModeRedisDouble {
@@ -71,39 +116,12 @@ export function createMemoryModeRedisDouble(): MemoryModeRedisDouble {
   };
 
   const removeAll = (keys: string[]): number => deleteKeys(store, keys);
-
-  const multi = (): FakeMulti => {
-    const ops: (() => unknown)[] = [];
-    const tx: FakeMulti = {
-      set(key: string, value: string, ...rest: unknown[]): FakeMulti {
-        ops.push(() => {
-          write(key, value, expiryFrom(rest));
-          return 'OK';
-        });
-        return tx;
-      },
-      del(...keys: string[]): FakeMulti {
-        ops.push(() => removeAll(keys));
-        return tx;
-      },
-      exec(): Promise<unknown[] | null> {
-        if (failure === 'null') {
-          failure = null;
-          return Promise.resolve(null);
-        }
-        const injectError = failure === 'error';
-        failure = null;
-        return Promise.resolve(
-          ops.map((op, index) =>
-            injectError && index === 1
-              ? [new Error('ERR injected per-command failure'), null]
-              : [null, op()]
-          )
-        );
-      },
-    };
-    return tx;
+  const consumeFailure = (): ExecFailure => {
+    const mode = failure;
+    failure = null;
+    return mode;
   };
+  const multi = (): FakeMulti => createFakeMulti(write, removeAll, consumeFailure);
 
   const redis = {
     async get(key: string): Promise<string | null> {

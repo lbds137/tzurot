@@ -100,18 +100,28 @@ export class MemoryModeSessionManager {
     const ttlSeconds = getTtlSeconds(duration);
     const endedKey = buildModeEndedKey(userId, personalityId, this.mode);
 
+    const tx = this.redis.multi();
     if (ttlSeconds !== null && expiresAt !== null) {
       // Set with expiration and keep an ended marker for 24h past expiry
-      await this.redis.setex(key, ttlSeconds, JSON.stringify(session));
-      await this.redis.setex(
+      tx.setex(key, ttlSeconds, JSON.stringify(session));
+      tx.setex(
         endedKey,
         ttlSeconds + MODE_ENDED_RETENTION_SECONDS,
         serializeModeEndedValue(expiresAt)
       );
     } else {
       // No expiration (forever): remove any older timed ended marker
-      await this.redis.set(key, JSON.stringify(session));
-      await this.redis.del(endedKey);
+      tx.set(key, JSON.stringify(session));
+      tx.del(endedKey);
+    }
+    const replies = await tx.exec();
+    if (replies === null) {
+      throw new Error('Memory mode session write was not applied');
+    }
+    for (const [error] of replies) {
+      if (error) {
+        throw error;
+      }
     }
 
     logger.info(

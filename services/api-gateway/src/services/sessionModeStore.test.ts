@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { MemoryModeSessionSchema, sessionModeFor } from '@tzurot/common-types/types/memory-modes';
-import { resolveTurnMode } from './turnModeResolver.js';
+import { resolveTurnModeWithEnded } from './turnModeResolver.js';
 
 const mockLogger = vi.hoisted(() => ({
   info: vi.fn(),
@@ -347,7 +347,11 @@ describe('memory mode store', () => {
         }
 
         const result = await readSessionModes(double.redis, USER_ID, PERSONALITY_ID);
-        const turn = await resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID);
+        const { turnMode: turn } = await resolveTurnModeWithEnded(
+          double.redis,
+          USER_ID,
+          PERSONALITY_ID
+        );
 
         expect(result.effectiveMode).toBe(mode);
         expect(sessionModeFor({ fresh: !turn.usesPast, incognito: !turn.leavesTrace })).toBe(mode);

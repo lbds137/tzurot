@@ -108,7 +108,7 @@ export class LinkExtractor {
         {
           messageId: link.messageId,
           channelId: link.channelId,
-          author: fetchedMessage.author.username,
+          authorId: fetchedMessage.author.id,
         },
         'Successfully fetched message from link'
       );

@@ -157,8 +157,9 @@ describe('createRequestLogger export download token', () => {
   const TOKEN = 'c'.repeat(64);
 
   async function captureDownloadLine(
-    requestPath: string
-  ): Promise<{ output: string; entry: { req: { url: string } } }> {
+    requestPath: string,
+    status = 200
+  ): Promise<{ output: string; entry: { req: { url: string }; res: { statusCode: number } } }> {
     const { stream, lines } = createCaptureStream();
     const logger = createLogger('test', { destination: stream });
 
@@ -166,14 +167,17 @@ describe('createRequestLogger export download token', () => {
     app.use(createRequestLogger(logger));
     const exportsRouter = express.Router();
     exportsRouter.get('/:token', (_req, res) => {
-      res.status(200).json({ ok: true });
+      res.status(status).json({ ok: status < 400 });
     });
     app.use('/exports', exportsRouter);
 
-    await request(app).get(requestPath).expect(200);
+    await request(app).get(requestPath).expect(status);
     await waitForLine(lines);
 
-    return { output: lines.join('\n'), entry: JSON.parse(lines[0]) as { req: { url: string } } };
+    return {
+      output: lines.join('\n'),
+      entry: JSON.parse(lines[0]) as { req: { url: string }; res: { statusCode: number } },
+    };
   }
 
   it('logs the download url with the token masked and the token absent from the raw line', async () => {
@@ -181,6 +185,14 @@ describe('createRequestLogger export download token', () => {
 
     expect(entry.req.url).toBe('/exports/[REDACTED]');
     expect(output).not.toContain(TOKEN);
+  });
+
+  it('masks a short segment on a non-200 response', async () => {
+    const { output, entry } = await captureDownloadLine('/exports/short-bad-tok', 400);
+
+    expect(entry.res.statusCode).toBe(400);
+    expect(entry.req.url).toBe('/exports/[REDACTED]');
+    expect(output).not.toContain('short-bad-tok');
   });
 
   it('keeps the query string while masking the token and redacting a token= value', async () => {

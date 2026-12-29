@@ -7,6 +7,7 @@
 import { Queue, QueueEvents, FlowProducer } from 'bullmq';
 import { getConfig } from '@tzurot/common-types/config/config';
 import {
+  AI_REPLY_FAILED_RETENTION,
   FACT_EXTRACTION_QUEUE_NAME,
   FACT_EXTRACTION_RETENTION,
   QUEUE_CONFIG,
@@ -63,7 +64,7 @@ export const aiQueue = new Queue(QUEUE_NAME, {
       delay: TIMEOUTS.QUEUE_RETRY_DELAY,
     },
     removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
-    removeOnFail: { count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT },
+    removeOnFail: AI_REPLY_FAILED_RETENTION,
   },
 });
 

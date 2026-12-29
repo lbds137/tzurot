@@ -987,13 +987,12 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/handlers/references/LinkExtractor.ts | client | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | fetch | 4 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | guilds | 2 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | id | 4 |
+| services/bot-client/src/handlers/references/LinkExtractor.ts | id | 5 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | isTextBased | 2 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | isThread | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | messages | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | name | 1 |
 | services/bot-client/src/handlers/references/LinkExtractor.ts | type | 1 |
-| services/bot-client/src/handlers/references/LinkExtractor.ts | username | 1 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | applicationId | 1 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | attachments | 1 |
 | services/bot-client/src/handlers/references/MessageFormatter.ts | author | 6 |
@@ -3216,4 +3215,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3146 entries across 7199 sites.
+Total: 3145 entries across 7199 sites.

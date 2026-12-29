@@ -162,10 +162,20 @@ describe('createMemoryModeHandlers', () => {
   });
 
   it('threads the injected copy through enable responses', async () => {
+    const tx = {
+      set: vi.fn().mockReturnThis(),
+      setex: vi.fn().mockReturnThis(),
+      del: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue([
+        [null, 'OK'],
+        [null, 'OK'],
+      ]),
+    };
     const redis = {
       get: vi.fn().mockResolvedValue(null),
       set: vi.fn().mockResolvedValue('OK'),
       setex: vi.fn().mockResolvedValue('OK'),
+      multi: vi.fn(() => tx),
     } as unknown as Redis;
     mockPrisma.personality.findUnique.mockResolvedValue({ id: PERSONALITY_A });
 

@@ -164,6 +164,29 @@ MAX_TTS_TEXT_LENGTH: int = 2000
 # this higher limit allows direct uploads to the voice engine for testing/registration.
 MAX_AUDIO_UPLOAD_BYTES: int = 50 * 1024 * 1024
 
+# Bounded upload reading — rejects oversized uploads without buffering the full body.
+_UPLOAD_READ_CHUNK_BYTES: int = 1024 * 1024
+# Headroom for multipart headers/boundaries so Content-Length pre-checks match payload caps.
+_MULTIPART_OVERHEAD_BYTES: int = 64 * 1024
+
+
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int, too_large_detail: str) -> bytes:
+    """Read an UploadFile up to max_bytes, raising 413 without loading an oversized body."""
+    if upload.size is not None and upload.size > max_bytes:
+        raise HTTPException(status_code=413, detail=too_large_detail)
+
+    buf = bytearray()
+    while True:
+        remaining = max_bytes - len(buf) + 1
+        chunk = await upload.read(min(_UPLOAD_READ_CHUNK_BYTES, remaining))
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise HTTPException(status_code=413, detail=too_large_detail)
+    return bytes(buf)
+
+
 # STT long-audio chunking — Parakeet TDT runs on CPU and a single long pass scales
 # poorly (a 6-min message took ~213s in prod, exceeding the ai-worker's per-attempt
 # STT timeout), and one large array risks OOM on the 4GB ceiling. Audio longer than
@@ -475,6 +498,11 @@ async def check_api_key(request: Request, call_next: Callable[[Request], Awaitab
                 provided = auth[7:]
         if not provided or not secrets.compare_digest(provided, _API_KEY):
             return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        with suppress(ValueError):
+            if int(content_length) > MAX_AUDIO_UPLOAD_BYTES + _MULTIPART_OVERHEAD_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Audio file too large"})
     return await call_next(request)
 
 
@@ -700,9 +728,7 @@ async def transcribe(file: UploadFile = File(...)) -> dict[str, str]:
         raise HTTPException(status_code=503, detail="STT model not loaded")
 
     try:
-        audio_bytes = await file.read()
-        if len(audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Audio file too large")
+        audio_bytes = await _read_upload_bounded(file, MAX_AUDIO_UPLOAD_BYTES, "Audio file too large")
 
         # Run CPU-bound audio decoding + inference off the event loop so
         # /health and concurrent requests aren't blocked during processing.
@@ -841,9 +867,9 @@ async def text_to_speech(
         ref_tmp_path: str | None = None
         try:
             if reference_audio:
-                ref_audio_bytes = await reference_audio.read()
-                if len(ref_audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
-                    raise HTTPException(status_code=413, detail="Reference audio file too large")
+                ref_audio_bytes = await _read_upload_bounded(
+                    reference_audio, MAX_AUDIO_UPLOAD_BYTES, "Reference audio file too large"
+                )
                 if reference_audio.content_type and reference_audio.content_type not in _AUDIO_EXTENSIONS:
                     raise HTTPException(
                         status_code=400,
@@ -978,9 +1004,7 @@ async def register_voice(
         raise HTTPException(status_code=503, detail="TTS model not loaded")
 
     try:
-        audio_bytes = await audio.read()
-        if len(audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Audio file too large")
+        audio_bytes = await _read_upload_bounded(audio, MAX_AUDIO_UPLOAD_BYTES, "Audio file too large")
 
         # Validate MIME type — same check as /v1/tts reference_audio path
         if audio.content_type and audio.content_type not in _AUDIO_EXTENSIONS:
