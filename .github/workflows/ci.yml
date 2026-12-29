@@ -1047,8 +1047,12 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'package.json'
             voice-engine:
+              # Mirrors the Dockerfile's COPY list (plus Dockerfile itself) so
+              # server.py PRs that trigger a Railway rebuild also exercise the
+              # image build and real top-level import check in CI.
               - 'services/voice-engine/Dockerfile'
               - 'services/voice-engine/requirements.txt'
+              - 'services/voice-engine/server.py'
             website:
               # Mirrors the Dockerfile's COPY list exactly (no turbo.json — the
               # website build has no turbo-prune stage).
@@ -1062,6 +1066,15 @@ jobs:
       - name: Build image
         if: needs.changes.outputs.board_only != 'true' && (steps.filter.outputs[matrix.service] == 'true' || needs.changes.outputs.run_all == 'true')
         run: docker build ${{ matrix.context }} -f services/${{ matrix.service }}/Dockerfile ${{ matrix.args }} -t smoke/${{ matrix.service }}${{ matrix.tag_suffix }}:ci
+
+      # voice-engine unit tests mock torch/nemo/pocket_tts, so build-only smoke
+      # cannot catch upstream ML dependency breaks (e.g. torch 2.16 removing
+      # torch.jit.script while nemo_toolkit 2.x still imports it at module top).
+      # Importing server exercises every top-level dependency without loading
+      # model weights (models load only inside FastAPI's lifespan handler).
+      - name: Verify voice-engine imports
+        if: needs.changes.outputs.board_only != 'true' && matrix.service == 'voice-engine' && (steps.filter.outputs[matrix.service] == 'true' || needs.changes.outputs.run_all == 'true')
+        run: docker run --rm smoke/voice-engine:ci python -c "import server"
 
       # The website legs go beyond build-success: serve the image and assert
       # the per-brand CONTENT (robots directives + the legal-page brand
