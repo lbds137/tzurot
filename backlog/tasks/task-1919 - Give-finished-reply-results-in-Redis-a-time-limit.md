@@ -1,9 +1,11 @@
 ---
 id: TASK-1919
 title: Give finished reply results in Redis a time limit
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-23T23:02:14Z'
+updated_date: '2026-12-29T12:37:31Z'
 labels:
   - area:redis
   - size:S
