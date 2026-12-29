@@ -3,9 +3,11 @@ id: TASK-2016
 title: >-
   Guard that forgotten-memory erasure stays on in production, since the privacy
   policy promises it
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-28T15:33:44Z'
+updated_date: '2026-12-29T06:08:47Z'
 labels:
   - area:ai-worker
   - size:S
