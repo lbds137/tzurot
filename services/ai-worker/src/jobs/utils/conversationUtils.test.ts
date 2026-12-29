@@ -3,14 +3,11 @@
  *
  * Tests helper functions for processing conversation history and participants:
  * - extractParticipants: Extract unique personas from conversation
- * - convertConversationHistory: Convert to LangChain BaseMessage format
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { HumanMessage, AIMessage } from '@langchain/core/messages';
 import {
   extractParticipants,
-  convertConversationHistory,
   formatConversationHistoryAsXml,
   formatSingleHistoryEntryAsXml,
   formatCrossChannelHistoryAsXml,
@@ -22,7 +19,6 @@ import { MessageRole } from '@tzurot/common-types/constants/message';
 import {
   formatAbsoluteTimestamp,
   formatPromptTimestamp,
-  formatRelativeTime,
 } from '@tzurot/common-types/utils/dateFormatting';
 import {
   type CrossChannelHistoryGroupEntry,
@@ -37,10 +33,6 @@ vi.mock('@tzurot/common-types/utils/dateFormatting', async () => {
   );
   return {
     ...actual,
-    formatRelativeTime: vi.fn((_timestamp: string) => {
-      // Simple mock that returns a formatted string
-      return 'just now';
-    }),
     formatAbsoluteTimestamp: vi.fn((_timestamp: string | Date | number) => {
       // Simple mock returning the absolute-only chat_log form (no relative
       // suffix — frozen history must serialize identically on every render)
@@ -328,230 +320,9 @@ describe('Conversation Utilities', () => {
     });
   });
 
-  describe('convertConversationHistory', () => {
-    it('should convert empty history to empty array', () => {
-      const result = convertConversationHistory([], 'TestBot');
-
-      expect(result).toEqual([]);
-    });
-
-    it('should convert user messages to HumanMessage', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'Hello',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0]).toBeInstanceOf(HumanMessage);
-      expect(result[0].content).toBe('Hello');
-    });
-
-    it('should convert assistant messages to AIMessage', () => {
-      const history = [
-        {
-          role: MessageRole.Assistant,
-          content: 'Hi there!',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0]).toBeInstanceOf(AIMessage);
-      expect(result[0].content).toContain('TestBot:');
-      expect(result[0].content).toContain('Hi there!');
-    });
-
-    it('should include persona name in user messages', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'Hello',
-          personaName: 'Alice',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0].content).toContain('Alice:');
-      expect(result[0].content).toContain('Hello');
-    });
-
-    it('should include timestamp in user messages when available', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'Hello',
-          personaName: 'Alice',
-          createdAt: '2025-01-01T00:00:00Z',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0].content).toContain('[just now]'); // Mocked formatRelativeTime
-    });
-
-    it('should include timestamp in assistant messages when available', () => {
-      const history = [
-        {
-          role: MessageRole.Assistant,
-          content: 'Hello there!',
-          createdAt: '2025-01-01T00:00:00Z',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0].content).toContain('TestBot:');
-      expect(result[0].content).toContain('[just now]');
-    });
-
-    it('should convert system messages to HumanMessage', () => {
-      const history = [
-        {
-          role: MessageRole.System,
-          content: 'System notice',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0]).toBeInstanceOf(HumanMessage);
-    });
-
-    it('should handle mixed conversation', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'Hello',
-          personaName: 'Alice',
-        },
-        {
-          role: MessageRole.Assistant,
-          content: 'Hi Alice!',
-        },
-        {
-          role: MessageRole.User,
-          content: 'How are you?',
-          personaName: 'Alice',
-        },
-        {
-          role: MessageRole.Assistant,
-          content: "I'm doing great!",
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(4);
-      expect(result[0]).toBeInstanceOf(HumanMessage);
-      expect(result[1]).toBeInstanceOf(AIMessage);
-      expect(result[2]).toBeInstanceOf(HumanMessage);
-      expect(result[3]).toBeInstanceOf(AIMessage);
-    });
-
-    it('should handle user message without persona name', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'Hello',
-          createdAt: '2025-01-01T00:00:00Z',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      // Should still have timestamp
-      expect(result[0].content).toContain('[just now]');
-      expect(result[0].content).toContain('Hello');
-    });
-
-    it('should preserve original content when no metadata', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'Plain message',
-        },
-      ];
-
-      const result = convertConversationHistory(history, 'TestBot');
-
-      expect(result).toHaveLength(1);
-      expect(result[0].content).toBe('Plain message');
-    });
-
-    // formatRelativeTime is mocked file-wide (see the vi.mock block above), so
-    // the assertion is on the FORWARDED argument rather than the rendered
-    // clock — the weaker form the spec authorizes when a shared mock strips
-    // the real zone-dependent output. `formatRelativeTime`'s own >7-day
-    // branch (`packages/common-types/src/utils/dateFormatting.ts`) IS
-    // zone-dependent (it falls through to `formatDateOnly(date, timezone)`),
-    // confirmed by reading the source; this test pins the wiring into it,
-    // not that branch's own zone math, which belongs to that package's tests.
-    it('threads a non-default timezone into formatRelativeTime for a user row', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'hi',
-          personaName: 'Vlad',
-          createdAt: '2026-01-01T00:00:00.000Z',
-        },
-      ];
-
-      convertConversationHistory(history, 'TestBot', 'America/Los_Angeles');
-
-      expect(vi.mocked(formatRelativeTime)).toHaveBeenCalledWith(
-        '2026-01-01T00:00:00.000Z',
-        'America/Los_Angeles'
-      );
-    });
-
-    it('threads a non-default timezone into formatRelativeTime for an assistant row', () => {
-      const history = [
-        { role: MessageRole.Assistant, content: 'hi', createdAt: '2026-01-01T00:00:00.000Z' },
-      ];
-
-      convertConversationHistory(history, 'TestBot', 'America/Los_Angeles');
-
-      expect(vi.mocked(formatRelativeTime)).toHaveBeenCalledWith(
-        '2026-01-01T00:00:00.000Z',
-        'America/Los_Angeles'
-      );
-    });
-
-    it('omitting timezone forwards undefined, never a silently coalesced default', () => {
-      const history = [
-        {
-          role: MessageRole.User,
-          content: 'hi',
-          personaName: 'Vlad',
-          createdAt: '2026-01-01T00:00:00.000Z',
-        },
-      ];
-
-      convertConversationHistory(history, 'TestBot');
-
-      expect(vi.mocked(formatRelativeTime)).toHaveBeenCalledWith(
-        '2026-01-01T00:00:00.000Z',
-        undefined
-      );
-    });
-  });
-
   describe('formatSingleHistoryEntryAsXml', () => {
     // formatAbsoluteTimestamp is mocked file-wide (see the vi.mock block
-    // above) to a fixed string regardless of arguments, so — same as the
-    // convertConversationHistory timezone tests above — the assertion is on
+    // above) to a fixed string regardless of arguments, so the assertion is on
     // the FORWARDED argument crossing the mocked seam, not the rendered t=""
     // text.
     it('threads a non-default timezone into the t="" attribute\'s formatAbsoluteTimestamp call', () => {
@@ -601,9 +372,9 @@ describe('Conversation Utilities', () => {
 
       // 02:00Z on the 15th is still the 14th in America/New_York and already
       // the 15th in Europe/London, so DATE and weekday move with the zone.
-      // `formatPromptTimestamp` is REAL in this file (only formatRelativeTime
-      // and formatAbsoluteTimestamp are stubbed); it formats the same instant,
-      // so it pins the fixture's zone-sensitivity.
+      // `formatPromptTimestamp` is REAL in this file (only formatAbsoluteTimestamp
+      // is stubbed); it formats the same instant, so it pins the fixture's
+      // zone-sensitivity.
       const REF_TIMESTAMP = '2026-01-15T02:00:00.000Z';
       const ENTRY_CREATED_AT = '2026-01-15T02:05:00.000Z';
 

@@ -4,7 +4,6 @@
  * Core orchestration functions for processing and formatting conversation history.
  * Helper functions have been extracted to separate modules for better maintainability:
  * - participantUtils.ts: Participant extraction and role matching
- * - langchainConverter.ts: LangChain BaseMessage conversion
  * - xmlMetadataFormatters.ts: XML formatting for message metadata
  * - services/context/historyTokenMeasure.ts: Per-entry token cost (renders through here, so it
  *   imports from this module rather than the other way around)
@@ -31,7 +30,6 @@ import { absolutePromptTime } from '../../services/prompt/RenderableReference.js
 // Re-export from extracted modules
 export { extractParticipants } from './participantUtils.js';
 import { resolveSpeakerInfo, type ChatLogRole } from './participantUtils.js';
-export { convertConversationHistory } from './langchainConverter.js';
 
 // Import what we need internally
 import type { StructuredHistoryEntry } from './conversationTypes.js';

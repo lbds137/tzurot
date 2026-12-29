@@ -117,6 +117,26 @@ describe('PromptLogger', () => {
       expect(fields).toHaveProperty('personalityName', 'Lilith');
     });
 
+    it('logs stmCount from rawConversationHistory', () => {
+      mockConfig.NODE_ENV = 'development';
+      mockConfig.LOG_PROMPT_ASSEMBLY = true;
+
+      logDetailedPromptAssembly({
+        ...opts,
+        context: {
+          userId: 'user-1',
+          rawConversationHistory: [
+            { role: 'user', content: 'Hello' },
+            { role: 'assistant', content: 'Hi there' },
+          ],
+        },
+      });
+
+      expect(mockLogger.debug).toHaveBeenCalled();
+      const fields = mockLogger.debug.mock.calls[0][0] as Record<string, unknown>;
+      expect(fields).toHaveProperty('stmCount', 2);
+    });
+
     it('stays silent in development when the flag is off', () => {
       mockConfig.NODE_ENV = 'development';
       mockConfig.LOG_PROMPT_ASSEMBLY = false;

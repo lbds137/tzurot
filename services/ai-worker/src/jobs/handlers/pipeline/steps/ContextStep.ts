@@ -1,7 +1,7 @@
 /**
  * Context Step
  *
- * Prepares conversation context: history conversion, participant extraction,
+ * Prepares conversation context: history assembly, participant extraction,
  * and oldest timestamp calculation for LTM deduplication.
  */
 
@@ -14,10 +14,7 @@ import { resolveRecentDaysRecap } from '@tzurot/common-types/utils/characterMemo
 import { mayUsePast } from '@tzurot/common-types/utils/storedTurnMode';
 import { HARDCODED_CONFIG_DEFAULTS } from '@tzurot/common-types/schemas/api/configOverrides';
 import type { StructuredHistoryEntry } from '../../../utils/conversationTypes.js';
-import {
-  extractParticipants,
-  convertConversationHistory,
-} from '../../../utils/conversationUtils.js';
+import { extractParticipants } from '../../../utils/conversationUtils.js';
 import { extractCharacterParticipants } from '../../../utils/participantUtils.js';
 import type { AssembledCore, ContextDataSource } from '../../../../services/context/types.js';
 import type { ContextAssembler } from '../../../../services/context/ContextAssembler.js';
@@ -97,10 +94,10 @@ function applyAssembledContext(job: GenerationContext['job'], assembled: Assembl
  * The prompt-side history IR (`StructuredHistoryEntry`) under the name this
  * step's signatures use. Both the legacy payload (`ApiConversationMessage`) and
  * the worker-assembled history (`ConversationMessage`, after createdAt
- * normalization) satisfy it, and `convertConversationHistory` /
- * `extractParticipants` / `rawConversationHistory` all accept it. Aliased to the
- * canonical type rather than re-declared: no narrowing is wanted here, and a
- * hand-written copy drifts behind its producer.
+ * normalization) satisfy it, and `extractParticipants` /
+ * `rawConversationHistory` both accept it. Aliased to the canonical type rather
+ * than re-declared: no narrowing is wanted here, and a hand-written copy drifts
+ * behind its producer.
  */
 type PromptHistorySource = StructuredHistoryEntry[];
 
@@ -218,7 +215,7 @@ export class ContextStep implements IPipelineStep {
       );
     }
 
-    // Extract unique participants BEFORE converting to BaseMessage. This scan
+    // Extract unique participants from the assembled history. This scan
     // is the ONLY participant source: the mention rewrite scopes itself with
     // the same extraction, so a mentioned non-participant never joins this
     // list.
@@ -226,13 +223,6 @@ export class ContextStep implements IPipelineStep {
       historyEntries,
       jobContext.activePersonaId,
       jobContext.activePersonaName
-    );
-
-    // Convert conversation history to BaseMessage format
-    const conversationHistory = convertConversationHistory(
-      historyEntries,
-      personality.name,
-      jobContext.userTimezone
     );
 
     // Pass cross-channel history through to pipeline (structurally compatible)
@@ -246,7 +236,6 @@ export class ContextStep implements IPipelineStep {
     );
 
     const preparedContext: PreparedContext = {
-      conversationHistory,
       rawConversationHistory: historyEntries,
       oldestHistoryTimestamp,
       nonHistoryOldestTimestamp,
@@ -267,7 +256,7 @@ export class ContextStep implements IPipelineStep {
     logger.debug(
       {
         jobId: job.id,
-        historyLength: conversationHistory.length,
+        historyLength: historyEntries.length,
         participantCount: participants.length,
       },
       'Context prepared'

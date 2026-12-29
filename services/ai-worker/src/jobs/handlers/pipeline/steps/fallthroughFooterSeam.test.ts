@@ -171,7 +171,6 @@ describe('coding-plan → OpenRouter fallthrough → footer metadata (AuthStep �
       startTime: Date.now(),
       config: { effectivePersonality: FALLTHROUGH_PERSONALITY, configSource: 'personality' },
       preparedContext: {
-        conversationHistory: [],
         rawConversationHistory: [],
         participants: [],
       },

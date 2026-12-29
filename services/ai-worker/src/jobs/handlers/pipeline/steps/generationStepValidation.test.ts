@@ -45,7 +45,7 @@ describe('validatePrerequisites', () => {
           effectiveTier: 'paid',
           audioProviderKeys: new Map(),
         },
-        preparedContext: { conversationHistory: [], rawConversationHistory: [], participants: [] },
+        preparedContext: { rawConversationHistory: [], participants: [] },
       } satisfies GenerationContext)
     ).toThrow(/ConfigStep must run before GenerationStep/);
   });
@@ -59,7 +59,7 @@ describe('validatePrerequisites', () => {
           effectivePersonality: {} as any,
           configSource: 'personality',
         },
-        preparedContext: { conversationHistory: [], rawConversationHistory: [], participants: [] },
+        preparedContext: { rawConversationHistory: [], participants: [] },
       } satisfies GenerationContext)
     ).toThrow(/AuthStep must run before GenerationStep/);
   });
@@ -104,7 +104,7 @@ describe('validatePrerequisites', () => {
           effectiveTier: 'paid',
           audioProviderKeys: new Map(),
         },
-        preparedContext: { conversationHistory: [], rawConversationHistory: [], participants: [] },
+        preparedContext: { rawConversationHistory: [], participants: [] },
       } satisfies GenerationContext)
     ).not.toThrow();
   });

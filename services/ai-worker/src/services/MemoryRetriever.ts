@@ -232,15 +232,15 @@ export class MemoryRetriever {
           oldestHistoryTimestamp: formatMemoryTimestamp(originalTimestamp),
           excludeNewerThan: formatMemoryTimestamp(excludeNewerThan),
           bufferMs: AI_DEFAULTS.STM_LTM_BUFFER_MS,
-          historyMessageCount: context.conversationHistory?.length ?? 0,
+          historyMessageCount: context.rawConversationHistory?.length ?? 0,
         },
         'STM/LTM deduplication active - excluding memories newer than cutoff'
       );
     } else {
       logger.warn(
         {
-          hasConversationHistory: context.conversationHistory !== undefined,
-          historyMessageCount: context.conversationHistory?.length ?? 0,
+          hasConversationHistory: context.rawConversationHistory !== undefined,
+          historyMessageCount: context.rawConversationHistory?.length ?? 0,
         },
         'No oldestHistoryTimestamp - STM/LTM deduplication DISABLED. ' +
           'Recent memories may duplicate conversation history content.'

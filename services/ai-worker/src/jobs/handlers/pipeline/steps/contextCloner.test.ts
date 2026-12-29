@@ -11,7 +11,6 @@ function createMockContext(overrides: Partial<ConversationContext> = {}): Conver
     userId: 'user-123',
     userName: 'Test User',
     channelId: 'channel-123',
-    conversationHistory: [],
     rawConversationHistory: [],
     participants: [],
     ...overrides,

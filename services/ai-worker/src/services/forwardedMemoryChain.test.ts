@@ -76,7 +76,6 @@ describe('forwarded memory real chain', () => {
   };
 
   const preparedContext: PreparedContext = {
-    conversationHistory: [],
     rawConversationHistory: [],
     participants: [],
   };
@@ -377,7 +376,7 @@ describe('cross-channel quote storage: real formatter, input processor and persi
     } as unknown as LLMGenerationJobData['context'];
     const context = buildConversationContext(
       jobContext,
-      { conversationHistory: [], rawConversationHistory: [], participants: [] },
+      { rawConversationHistory: [], participants: [] },
       undefined,
       'req-chain-quotes'
     );

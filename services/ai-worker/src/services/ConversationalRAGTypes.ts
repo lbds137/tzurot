@@ -219,7 +219,6 @@ export interface ConversationContext {
   /** The pair's recent-days digest text, when the render gate passed. Rendered
    *  as its own volatile-prefix section; undefined omits it. */
   recentDaysDigest?: string;
-  conversationHistory?: BaseMessage[];
   rawConversationHistory?: StructuredHistoryEntry[];
   oldestHistoryTimestamp?: number;
   /** Oldest timestamp over refs + cross-channel only (see PreparedContext). */

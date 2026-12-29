@@ -15,33 +15,27 @@ import { MessageRole } from '@tzurot/common-types/constants/message';
 import { JobType } from '@tzurot/common-types/constants/queue';
 import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import { HumanMessage, AIMessage } from '@langchain/core/messages';
 import { ContextStep, reTranscribeExtendedContextVoice } from './ContextStep.js';
 import { ContextAssembler } from '../../../../services/context/ContextAssembler.js';
 import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import type { GenerationContext, ResolvedConfig } from '../types.js';
 
 // Use vi.hoisted to create mock functions before they're used in vi.mock
-const {
-  mockExtractParticipants,
-  mockConvertConversationHistory,
-  mockTranscribeAudio,
-  mockLogger,
-  settingsState,
-} = vi.hoisted(() => ({
-  mockExtractParticipants: vi.fn(),
-  mockConvertConversationHistory: vi.fn(),
-  mockTranscribeAudio: vi.fn(),
-  // Module-level mock logger so tests can assert call shape on warn/info
-  mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-  settingsState: {
-    rosterBlurbEnabled: false,
-    recentDaysDigestEnabled: false,
-    recentDaysDigestForEveryone: false,
-    recentDaysDigestPersonalities: [] as string[],
-    characterMemorySwitches: {} as Record<string, { recap?: 'on' | 'off' }>,
-  },
-}));
+const { mockExtractParticipants, mockTranscribeAudio, mockLogger, settingsState } = vi.hoisted(
+  () => ({
+    mockExtractParticipants: vi.fn(),
+    mockTranscribeAudio: vi.fn(),
+    // Module-level mock logger so tests can assert call shape on warn/info
+    mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    settingsState: {
+      rosterBlurbEnabled: false,
+      recentDaysDigestEnabled: false,
+      recentDaysDigestForEveryone: false,
+      recentDaysDigestPersonalities: [] as string[],
+      characterMemorySwitches: {} as Record<string, { recap?: 'on' | 'off' }>,
+    },
+  })
+);
 
 // Mock common-types logger — use the hoisted mockLogger so tests can inspect
 // log calls for race-window telemetry assertions.
@@ -57,7 +51,6 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 vi.mock('../../../utils/conversationUtils.js', () => ({
   extractParticipants: mockExtractParticipants,
-  convertConversationHistory: mockConvertConversationHistory,
 }));
 
 vi.mock('../../../../services/multimodal/AudioProcessor.js', () => ({
@@ -173,7 +166,6 @@ describe('ContextStep', () => {
 
     // Default mock implementations
     mockExtractParticipants.mockReturnValue([]);
-    mockConvertConversationHistory.mockReturnValue([]);
   });
 
   it('should have correct name', () => {
@@ -234,17 +226,13 @@ describe('ContextStep', () => {
 
       expect(assembleCore).toHaveBeenCalled();
       // History is sourced from the assembler, createdAt normalized Date → ISO.
-      expect(mockConvertConversationHistory).toHaveBeenCalledWith(
+      expect(result.preparedContext?.rawConversationHistory).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             content: 'assembled history',
             createdAt: '2026-01-02T00:00:00.000Z',
           }),
-        ]),
-        TEST_PERSONALITY.name,
-        // The SAME zone applied onto jobContext (see the userTimezone
-        // assertion below) — the assembled value, threaded, not a default.
-        assembled.userTimezone
+        ])
       );
       // jobContext re-sourced in place for the downstream conversationContextBuilder.
       expect(job.data.context.referencedMessages).toBe(assembled.referencedMessages);
@@ -551,7 +539,6 @@ describe('ContextStep', () => {
       const result = await envStep.process({ job: envelopeJob(), startTime: Date.now(), config });
 
       expect(result.preparedContext).toBeDefined();
-      expect(result.preparedContext?.conversationHistory).toEqual([]);
       expect(result.preparedContext?.rawConversationHistory).toEqual([]);
       expect(result.preparedContext?.participants).toEqual([]);
       expect(result.preparedContext?.oldestHistoryTimestamp).toBeUndefined();
@@ -608,19 +595,6 @@ describe('ContextStep', () => {
         history.map(h => ({ ...h, createdAt: undefined })),
         'bot-1',
         'TestBot'
-      );
-    });
-
-    it('should call convertConversationHistory with the personality name', async () => {
-      const history = [{ role: MessageRole.User, content: 'Hello' }];
-      const { step: envStep, assembled } = envelopeStep({ history });
-
-      await envStep.process({ job: envelopeJob(), startTime: Date.now(), config });
-
-      expect(mockConvertConversationHistory).toHaveBeenCalledWith(
-        history.map(h => ({ ...h, createdAt: undefined })),
-        TEST_PERSONALITY.name,
-        assembled.userTimezone
       );
     });
 
@@ -870,10 +844,6 @@ describe('ContextStep', () => {
         { role: MessageRole.User, content: 'Hello', tokenCount: 5 },
         { role: MessageRole.Assistant, content: 'Hi there', tokenCount: 10 },
       ];
-      mockConvertConversationHistory.mockReturnValue([
-        new HumanMessage('Hello'),
-        new AIMessage('Hi there'),
-      ]);
       const { step: envStep } = envelopeStep({ history });
 
       const result = await envStep.process({ job: envelopeJob(), startTime: Date.now(), config });
@@ -881,7 +851,6 @@ describe('ContextStep', () => {
       expect(result.preparedContext?.rawConversationHistory).toEqual(
         history.map(h => ({ ...h, createdAt: undefined }))
       );
-      expect(result.preparedContext?.conversationHistory).toHaveLength(2);
     });
 
     describe('referenced message timestamps in deduplication', () => {
@@ -1185,7 +1154,6 @@ describe('ContextStep roster blurbs', () => {
   beforeEach(() => {
     settingsState.rosterBlurbEnabled = false;
     mockExtractParticipants.mockReturnValue([]);
-    mockConvertConversationHistory.mockReturnValue([]);
   });
 
   it('does not query at all while the feature switch is off', async () => {
@@ -1290,7 +1258,6 @@ describe('ContextStep same-channel render', () => {
 
   beforeEach(() => {
     mockExtractParticipants.mockReturnValue([]);
-    mockConvertConversationHistory.mockReturnValue([]);
   });
 
   it('fetches summaries and substitutes them when sameChannelRenderMode is summarized', async () => {
@@ -1511,7 +1478,6 @@ describe('ContextStep recent-days digest', () => {
     settingsState.recentDaysDigestPersonalities = [];
     settingsState.characterMemorySwitches = {};
     mockExtractParticipants.mockReturnValue([]);
-    mockConvertConversationHistory.mockReturnValue([]);
   });
 
   it('does not query when the feature switch is off', async () => {

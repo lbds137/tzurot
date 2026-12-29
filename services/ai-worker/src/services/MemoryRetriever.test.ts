@@ -1235,6 +1235,53 @@ describe('MemoryRetriever', () => {
       );
     });
 
+    it('logs historyMessageCount from rawConversationHistory when STM/LTM deduplication is active', async () => {
+      mockPersonaResolver.resolveForMemory.mockResolvedValue({
+        personaId: 'persona-123',
+      });
+
+      const oldestTimestamp = Date.now() - 3600000;
+      const contextWithRawHistory: ConversationContext = {
+        ...context,
+        oldestHistoryTimestamp: oldestTimestamp,
+        rawConversationHistory: [
+          { role: 'user', content: 'Hello' },
+          { role: 'assistant', content: 'Hi there' },
+        ],
+      };
+
+      await retriever.retrieveRelevantMemories(mockPersonality, 'test', contextWithRawHistory);
+
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ historyMessageCount: 2 }),
+        'STM/LTM deduplication active - excluding memories newer than cutoff'
+      );
+    });
+
+    it('logs hasConversationHistory and historyMessageCount from rawConversationHistory when oldestHistoryTimestamp is absent', async () => {
+      mockPersonaResolver.resolveForMemory.mockResolvedValue({
+        personaId: 'persona-123',
+      });
+
+      const contextWithRawHistory: ConversationContext = {
+        ...context,
+        rawConversationHistory: [
+          { role: 'user', content: 'Hello' },
+          { role: 'assistant', content: 'Hi there' },
+        ],
+      };
+
+      await retriever.retrieveRelevantMemories(mockPersonality, 'test', contextWithRawHistory);
+
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hasConversationHistory: true,
+          historyMessageCount: 2,
+        }),
+        expect.stringContaining('No oldestHistoryTimestamp - STM/LTM deduplication DISABLED.')
+      );
+    });
+
     it('exact mode: cutoff = oldest SHIPPED message PLUS buffer (over-retrieve past the boundary)', async () => {
       mockPersonaResolver.resolveForMemory.mockResolvedValue({
         personaId: 'persona-123',

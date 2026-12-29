@@ -128,8 +128,6 @@ const EXCLUDE_PATTERNS = [
   /crossTurnDetection\.ts$/,
   // Sync validation (tested via integration)
   /syncValidation\.ts$/,
-  // Langchain converter (tested via integration)
-  /langchainConverter\.ts$/,
   // Channel fetcher utilities (thin wrappers tested via MessageContextBuilder)
   /\/channelFetcher\/ReactionProcessor\.ts$/,
   // Participant utils (tested via integration)
