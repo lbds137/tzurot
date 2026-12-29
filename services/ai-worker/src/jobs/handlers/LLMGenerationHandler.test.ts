@@ -80,7 +80,6 @@ vi.mock('../../redis.js', () => ({
 // Mock conversationUtils
 vi.mock('../utils/conversationUtils.js', () => ({
   extractParticipants: vi.fn(),
-  convertConversationHistory: vi.fn(),
 }));
 
 // Mock the diagnostic-storage side-effect so we can assert which code paths
@@ -104,7 +103,6 @@ vi.mock('./pipeline/steps/ContextStep.js', () => ({
       return Promise.resolve({
         ...context,
         preparedContext: {
-          conversationHistory: [],
           rawConversationHistory: [],
           oldestHistoryTimestamp: undefined,
           participants: [],
@@ -117,7 +115,7 @@ vi.mock('./pipeline/steps/ContextStep.js', () => ({
 
 // Import mocked modules
 import { redisService } from '../../redis.js';
-import { extractParticipants, convertConversationHistory } from '../utils/conversationUtils.js';
+import { extractParticipants } from '../utils/conversationUtils.js';
 import { storeDiagnosticLog } from './pipeline/steps/diagnosticStorage.js';
 import { persistSuccessDiagnostic } from './pipeline/steps/successDiagnostic.js';
 import type { GenerationContext } from './pipeline/types.js';
@@ -125,7 +123,6 @@ import type { GenerationContext } from './pipeline/types.js';
 // Get mocked functions
 const mockGetJobResult = vi.mocked(redisService.getJobResult);
 const mockExtractParticipants = vi.mocked(extractParticipants);
-const mockConvertConversationHistory = vi.mocked(convertConversationHistory);
 const mockStoreDiagnosticLog = vi.mocked(storeDiagnosticLog);
 
 // Mock RAG service
@@ -206,7 +203,6 @@ describe('LLMGenerationHandler', () => {
 
     // Default mock implementations
     mockExtractParticipants.mockReturnValue([]);
-    mockConvertConversationHistory.mockReturnValue([]);
     mockRAGService.generateResponse.mockResolvedValue({
       content: 'Hello! I am doing well, thank you for asking.',
       retrievedMemories: 0,

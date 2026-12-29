@@ -64,7 +64,6 @@ const baseOpts: GenerateAttemptOpts = {
   },
   message: 'hello',
   conversationContext: {
-    conversationHistory: [],
     rawConversationHistory: [],
     participants: [],
     userId: 'user-1',

@@ -418,7 +418,6 @@ describe('ContentBudgetManager', () => {
           },
         },
         {
-          conversationHistory: [],
           rawConversationHistory: [],
           participants: [],
         },

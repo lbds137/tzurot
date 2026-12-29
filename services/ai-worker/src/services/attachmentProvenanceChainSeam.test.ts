@@ -433,7 +433,6 @@ async function runTurn(turn: TurnInputs): Promise<{
   const { preprocessing } = await new DependencyStep().process(generation);
 
   const prepared = {
-    conversationHistory: [],
     rawConversationHistory: turn.history,
     participants: [],
   } as unknown as PreparedContext;

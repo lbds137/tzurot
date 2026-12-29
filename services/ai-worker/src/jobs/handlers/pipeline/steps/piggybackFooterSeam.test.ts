@@ -279,7 +279,6 @@ describe('piggyback denial → footer metadata (AuthStep → GenerationStep seam
       startTime: Date.now(),
       config: { effectivePersonality: PIGGYBACK_PERSONALITY, configSource: 'personality' },
       preparedContext: {
-        conversationHistory: [],
         rawConversationHistory: [],
         participants: [],
       },

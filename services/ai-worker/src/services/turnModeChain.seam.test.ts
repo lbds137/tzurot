@@ -139,7 +139,6 @@ function makeJobContext(job: Partial<JobContext>): JobContext {
 /** One attempt at the job: the worker's chain over the job's own context object. */
 async function runJob(jobContext: JobContext) {
   const prepared = {
-    conversationHistory: [],
     rawConversationHistory: HISTORY,
     participants: [],
   } as unknown as PreparedContext;

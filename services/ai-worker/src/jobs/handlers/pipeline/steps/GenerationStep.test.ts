@@ -194,7 +194,6 @@ describe('GenerationStep', () => {
     };
 
     const basePreparedContext: PreparedContext = {
-      conversationHistory: [],
       rawConversationHistory: [],
       participants: [],
     };
@@ -2546,7 +2545,6 @@ describe('GenerationStep', () => {
 
     describe('deferred memory storage', () => {
       const basePreparedContextForMemory: PreparedContext = {
-        conversationHistory: [],
         rawConversationHistory: [],
         participants: [],
       };

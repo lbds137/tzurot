@@ -38,7 +38,6 @@ function createMinimalJobContext(): LLMGenerationJobData['context'] {
 
 function createMinimalPreparedContext(): PreparedContext {
   return {
-    conversationHistory: [],
     rawConversationHistory: [],
     participants: [],
   };
@@ -47,14 +46,18 @@ function createMinimalPreparedContext(): PreparedContext {
 describe('buildConversationContext', () => {
   it('should map job context and prepared context to ConversationContext', () => {
     const jobContext = createMinimalJobContext();
-    const prepared = createMinimalPreparedContext();
+    const rawHistory = [{ role: MessageRole.User, content: 'Hello' }];
+    const prepared: PreparedContext = {
+      ...createMinimalPreparedContext(),
+      rawConversationHistory: rawHistory,
+    };
 
     const result = buildConversationContext(jobContext, prepared, undefined, TEST_REQUEST_ID);
 
     expect(result.userId).toBe('user-123');
     expect(result.userName).toBe('TestUser');
     expect(result.channelId).toBe('channel-456');
-    expect(result.conversationHistory).toEqual([]);
+    expect(result.rawConversationHistory).toBe(rawHistory);
     expect(result.preprocessedAttachments).toBeUndefined();
   });
 

@@ -177,7 +177,6 @@ async function runTurn(history: unknown[]) {
     activePersonaName: 'Tester',
   } as LLMGenerationJobData['context'];
   const prepared = {
-    conversationHistory: [],
     // Enrichment writes onto these rows, so each turn gets its own copy.
     rawConversationHistory: structuredClone(history),
     participants: [],

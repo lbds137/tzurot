@@ -186,7 +186,7 @@ export function resolveSpeakerInfo(
  * @param expected - The expected role (from MessageRole enum)
  * @returns true if the roles match (case-insensitive)
  */
-export function isRoleMatch(actual: string | MessageRole, expected: MessageRole): boolean {
+function isRoleMatch(actual: string | MessageRole, expected: MessageRole): boolean {
   const normalizedActual = String(actual).toLowerCase();
   const normalizedExpected = String(expected).toLowerCase();
   return normalizedActual === normalizedExpected;

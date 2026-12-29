@@ -63,7 +63,7 @@ export function logDetailedPromptAssembly(opts: PromptAssemblyLogOptions): void 
       activePersonaName: context.activePersonaName,
       historyLength,
       totalSystemPromptLength: fullSystemPrompt.length,
-      stmCount: context.conversationHistory?.length ?? 0,
+      stmCount: context.rawConversationHistory?.length ?? 0,
       stmOldestTimestamp:
         context.oldestHistoryTimestamp !== undefined &&
         context.oldestHistoryTimestamp !== null &&

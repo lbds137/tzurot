@@ -18,7 +18,6 @@ import type {
   StoredReferencedMessage,
 } from '@tzurot/common-types/types/schemas/message';
 import type { SttDispatch } from '@tzurot/common-types/types/sttProvider';
-import type { BaseMessage } from '@langchain/core/messages';
 import type { DiagnosticCollector } from '../../../services/DiagnosticCollector.js';
 import type { EffectiveTier, KeyProvenance } from '../../../services/effectiveTier.js';
 import type { ProcessedAttachment } from '../../../services/MultimodalProcessor.js';
@@ -210,8 +209,6 @@ export interface PreprocessingResults {
  * Prepared context for RAG generation
  */
 export interface PreparedContext {
-  /** Conversation history in BaseMessage format */
-  conversationHistory: BaseMessage[];
   /** Raw conversation history entries */
   rawConversationHistory: ConversationHistoryEntry[];
   /** Oldest timestamp in history (for LTM deduplication) */

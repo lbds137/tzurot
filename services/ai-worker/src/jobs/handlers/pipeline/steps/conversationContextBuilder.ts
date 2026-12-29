@@ -73,7 +73,6 @@ export function buildConversationContext(
     // Guild-specific info for participants (roles, color, join date)
     activePersonaGuildInfo: jobContext.activePersonaGuildInfo,
     participantGuildInfo: jobContext.participantGuildInfo,
-    conversationHistory: preparedContext.conversationHistory,
     rawConversationHistory: preparedContext.rawConversationHistory,
     oldestHistoryTimestamp: preparedContext.oldestHistoryTimestamp,
     nonHistoryOldestTimestamp: preparedContext.nonHistoryOldestTimestamp,
