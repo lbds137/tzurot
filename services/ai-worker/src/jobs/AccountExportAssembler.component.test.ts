@@ -26,7 +26,9 @@ const PERSONA_B = 'ac0e0000-0000-4000-8000-0000000000b2';
 const SYSTEM_PROMPT = 'ac0e0000-0000-4000-8000-0000000000c1';
 const PERSONALITY_X = 'ac0e0000-0000-4000-8000-0000000000c2';
 const PERSONALITY_Y = 'ac0e0000-0000-4000-8000-0000000000c3';
+const PERSONALITY_Z = 'ac0e0000-0000-4000-8000-0000000000c4';
 const SECRET_VALUE = 'super-secret-encrypted-blob-DO-NOT-EXPORT';
+const PENDING_RETRY_ERROR = 'internal-retry-error-DO-NOT-EXPORT';
 
 let seq = 0;
 const nextId = (): string =>
@@ -77,6 +79,12 @@ describe('assembleAccountExport (component, PGLite)', () => {
     await prisma.$executeRaw`
       INSERT INTO personalities (id, name, slug, character_info, personality_traits, owner_id, updated_at)
       VALUES (${PERSONALITY_Y}::uuid, 'YBot', 'ybot', 'Y character', 'Reserved', ${USER_B}::uuid, NOW())
+    `;
+    // A third character OWNED BY B that A never conversed with, referenced only
+    // by A's personal alias — verifies personalityDirectory covers aliased characters.
+    await prisma.$executeRaw`
+      INSERT INTO personalities (id, name, slug, character_info, personality_traits, owner_id, updated_at)
+      VALUES (${PERSONALITY_Z}::uuid, 'ZBot', 'zbot', 'Z character', 'Quiet', ${USER_B}::uuid, NOW())
     `;
     await prisma.conversationHistory.create({
       data: {
@@ -162,6 +170,77 @@ describe('assembleAccountExport (component, PGLite)', () => {
       data: { id: nextId(), userId: USER_A, content: 'love the bot', contentHash: 'fb-hash-1' },
     });
 
+    // Server details (user_guild_infos) for both users — cross-user isolation.
+    await prisma.userGuildInfo.create({
+      data: {
+        userId: USER_A,
+        guildId: '700000000000000001',
+        roles: ['Moderator'],
+        displayColor: '#336699',
+        joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    });
+    await prisma.userGuildInfo.create({
+      data: {
+        userId: USER_B,
+        guildId: '700000000000000002',
+        roles: ['bob-line-role'],
+        displayColor: null,
+        joinedAt: null,
+      },
+    });
+
+    // Personality aliases: A's personal alias pointing to un-chatted PERSONALITY_Z,
+    // a global alias (userId: null, excluded), and B's personal alias (isolated).
+    await prisma.personalityAlias.create({
+      data: {
+        id: nextId(),
+        alias: 'myz',
+        personalityId: PERSONALITY_Z,
+        userId: USER_A,
+      },
+    });
+    await prisma.personalityAlias.create({
+      data: {
+        id: nextId(),
+        alias: 'globalz',
+        personalityId: PERSONALITY_Z,
+        userId: null,
+      },
+    });
+    await prisma.personalityAlias.create({
+      data: {
+        id: nextId(),
+        alias: 'bob-line-alias',
+        personalityId: PERSONALITY_X,
+        userId: USER_B,
+      },
+    });
+
+    // Pending memories for both personas — verifies isolation and omitted retry bookkeeping.
+    await prisma.pendingMemory.create({
+      data: {
+        id: nextId(),
+        personaId: PERSONA_A,
+        personalityId: PERSONALITY_X,
+        text: 'alice-line pending memory',
+        metadata: { source: 'test' },
+        attempts: 2,
+        lastAttemptAt: new Date(),
+        error: PENDING_RETRY_ERROR,
+      },
+    });
+    await prisma.pendingMemory.create({
+      data: {
+        id: nextId(),
+        personaId: PERSONA_B,
+        personalityId: PERSONALITY_X,
+        text: 'bob-line pending memory',
+        metadata: { source: 'test' },
+        attempts: 1,
+      },
+    });
+
     // A second persona for A with no digest row — asserts the "no digest" half
     // (digests: []) alongside the pair that has one.
     await prisma.$executeRaw`
@@ -232,6 +311,54 @@ describe('assembleAccountExport (component, PGLite)', () => {
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain('bob-line');
     expect(serialized).not.toContain('exportbob');
+  });
+
+  it('exports server details, personal aliases (excluding global and other users), and pending memories without retry bookkeeping', async () => {
+    const payload = await assembleAccountExport(prisma, USER_A);
+
+    expect(payload.guildInfos).toHaveLength(1);
+    expect(payload.guildInfos[0]).toEqual(
+      expect.objectContaining({
+        userId: USER_A,
+        guildId: '700000000000000001',
+        roles: ['Moderator'],
+        displayColor: '#336699',
+      })
+    );
+
+    expect(payload.personalAliases).toHaveLength(1);
+    expect(payload.personalAliases[0]).toEqual(
+      expect.objectContaining({
+        alias: 'myz',
+        personalityId: PERSONALITY_Z,
+        userId: USER_A,
+      })
+    );
+    expect(payload.personalityDirectory).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: PERSONALITY_Z, name: 'ZBot', slug: 'zbot' }),
+      ])
+    );
+
+    expect(payload.pendingMemories).toHaveLength(1);
+    const pendingRow = payload.pendingMemories[0] as Record<string, unknown>;
+    expect(pendingRow.text).toBe('alice-line pending memory');
+    expect(pendingRow).not.toHaveProperty('attempts');
+    expect(pendingRow).not.toHaveProperty('lastAttemptAt');
+    expect(pendingRow).not.toHaveProperty('error');
+
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain('globalz');
+    expect(serialized).not.toContain(PENDING_RETRY_ERROR);
+
+    const files = buildAccountExportFiles(payload);
+    const everything = Object.values(files).join('\n');
+    expect(files['account/server-details.json']).toContain('700000000000000001');
+    expect(files['configs/aliases.json']).toContain('"alias": "myz"');
+    expect(files['pending-memories.json']).toContain('alice-line pending memory');
+    expect(files['pending-memories.md']).toContain('alice-line pending memory');
+    expect(everything).not.toContain(PENDING_RETRY_ERROR);
+    expect(everything).not.toContain('globalz');
   });
 
   it('exports recent-days digests under their persona, excluding text-less rows and other users', async () => {

@@ -32,8 +32,12 @@ describe('ACCOUNT_EXPORT_FIXED_PATHS / ACCOUNT_EXPORT_SUPERUSER_ONLY_PATHS', () 
   it('carries every unconditional path buildAccountExportFiles writes', () => {
     expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('README.md');
     expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('personality-directory.json');
+    expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('pending-memories.json');
+    expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('pending-memories.md');
+    expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('configs/aliases.json');
+    expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('account/server-details.json');
     expect(ACCOUNT_EXPORT_FIXED_PATHS).toContain('telemetry/command-events.json');
-    expect(ACCOUNT_EXPORT_FIXED_PATHS.length).toBe(19);
+    expect(ACCOUNT_EXPORT_FIXED_PATHS.length).toBe(23);
   });
 
   it('names exactly the superuser-only admin-settings path', () => {
@@ -133,6 +137,9 @@ describe('resolveExportSchemaForPath', () => {
       }
       expect(resolveExportSchemaForPath(path)).toBeDefined();
     }
+    expect(resolveExportSchemaForPath('pending-memories.json')).toBeDefined();
+    expect(resolveExportSchemaForPath('configs/aliases.json')).toBeDefined();
+    expect(resolveExportSchemaForPath('account/server-details.json')).toBeDefined();
   });
 
   it('resolves the superuser-only path', () => {

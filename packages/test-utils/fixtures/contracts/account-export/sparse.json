@@ -5,9 +5,11 @@
     "account/credential-metadata.json",
     "account/jobs.json",
     "account/release-deliveries.json",
+    "account/server-details.json",
     "account/shapes-mappings.json",
     "characters/sparse-character.json",
     "characters/sparse-character.md",
+    "configs/aliases.json",
     "configs/llm.json",
     "configs/persona-history.json",
     "configs/personality-overrides.json",
@@ -21,6 +23,8 @@
     "feedback.md",
     "memories/sparse-character.json",
     "memories/sparse-character.md",
+    "pending-memories.json",
+    "pending-memories.md",
     "personality-directory.json",
     "personas/Sparse_Persona-20000000.json",
     "personas/Sparse_Persona-20000000.md",
@@ -102,6 +106,16 @@
         "updatedAt": "2026-01-01T00:00:00.000Z"
       }
     ],
+    "account/server-details.json": [
+      {
+        "userId": "10000000-0000-4000-8000-000000000001",
+        "guildId": "777777777777777700",
+        "roles": [],
+        "displayColor": null,
+        "joinedAt": null,
+        "observedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ],
     "account/shapes-mappings.json": [
       {
         "id": "60000000-0000-4000-8000-000000000009",
@@ -153,6 +167,16 @@
       "createdAt": "2026-01-01T00:00:00.000Z",
       "updatedAt": "2026-01-01T00:00:00.000Z"
     },
+    "configs/aliases.json": [
+      {
+        "id": "60000000-0000-4000-8000-00000000000c",
+        "alias": "sp",
+        "personalityId": "30000000-0000-4000-8000-000000000001",
+        "userId": "10000000-0000-4000-8000-000000000001",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ],
     "configs/llm.json": [
       {
         "id": "40000000-0000-4000-8000-000000000001",
@@ -295,6 +319,17 @@
         "totalChunks": null,
         "assistantSummary": null,
         "thinkingContent": null
+      }
+    ],
+    "pending-memories.json": [
+      {
+        "id": "60000000-0000-4000-8000-00000000000b",
+        "conversationHistoryId": null,
+        "personaId": "20000000-0000-4000-8000-000000000001",
+        "personalityId": "30000000-0000-4000-8000-000000000001",
+        "text": "Sparse pending memory.",
+        "metadata": {},
+        "createdAt": "2026-01-01T00:00:00.000Z"
       }
     ],
     "personality-directory.json": [

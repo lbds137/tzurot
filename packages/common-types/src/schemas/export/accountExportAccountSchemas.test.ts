@@ -5,6 +5,7 @@ import {
   ExportCommandEventRowSchema,
   ExportCredentialMetadataRowSchema,
   ExportExportJobRowSchema,
+  ExportGuildInfoRowSchema,
   ExportImportJobRowSchema,
   ExportJobsFileSchema,
   ExportReleaseDeliveryLogRowSchema,
@@ -220,5 +221,42 @@ describe('accountExportAccountSchemas', () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
     expect(result.success).toBe(true);
+  });
+
+  it('parses a valid populated guild-info row', () => {
+    const result = ExportGuildInfoRowSchema.safeParse({
+      userId: 'user-1',
+      guildId: '123456789012345678',
+      roles: ['Admin', 'Member'],
+      displayColor: '#336699',
+      joinedAt: '2025-12-01T00:00:00.000Z',
+      observedAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('parses a valid guild-info row with null optional fields', () => {
+    const result = ExportGuildInfoRowSchema.safeParse({
+      userId: 'user-1',
+      guildId: '123456789012345678',
+      roles: [],
+      displayColor: null,
+      joinedAt: null,
+      observedAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a guild-info row with an unrecognized key (drift guard)', () => {
+    const result = ExportGuildInfoRowSchema.safeParse({
+      userId: 'user-1',
+      guildId: '123456789012345678',
+      roles: [],
+      displayColor: null,
+      joinedAt: null,
+      observedAt: '2026-01-01T00:00:00.000Z',
+      extraField: 'unexpected',
+    });
+    expect(result.success).toBe(false);
   });
 });

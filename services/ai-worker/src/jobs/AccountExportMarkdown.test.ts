@@ -5,8 +5,10 @@ import type {
   ExportFactRow,
   ExportFeedbackRow,
   ExportMemoryRow,
+  ExportPendingMemoryRow,
   ExportPersona,
   ExportProfile,
+  PersonalityDirectoryEntry,
 } from './AccountExportAssembler.js';
 import {
   formatCharacterMd,
@@ -14,6 +16,7 @@ import {
   formatFactsMd,
   formatFeedbackMd,
   formatMemoriesMd,
+  formatPendingMemoriesMd,
   formatPersonaMd,
   formatProfileMd,
   formatUsageSummaryMd,
@@ -444,5 +447,50 @@ describe('formatUsageSummaryMd', () => {
     ]);
 
     expect(md).toContain('| openrouter | claude-sonnet-4 | 12 | 3400 | 0 |');
+  });
+});
+
+describe('formatPendingMemoriesMd', () => {
+  it('always emits header and zero-item count when rows are empty', () => {
+    const md = formatPendingMemoriesMd([], new Map());
+
+    expect(md).toBe('# Pending Memories\n\n*0 item(s)*\n');
+  });
+
+  it('orders items chronologically, resolves directory entries, and falls back for unknown characters', () => {
+    const directory = new Map<string, PersonalityDirectoryEntry>([
+      ['char-1', { id: 'char-1', name: 'Azura', slug: 'azura' }],
+    ]);
+    const rows: ExportPendingMemoryRow[] = [
+      {
+        id: 'pm-late',
+        conversationHistoryId: null,
+        personaId: 'persona-1',
+        personalityId: 'deadbeef-1111-2222-3333-444444444444',
+        text: 'later pending memory',
+        metadata: {},
+        createdAt: new Date('2026-07-15T12:00:00Z'),
+      },
+      {
+        id: 'pm-early',
+        conversationHistoryId: 'conv-1',
+        personaId: 'persona-1',
+        personalityId: 'char-1',
+        text: 'earlier pending memory',
+        metadata: {},
+        createdAt: new Date('2026-07-14T09:30:00Z'),
+      },
+    ];
+
+    const md = formatPendingMemoriesMd(rows, directory);
+
+    expect(md).toContain('# Pending Memories\n\n*2 item(s)*');
+    expect(md.indexOf('earlier pending memory')).toBeLessThan(md.indexOf('later pending memory'));
+    expect(md).toContain(
+      '## Pending Memory #1 — 2026-07-14 09:30 UTC\n\n**Character:** Azura (azura)\n\nearlier pending memory'
+    );
+    expect(md).toContain(
+      '## Pending Memory #2 — 2026-07-15 12:00 UTC\n\n**Character:** Unknown character (unknown-deadbeef)\n\nlater pending memory'
+    );
   });
 });

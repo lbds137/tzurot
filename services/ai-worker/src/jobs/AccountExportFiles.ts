@@ -19,6 +19,7 @@ import {
   formatFactsMd,
   formatFeedbackMd,
   formatMemoriesMd,
+  formatPendingMemoriesMd,
   formatPersonaMd,
   formatProfileMd,
   formatUsageSummaryMd,
@@ -65,6 +66,9 @@ function buildReadme(data: AccountExportData): string {
     ['Conversation messages', data.conversationHistory.length],
     ['Memories', data.memories.length],
     ['Facts', data.facts.length],
+    ['Pending memories', data.pendingMemories.length],
+    ['Personal aliases', data.personalAliases.length],
+    ['Server details', data.guildInfos.length],
     ['Feedback items', data.feedback.length],
     ['Command events', data.commandEvents.length],
   ];
@@ -85,9 +89,10 @@ function buildReadme(data: AccountExportData): string {
     '- `personas/` — one file per persona you authored, with its recent-days digests',
     '- `characters/` — full definitions of characters you own or co-own',
     '- `conversations/`, `memories/`, `facts/` — foldered by character slug',
+    '- `pending-memories.{json,md}` — memories queued for processing',
     '- `feedback.{json,md}`, `usage-summary.{json,md}`',
-    '- `configs/` — your LLM/TTS configs, per-character overrides, and personal defaults',
-    '- `account/` — key/credential metadata, job history, release deliveries' +
+    '- `configs/` — your LLM/TTS configs, per-character overrides, personal aliases, and personal defaults',
+    '- `account/` — key/credential metadata, job history, release deliveries, server membership details' +
       (data.adminSettings !== null ? ', admin settings' : ''),
     '- `telemetry/command-events.json` — one record per command you ran (name, outcome, timing)',
     '- `personality-directory.json` — id → name/slug for every character referenced above',
@@ -169,6 +174,8 @@ export function buildAccountExportFiles(data: AccountExportData): Record<string,
   buildCharacterFiles(data, files);
   buildCharacterScopedFiles(data, directory, files);
 
+  files['pending-memories.json'] = json(data.pendingMemories);
+  files['pending-memories.md'] = formatPendingMemoriesMd(data.pendingMemories, directory);
   files['feedback.json'] = json(data.feedback);
   files['feedback.md'] = formatFeedbackMd(data.feedback);
   files['usage-summary.json'] = json(data.usageSummary);
@@ -181,12 +188,14 @@ export function buildAccountExportFiles(data: AccountExportData): Record<string,
   // Personal config-cascade defaults (the user tier — what /settings defaults
   // writes). null when the user has set none.
   files['configs/user-defaults.json'] = json(data.profile.configDefaults ?? null);
+  files['configs/aliases.json'] = json(data.personalAliases);
 
   files['account/api-key-metadata.json'] = json(data.apiKeyMetadata);
   files['account/credential-metadata.json'] = json(data.credentialMetadata);
   files['account/jobs.json'] = json({ importJobs: data.importJobs, exportJobs: data.exportJobs });
   files['account/release-deliveries.json'] = json(data.releaseDeliveries);
   files['account/shapes-mappings.json'] = json(data.shapesMappings);
+  files['account/server-details.json'] = json(data.guildInfos);
   files['telemetry/command-events.json'] = json(data.commandEvents);
   // Superuser only — the owner IS the admin.
   if (data.adminSettings !== null) {

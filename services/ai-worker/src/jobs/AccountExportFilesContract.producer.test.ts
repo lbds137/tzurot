@@ -34,8 +34,11 @@ import {
   type ExportConversationRow,
   type ExportMemoryRow,
   type ExportFactRow,
+  type ExportPendingMemoryRow,
   type ExportFeedbackRow,
   type ExportUsageSummaryRow,
+  type ExportGuildInfoRow,
+  type ExportPersonalAliasRow,
   type ExportAdminSettings,
   type PersonalityDirectoryEntry,
 } from './AccountExportAssembler.js';
@@ -64,6 +67,8 @@ const RELEASE_ID = '60000000-0000-4000-8000-000000000007';
 const RELEASE_DELIVERY_ID = '60000000-0000-4000-8000-000000000008';
 const SHAPES_MAPPING_ID = '60000000-0000-4000-8000-000000000009';
 const COMMAND_EVENT_ID = '60000000-0000-4000-8000-00000000000a';
+const PENDING_MEMORY_ID = '60000000-0000-4000-8000-00000000000b';
+const PERSONAL_ALIAS_ID = '60000000-0000-4000-8000-00000000000c';
 
 // ============================================================================
 // full.json — every section populated, every nullable column set to a value.
@@ -356,6 +361,34 @@ const FULL_EXPORT_JOB = {
   exportMetadata: { rows: 42 },
 } satisfies Prisma.ExportJobGetPayload<{ omit: { fileContent: true; fileData: true } }>;
 
+const FULL_PENDING_MEMORY = {
+  id: PENDING_MEMORY_ID,
+  conversationHistoryId: CONVERSATION_ID,
+  personaId: PERSONA_A_ID,
+  personalityId: CHARACTER_ID,
+  text: 'Pending memory awaiting embedding.',
+  metadata: { channelId: '999999999999999901' },
+  createdAt: new Date('2026-01-04T12:00:00.000Z'),
+} satisfies ExportPendingMemoryRow;
+
+const FULL_PERSONAL_ALIAS = {
+  id: PERSONAL_ALIAS_ID,
+  alias: 'az',
+  personalityId: CHARACTER_ID,
+  userId: USER_ID,
+  createdAt: new Date('2026-01-02T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+} satisfies ExportPersonalAliasRow;
+
+const FULL_GUILD_INFO = {
+  userId: USER_ID,
+  guildId: '777777777777777700',
+  roles: ['Moderator', 'Member'],
+  displayColor: '#336699',
+  joinedAt: new Date('2025-12-01T00:00:00.000Z'),
+  observedAt: new Date('2026-01-10T00:00:00.000Z'),
+} satisfies ExportGuildInfoRow;
+
 const FULL_RELEASE_DELIVERY = {
   id: RELEASE_DELIVERY_ID,
   releaseId: RELEASE_ID,
@@ -363,7 +396,7 @@ const FULL_RELEASE_DELIVERY = {
   status: 'sent',
   errorCode: null,
   attemptedAt: new Date('2026-01-05T00:00:00.000Z'),
-  botLevelRetriedAt: new Date('2026-01-05T00:00:00.000Z'),
+  botLevelRetriedAt: new Date('2026-01-04T12:00:00.000Z'),
   sentMessageId: '777777777777777701',
   messageDeletedAt: null,
   createdAt: new Date('2026-01-05T00:00:00.000Z'),
@@ -429,10 +462,12 @@ const FULL_DATA = {
   conversationHistory: [FULL_CONVERSATION],
   memories: [FULL_MEMORY],
   facts: [FULL_FACT],
+  pendingMemories: [FULL_PENDING_MEMORY],
   personalityConfigs: [FULL_USER_PERSONALITY_CONFIG],
   personaHistoryConfigs: [FULL_USER_PERSONA_HISTORY_CONFIG],
   llmConfigs: [FULL_LLM_CONFIG],
   ttsConfigs: [FULL_TTS_CONFIG],
+  personalAliases: [FULL_PERSONAL_ALIAS],
   apiKeyMetadata: [FULL_API_KEY_METADATA],
   credentialMetadata: [FULL_CREDENTIAL_METADATA],
   usageSummary: [FULL_USAGE_SUMMARY],
@@ -441,6 +476,7 @@ const FULL_DATA = {
   exportJobs: [FULL_EXPORT_JOB],
   releaseDeliveries: [FULL_RELEASE_DELIVERY],
   shapesMappings: [FULL_SHAPES_MAPPING],
+  guildInfos: [FULL_GUILD_INFO],
   commandEvents: [FULL_COMMAND_EVENT],
   adminSettings: FULL_ADMIN_SETTINGS,
 } satisfies AccountExportData;
@@ -753,6 +789,34 @@ const SPARSE_PROFILE: ExportProfile = {
   configDefaults: null,
 };
 
+const SPARSE_PENDING_MEMORY = {
+  id: PENDING_MEMORY_ID,
+  conversationHistoryId: null,
+  personaId: PERSONA_A_ID,
+  personalityId: CHARACTER_ID,
+  text: 'Sparse pending memory.',
+  metadata: {},
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+} satisfies ExportPendingMemoryRow;
+
+const SPARSE_PERSONAL_ALIAS = {
+  id: PERSONAL_ALIAS_ID,
+  alias: 'sp',
+  personalityId: CHARACTER_ID,
+  userId: USER_ID,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+} satisfies ExportPersonalAliasRow;
+
+const SPARSE_GUILD_INFO = {
+  userId: USER_ID,
+  guildId: '777777777777777700',
+  roles: [],
+  displayColor: null,
+  joinedAt: null,
+  observedAt: new Date('2026-01-01T00:00:00.000Z'),
+} satisfies ExportGuildInfoRow;
+
 const SPARSE_DATA = {
   meta: { exportedAt: NOW.toISOString(), formatVersion: 3, notes: EXPORT_NOTES },
   profile: SPARSE_PROFILE,
@@ -762,10 +826,12 @@ const SPARSE_DATA = {
   conversationHistory: [SPARSE_CONVERSATION],
   memories: [SPARSE_MEMORY],
   facts: [SPARSE_FACT],
+  pendingMemories: [SPARSE_PENDING_MEMORY],
   personalityConfigs: [SPARSE_USER_PERSONALITY_CONFIG],
   personaHistoryConfigs: [SPARSE_USER_PERSONA_HISTORY_CONFIG],
   llmConfigs: [SPARSE_LLM_CONFIG],
   ttsConfigs: [SPARSE_TTS_CONFIG],
+  personalAliases: [SPARSE_PERSONAL_ALIAS],
   apiKeyMetadata: [SPARSE_API_KEY_METADATA],
   credentialMetadata: [SPARSE_CREDENTIAL_METADATA],
   usageSummary: [SPARSE_USAGE_SUMMARY],
@@ -774,6 +840,7 @@ const SPARSE_DATA = {
   exportJobs: [SPARSE_EXPORT_JOB],
   releaseDeliveries: [SPARSE_RELEASE_DELIVERY],
   shapesMappings: [SPARSE_SHAPES_MAPPING],
+  guildInfos: [SPARSE_GUILD_INFO],
   commandEvents: [SPARSE_COMMAND_EVENT],
   adminSettings: null,
 } satisfies AccountExportData;

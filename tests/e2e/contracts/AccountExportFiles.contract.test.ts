@@ -88,6 +88,57 @@ describe.each(['full.json', 'sparse.json'])(
         );
         expect(allDigests.some(digest => digest.generatedAt === null)).toBe(true);
       });
+
+      it('carries populated server details, personal aliases, and pending memories without retry bookkeeping', () => {
+        const serverDetails = fixture.json['account/server-details.json'] as Record<
+          string,
+          unknown
+        >[];
+        expect(Array.isArray(serverDetails)).toBe(true);
+        expect(serverDetails.length).toBeGreaterThan(0);
+        expect(serverDetails[0]).toEqual(
+          expect.objectContaining({
+            userId: expect.any(String),
+            guildId: expect.any(String),
+            roles: expect.any(Array),
+            displayColor: expect.any(String),
+            joinedAt: expect.any(String),
+            observedAt: expect.any(String),
+          })
+        );
+
+        const aliases = fixture.json['configs/aliases.json'] as Record<string, unknown>[];
+        expect(Array.isArray(aliases)).toBe(true);
+        expect(aliases.length).toBeGreaterThan(0);
+        expect(aliases[0]).toEqual(
+          expect.objectContaining({
+            id: expect.any(String),
+            alias: expect.any(String),
+            personalityId: expect.any(String),
+            userId: expect.any(String),
+            createdAt: expect.any(String),
+            updatedAt: expect.any(String),
+          })
+        );
+
+        const pendingMemories = fixture.json['pending-memories.json'] as Record<string, unknown>[];
+        expect(Array.isArray(pendingMemories)).toBe(true);
+        expect(pendingMemories.length).toBeGreaterThan(0);
+        expect(pendingMemories[0]).toEqual(
+          expect.objectContaining({
+            id: expect.any(String),
+            conversationHistoryId: expect.any(String),
+            personaId: expect.any(String),
+            personalityId: expect.any(String),
+            text: expect.any(String),
+            metadata: expect.anything(),
+            createdAt: expect.any(String),
+          })
+        );
+        expect(pendingMemories[0]).not.toHaveProperty('attempts');
+        expect(pendingMemories[0]).not.toHaveProperty('lastAttemptAt');
+        expect(pendingMemories[0]).not.toHaveProperty('error');
+      });
     }
   }
 );
