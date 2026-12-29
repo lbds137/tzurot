@@ -3,10 +3,11 @@ id: TASK-14
 title: >-
   langchainConverter attributes every stored assistant row to the current
   personality
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-07-12T00:00:00Z'
-updated_date: '2026-12-28T12:47:14Z'
+updated_date: '2026-12-29T04:54:19Z'
 labels:
   - area:ai-worker
   - area:conversation-history
