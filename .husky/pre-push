@@ -325,8 +325,9 @@ run_python_checks() {
 # must also run under `scripts.quality` or `pnpm test`, or be added to the stamped
 # arm, or a stamped push skips it silently.
 # The stamp is checked per pushed ref, and when pushing a detached HEAD, a
-# non-HEAD ref, or a tag-only push Step 2 derives CHANGED_FILES/PYTHON_FILES
-# from the pushed refs. Both guard:workflow-sync and run_python_checks inspect
+# non-HEAD ref, a tag-only push, or a push carrying an unmerged non-ancestor
+# tag (HAS_UNMERGED_NON_ANCESTOR_TAG) Step 2 derives
+# CHANGED_FILES/PYTHON_FILES from the pushed refs. Both guard:workflow-sync and run_python_checks inspect
 # the invoking checkout, so assert_pushed_tree_matches_head runs first here.
 if [ "$CLOUD_VERDICT" = stamped ]; then
     assert_pushed_tree_matches_head
