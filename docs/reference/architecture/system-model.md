@@ -7,72 +7,22 @@
 
 ## 1. The four services, as characters
 
-- **bot-client** — the face. Owns everything Discord: slash commands + dashboards, the
-  message-processor chain, webhook delivery of character replies, DM workers (release
-  notes, retention notices). If it dies: the bot goes silent — jobs still finish, replies
-  strand until restart re-listens.
-- **api-gateway** — the source of truth. Owns Postgres, all auth tiers (internal / admin /
-  user), the config cascade, and job submission. Everything bot-client knows, it asked the
-  gateway for. If it dies: every command and reply errors immediately.
-- **ai-worker** — the brain. Consumes AI jobs: assembles context (persona + memories +
-  facts + history), calls the LLM through the BYOK/provider cascade, extracts facts,
-  and runs the cron cleanups. If it dies: messages are accepted but no replies come;
-  the queue backs up and stall-recovery redelivers after restart.
-- **voice-engine** — the mouth and ears. Self-hosted Python STT/TTS with zero-shot voice
-  cloning. Python because ML tooling lives there; CPU-capable models only, because
-  Railway offers no GPU hosting; deployed serverless so the RAM-heavy models cost
-  nothing while idle. If it dies: voice messages go untranscribed and self-hosted
-  voices are silent; BYOK TTS providers keep working.
+- **bot-client** — the face. Owns everything Discord: slash commands + dashboards, the message-processor chain, webhook delivery of character replies, DM workers (release notes, retention notices). If it dies: the bot goes silent — jobs still finish, replies strand until restart re-listens.
+- **api-gateway** — the source of truth. Owns Postgres, all auth tiers (internal / admin / user), the config cascade, and job submission. Everything bot-client knows, it asked the gateway for. If it dies: every command and reply errors immediately.
+- **ai-worker** — the brain. Consumes AI jobs: assembles context (persona + memories + facts + history), calls the LLM through the BYOK/provider cascade, extracts facts, and runs the cron cleanups. If it dies: messages are accepted but no replies come; the queue backs up and stall-recovery redelivers after restart.
+- **voice-engine** — the mouth and ears. Self-hosted Python STT/TTS with zero-shot voice cloning. Python because ML tooling lives there; CPU-capable models only, because Railway offers no GPU hosting; deployed serverless so the RAM-heavy models cost nothing while idle. If it dies: voice messages go untranscribed and self-hosted voices are silent; BYOK TTS providers keep working.
 
 ## 2. The flows (routes only mean something inside one)
 
 ~190 HTTP handlers, 5 queues, 18 job types collapse into eight flows:
 
-1. **A message becomes a character reply** (the spine). MessageCreate → filter gates
-   (bot/denylist/empty) → trigger match (reply-to-webhook · activated channel · @tags ·
-   DM session · /chat-random-chime) → one consolidated routing-context read (provisions
-   the user on first contact, reads their privacy mode for the turn) → persist the user
-   turn → enqueue `llm-generation` (with `audio-transcription`/`image-description` as
-   dependency jobs) → ai-worker assembles context and invokes the model → result lands
-   via Redis → bot-client delivers through a per-character webhook → confirm-delivery →
-   persist the assistant turn. Multi-tag fans out in parallel from ONE context snapshot
-   — semantically identical to tagging sequentially, so replies are deliberately unaware
-   of each other — while delivery stays strictly ordered (reply 2 waits for reply 1,
-   even when it finishes first).
-2. **Voice, in and out.** A voice attachment auto-transcribes and joins flow 1; the
-   reply resolves the character's cloned voice and ships audio. STT resolves
-   user-default → derived-from-your-TTS-default (BYOK audio providers) → voice-engine;
-   BOTH directions fall back to the self-hosted engine on provider failure — slower,
-   never silent.
-3. **Characters and personas.** Character CRUD via dashboards (Redis-sessioned modals) →
-   user routes → pub/sub cache invalidation; avatars and voice references are served by
-   the gateway. Personas are the _speaker's_ identity — per-personality pinnable.
-4. **Memory.** Delivered turns become episodes → a cron embeds them (pgvector) →
-   retrieval at chat time (similarity threshold 0.5, deliberately loose — recall over
-   precision until retrieval earns trust) → fact extraction distills semantic facts
-   every 6 turns per channel+character → a cron (`:06`) digests the last 7 days per
-   persona×character in third person (the continuity feed, `<recent_days>`, gated by
-   the recap switches + the pair's clear epoch; stale rows erased daily) → `/memory` + facts surfaces
-   browse/edit/lock/forget; incognito gates writes, fresh gates retrieval. What
-   surfaced is invisible in-conversation by design — `/inspect` is the window.
-5. **Config resolution.** Per-field, lowest → highest: hardcoded baseline (always
-   present) → admin default → personality default → channel → user default →
-   user-per-personality; every resolved field remembers which tier provided it, and
-   user tiers deliberately outrank channel. A guild tier is designed and queued
-   (`preset-cascade-standardization` theme: personality → guild → channel).
-   Model/preset selection is deliberately its OWN control plane (slash commands, not
-   the settings dashboard): Discord autocomplete exists only on slash-command
-   options, so a model picker cannot live inside a dashboard.
-6. **Data rights.** Self-serve export (token link, 24h) and token-gated self-delete;
-   the retention lifecycle (activity stamps → preview → warning DM → reminder DM →
-   30-day grace → purge → audit ledger) for inactive accounts. In production a daily job runs the
-   notify and purge steps unattended behind the server-side circuit breaker and a
-   run lease shared with the operator CLIs, and posts a run report;
-   `RETENTION_AUTORUN_ENABLED=false` drops it to a report-only nag. Design record:
-   [`inactivity-retention-purge.md`](../../proposals/backlog/inactivity-retention-purge.md), with its
-   sync prerequisite [`conversation-history-sync-unification.md`](../../proposals/backlog/conversation-history-sync-unification.md).
-7. **Release comms.** GitHub release webhook → broadcast queue → bot-client DM worker →
-   per-recipient delivery ledger; an hourly reconcile sweep catches missed releases.
+1. **A message becomes a character reply** (the spine). MessageCreate → filter gates (bot/denylist/empty) → trigger match (reply-to-webhook · activated channel · @tags · DM session · /chat-random-chime) → one consolidated routing-context read (provisions the user on first contact, reads their privacy mode for the turn) → persist the user turn → enqueue `llm-generation` (with `audio-transcription`/`image-description` as dependency jobs) → ai-worker assembles the volatile prefix (`context → facts → recent_days → memories → references → voice_anchor`, optionally replacing older same-channel assistant replies with stored summaries via `sameChannelRenderMode`: `both` / `summarized` / `user-only`, and ending with `<voice_anchor>` to counter chat-log voice drift) and invokes the model → result lands via Redis → bot-client delivers through a per-character webhook → confirm-delivery → persist the assistant turn. Multi-tag fans out in parallel from ONE context snapshot — semantically identical to tagging sequentially, so replies are deliberately unaware of each other — while delivery stays strictly ordered (reply 2 waits for reply 1, even when it finishes first).
+2. **Voice, in and out.** A voice attachment auto-transcribes and joins flow 1; the reply resolves the character's cloned voice and ships audio. STT resolves user-default → derived-from-your-TTS-default (BYOK audio providers) → voice-engine; BOTH directions fall back to the self-hosted engine on provider failure — slower, never silent.
+3. **Characters and personas.** Character CRUD via dashboards (Redis-sessioned modals) → user routes → pub/sub cache invalidation; avatars and voice references are served by the gateway. Personas are the _speaker's_ identity — per-personality pinnable.
+4. **Memory.** Delivered turns become episodes → a cron embeds them (pgvector) → retrieval at chat time (similarity threshold 0.5, deliberately loose — recall over precision until retrieval earns trust) → archive summarization stores `memories.assistant_summary` (`archiveSummaryStore.ts`) for the `<memory_archive>` split render (`MemoryFormatter.ts` + `MemoryNoteSplitRender.ts`), gated by per-character render switches and `sameChannelRenderMode` (`summarized` mode) → fact extraction distills semantic facts every 6 turns per channel+character → a cron (`:06`) digests the last 7 days per persona×character in third person (the continuity feed, `<recent_days>`, gated by the recap switches + the pair's clear epoch; stale rows erased daily) → `/memory` + facts surfaces browse/edit/lock/forget; incognito gates writes, fresh gates retrieval. What surfaced is invisible in-conversation by design — `/inspect` is the window.
+5. **Config resolution.** Per-field, lowest → highest: hardcoded baseline (always present) → admin default → personality default → channel → user default → user-per-personality; every resolved field remembers which tier provided it, and user tiers deliberately outrank channel. A guild tier is designed and queued (`preset-cascade-standardization` theme: personality → guild → channel). Model/preset selection is deliberately its OWN control plane (slash commands, not the settings dashboard): Discord autocomplete exists only on slash-command options, so a model picker cannot live inside a dashboard.
+6. **Data rights.** Self-serve export (token link, 24h) and token-gated self-delete; the retention lifecycle (activity stamps → preview → warning DM → reminder DM → 30-day grace → purge → audit ledger) for inactive accounts. In production a daily job runs the notify and purge steps unattended behind the server-side circuit breaker and a run lease shared with the operator CLIs, and posts a run report; `RETENTION_AUTORUN_ENABLED=false` drops it to a report-only nag. Design record: [`inactivity-retention-purge.md`](../../proposals/backlog/inactivity-retention-purge.md), with its sync prerequisite [`conversation-history-sync-unification.md`](../../proposals/backlog/conversation-history-sync-unification.md).
+7. **Release comms.** GitHub release webhook → broadcast queue → bot-client DM worker → per-recipient delivery ledger; an hourly reconcile sweep catches missed releases.
 
 ## 3. Invariants, and why they hold (the layer no generator can produce)
 
@@ -141,20 +91,21 @@
 
 ## 5. Concept → location (bridging words to code; the generated index has the rest)
 
-| You say…                  | It lives…                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| character                 | `personalities` table · `bot-client/commands/character` · `/api/user/personality/*`                                 |
-| persona (speaker)         | `personas` table · `bot-client/commands/persona` · `/api/user/persona/*`                                            |
-| the reply pipeline        | `bot-client/handlers` + `composition.ts` → `api-gateway/queue.ts` → `ai-worker/jobs/handlers/pipeline`              |
-| memory / episode          | `memories` (pgvector) · `ai-worker/services/context` · `/api/user/memory/*`                                         |
-| fact                      | `memory_facts` · `ai-worker/services/extraction` · fact routes                                                      |
-| continuity feed / digest  | `persona_personality_digests` · `ai-worker/services/recentDaysDigest` · `prompt/RecentDaysFormatter` · `digest:*`   |
-| preset / cascade          | `llm_configs`/`tts_configs` · `packages/config-resolver` · `/api/user/config-overrides/*`                           |
-| voice                     | `voice-engine/server.py` · `ai-worker/services/voice` · `bot-client/commands/voice`                                 |
-| dashboard                 | `bot-client/utils/dashboard` (sessions in Redis, modals, truncation gate)                                           |
-| inspect / flight recorder | `llm_diagnostic_logs` · `bot-client/commands/inspect` · `/api/user/diagnostic/*`                                    |
-| retention / purge         | `api-gateway/services/retention` (single-predicate `eligibility.ts`) · `retention:*` CLIs                           |
-| release DMs               | `api-gateway/routes/public/githubWebhook.ts` + `routes/internal/releaseBroadcast` · `bot-client/services/releaseDm` |
-| dev↔prod sync             | `api-gateway/services/sync` (`syncTables.ts` = the manifest)                                                        |
-| the ops CLI               | `packages/tooling` (`pnpm ops …`)                                                                                   |
-| the website               | `services/website` (renders `docs/commands.md`, `/privacy`, `/terms` live)                                          |
+| You say…                  | It lives…                                                                                                                                                         |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| character                 | `personalities` table · `bot-client/commands/character` · `/api/user/personality/*`                                                                               |
+| persona (speaker)         | `personas` table · `bot-client/commands/persona` · `/api/user/persona/*`                                                                                          |
+| the reply pipeline        | `bot-client/handlers` + `composition.ts` → `api-gateway/queue.ts` → `ai-worker/jobs/handlers/pipeline`                                                            |
+| memory / episode          | `memories` (pgvector, `assistant_summary`) · `ai-worker/services/{context,archiveSummary}` · `prompt/MemoryFormatter` (`<memory_archive>`) · `/api/user/memory/*` |
+| voice anchor              | `<voice_anchor>` (V-tier register) · `ai-worker/services/prompt/VoiceAnchorFormatter` · `PromptBuilder`                                                           |
+| fact                      | `memory_facts` · `ai-worker/services/extraction` · fact routes                                                                                                    |
+| continuity feed / digest  | `persona_personality_digests` · `ai-worker/services/recentDaysDigest` · `prompt/RecentDaysFormatter` · `digest:*`                                                 |
+| preset / cascade          | `llm_configs`/`tts_configs` · `packages/config-resolver` · `/api/user/config-overrides/*`                                                                         |
+| voice                     | `voice-engine/server.py` · `ai-worker/services/voice` · `bot-client/commands/voice`                                                                               |
+| dashboard                 | `bot-client/utils/dashboard` (sessions in Redis, modals, truncation gate)                                                                                         |
+| inspect / flight recorder | `llm_diagnostic_logs` · `bot-client/commands/inspect` · `/api/user/diagnostic/*`                                                                                  |
+| retention / purge         | `api-gateway/services/retention` (single-predicate `eligibility.ts`) · `retention:*` CLIs                                                                         |
+| release DMs               | `api-gateway/routes/public/githubWebhook.ts` + `routes/internal/releaseBroadcast` · `bot-client/services/releaseDm`                                               |
+| dev↔prod sync             | `api-gateway/services/sync` (`syncTables.ts` = the manifest)                                                                                                      |
+| the ops CLI               | `packages/tooling` (`pnpm ops …`)                                                                                                                                 |
+| the website               | `services/website` (renders `docs/commands.md`, `/privacy`, `/terms` live)                                                                                        |
