@@ -391,6 +391,10 @@ describe('checkTaskTriage', () => {
     expect(checkTaskTriage([task({ status: 'Ruled Out', labels: [], priority: '' })])).toEqual([]);
   });
 
+  it('exempts a Merged task entirely — it has left the pool like Done', () => {
+    expect(checkTaskTriage([task({ status: 'Merged', labels: [], priority: '' })])).toEqual([]);
+  });
+
   it('flags an open task with no state label', () => {
     const [problem] = checkTaskTriage([task({ labels: ['area:db', 'size:S'] })]);
     expect(problem).toBe(
@@ -689,6 +693,115 @@ describe('runBacklogLint', () => {
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain(
       `${CARD_TASKS_DIR}/task-2 - parked.md: Deferred task has no checkable trigger`
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('passes when Merged cards name a live card or an archived card', async () => {
+    const mergedToLive = [
+      '---',
+      'id: TASK-2',
+      "title: 'Merged to live'",
+      'status: Merged',
+      'merged_into: TASK-1',
+      "created_date: '2026-05-16 00:00'",
+      'labels: []',
+      '---',
+      '',
+      'Folded.',
+    ].join('\n');
+    const mergedToArchived = [
+      '---',
+      'id: TASK-3',
+      "title: 'Merged to archived'",
+      'status: Merged',
+      'merged_into: TASK-99',
+      "created_date: '2026-05-16 00:00'",
+      'labels: []',
+      '---',
+      '',
+      'Folded.',
+    ].join('\n');
+    const archivedTarget = [
+      '---',
+      'id: TASK-99',
+      "title: 'Archived parent'",
+      'status: Done',
+      "created_date: '2026-05-01 00:00'",
+      'labels: []',
+      '---',
+      '',
+      'Done.',
+    ].join('\n');
+
+    mockFs(
+      {
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_ARCHIVE_TASKS_DIR}/task-99 - parent.md`]: archivedTarget,
+      },
+      ['doc-1 - Foo.md'],
+      {
+        'task-1 - valid.md': VALID_TASK,
+        'task-2 - merged-live.md': mergedToLive,
+        'task-3 - merged-arch.md': mergedToArchived,
+      },
+      {},
+      { [CARD_ARCHIVE_TASKS_DIR]: [{ name: 'task-99 - parent.md' }] }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('Backlog layout in sync');
+    expect(process.exitCode).not.toBe(1);
+  });
+
+  it('fails the run when a Merged card lacks merged_into or names a missing card', async () => {
+    const missingField = [
+      '---',
+      'id: TASK-2',
+      "title: 'No merged_into'",
+      'status: Merged',
+      "created_date: '2026-05-16 00:00'",
+      'labels: []',
+      '---',
+      '',
+      'Folded.',
+    ].join('\n');
+    const missingTarget = [
+      '---',
+      'id: TASK-3',
+      "title: 'Bad merged_into'",
+      'status: Merged',
+      'merged_into: TASK-404',
+      "created_date: '2026-05-16 00:00'",
+      'labels: []',
+      '---',
+      '',
+      'Folded.',
+    ].join('\n');
+
+    mockFs(
+      {
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+      },
+      ['doc-1 - Foo.md'],
+      {
+        'task-1 - valid.md': VALID_TASK,
+        'task-2 - no-target.md': missingField,
+        'task-3 - bad-target.md': missingTarget,
+      }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain(
+      `${CARD_TASKS_DIR}/task-2 - no-target.md: Merged task has no 'merged_into:'`
+    );
+    expect(out).toContain(
+      `${CARD_TASKS_DIR}/task-3 - bad-target.md: Merged task names merged_into 'TASK-404', which does not exist in this backlog`
     );
     expect(process.exitCode).toBe(1);
   });

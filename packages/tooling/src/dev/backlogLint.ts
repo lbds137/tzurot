@@ -29,10 +29,11 @@
  *    additionally carries exactly one `state:*`. Those fields are what every
  *    selection query filters on, so an unlabelled task is filed into a blind
  *    spot: a filter that returns nothing reads as "no such work", never as
- *    "the label is missing". Done and Ruled Out tasks are exempt: they've left
- *    the pool. Deferred tasks are open, so they keep area, size and priority,
- *    and are checked for a checkable trigger instead of the state axis (see
- *    `backlogDeferredChecks.ts`).
+ *    "the label is missing". Done, Merged, and Ruled Out tasks are exempt:
+ *    they've left the pool. Merged tasks are checked for a valid
+ *    `merged_into:` target (`backlogMergedChecks.ts`). Deferred tasks are open,
+ *    so they keep area, size and priority, and are checked for a checkable
+ *    trigger instead of the state axis (see `backlogDeferredChecks.ts`).
  *  - The live and archived task directories are disjoint by id, and the
  *    archive itself holds one file per id. An archived task whose live copy
  *    survived still answers every open-pool query while the operator believes
@@ -65,6 +66,7 @@ import {
   storeRelativePath,
 } from './boardPaths.js';
 import { checkDeferredTasks, STATE_LABEL_PREFIX } from './backlogDeferredChecks.js';
+import { checkMergedTasks } from './backlogMergedChecks.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
 import { checkHalfFinished } from './backlogHalfFinished.js';
 import { checkNowCaps } from './backlogNowCaps.js';
@@ -347,8 +349,8 @@ function checkLabelAxis(task: TrackerTask, axis: LabelAxis): string[] {
  * habit.
  *
  * Only open tasks are checked: a Done task is finished work waiting on the
- * archive sweep, a Ruled Out task has left the pool, and back-filling labels
- * onto either buys nothing.
+ * archive sweep, a Merged or Ruled Out task has left the pool, and back-filling
+ * labels onto any of them buys nothing.
  * @internal Exported for testing
  */
 export function checkTaskTriage(tasks: TrackerTask[]): string[] {
@@ -628,9 +630,10 @@ function reportProblems(problems: string[]): void {
  * CLI entry point. Sets a non-zero exit code on any structural problem (cap
  * exceeded, dangling doc reference, invalid `cold/queue.md` Half-finished
  * section or bin, unreadable tracker task, untriaged open
- * task, a Deferred task without a checkable trigger, a Deferred task carrying
- * a state:* label (`state:owner` exempt — a parked task may owe the owner a
- * decision), duplicated or
+ * task, a Merged task without a valid `merged_into:` target, a Deferred task
+ * without a checkable trigger, a Deferred task carrying a state:* label
+ * (`state:owner` exempt — a parked task may owe the owner a decision),
+ * duplicated or
  * origin-colliding task id, a filename id that disagrees
  * with its frontmatter id in a live or archived task file, a task that is both
  * live and archived).
@@ -658,6 +661,7 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...archived.problems,
     ...checkTaskTriage(tasks),
     ...checkDeferredTasks(tasks),
+    ...checkMergedTasks(tasks, archived.tasks),
     ...checkOwnerQueue(tasks),
     ...checkDuplicateTaskIds(tasks),
     ...checkFilenameIdAgreement([...tasks, ...archived.tasks]),

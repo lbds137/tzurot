@@ -129,6 +129,67 @@ describe('parseTaskFile', () => {
     }
   });
 
+  it('parses merged_into when present, and defaults to null when absent or non-string', () => {
+    const withMergedInto = parseTaskFile(
+      frontmatter([
+        'id: TASK-4',
+        "title: 'Merged'",
+        'status: Merged',
+        'merged_into: TASK-42',
+        "created_date: '2026-06-01 00:00'",
+      ]),
+      'tracker/tasks/t.md'
+    );
+    expect(withMergedInto.ok).toBe(true);
+    if (withMergedInto.ok) {
+      expect(withMergedInto.task.mergedInto).toBe('TASK-42');
+    }
+
+    const without = parseTaskFile(
+      frontmatter([
+        'id: TASK-5',
+        "title: 'Unmerged'",
+        'status: To Do',
+        "created_date: '2026-06-01 00:00'",
+      ]),
+      'tracker/tasks/t.md'
+    );
+    expect(without.ok).toBe(true);
+    if (without.ok) {
+      expect(without.task.mergedInto).toBeNull();
+    }
+
+    const empty = parseTaskFile(
+      frontmatter([
+        'id: TASK-6',
+        "title: 'Empty merged_into'",
+        'status: Merged',
+        "merged_into: '   '",
+        "created_date: '2026-06-01 00:00'",
+      ]),
+      'tracker/tasks/t.md'
+    );
+    expect(empty.ok).toBe(true);
+    if (empty.ok) {
+      expect(empty.task.mergedInto).toBeNull();
+    }
+
+    const nonString = parseTaskFile(
+      frontmatter([
+        'id: TASK-7',
+        "title: 'Numeric merged_into'",
+        'status: Merged',
+        'merged_into: 42',
+        "created_date: '2026-06-01 00:00'",
+      ]),
+      'tracker/tasks/t.md'
+    );
+    expect(nonString.ok).toBe(true);
+    if (nonString.ok) {
+      expect(nonString.task.mergedInto).toBeNull();
+    }
+  });
+
   it('rejects a file with no frontmatter block', () => {
     const result = parseTaskFile('just prose, no frontmatter', 'tracker/tasks/broken.md');
     expect(result).toEqual({ ok: false, problem: 'tracker/tasks/broken.md: no frontmatter block' });
@@ -267,6 +328,15 @@ describe('openTasks', () => {
     expect(open.map(t => t.id)).toEqual(['TASK-1']);
   });
 
+  it('also filters out Merged tasks case-insensitively — a folded exit like Done', () => {
+    const open = openTasks([
+      make('TASK-1', 'To Do'),
+      make('TASK-2', 'Merged'),
+      make('TASK-3', 'merged'),
+    ]);
+    expect(open.map(t => t.id)).toEqual(['TASK-1']);
+  });
+
   it('still includes Deferred tasks — parked work is open, just not startable', () => {
     const open = openTasks([make('TASK-1', 'To Do'), make('TASK-2', 'Deferred')]);
     expect(open.map(t => t.id)).toEqual(['TASK-1', 'TASK-2']);
@@ -283,11 +353,12 @@ describe('startableTasks', () => {
     expect(startable.map(t => t.id)).toEqual(['TASK-1', 'TASK-3']);
   });
 
-  it('still excludes the exits openTasks excludes (Done, Ruled Out)', () => {
+  it('still excludes the exits openTasks excludes (Done, Merged, Ruled Out)', () => {
     const startable = startableTasks([
       make('TASK-1', 'Done'),
       make('TASK-2', 'Ruled Out'),
       make('TASK-3', 'To Do'),
+      make('TASK-4', 'Merged'),
     ]);
     expect(startable.map(t => t.id)).toEqual(['TASK-3']);
   });

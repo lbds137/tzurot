@@ -118,6 +118,10 @@ describe('checkOwnerQueue', () => {
     expect(checkOwnerQueue([task({ status: 'Done', body: '' })])).toEqual([]);
   });
 
+  it('ignores Merged tasks even when both lines are missing', () => {
+    expect(checkOwnerQueue([task({ status: 'Merged', body: '' })])).toEqual([]);
+  });
+
   it('ignores tasks without the state:owner label', () => {
     expect(
       checkOwnerQueue([task({ labels: ['area:db', 'size:S', 'state:ready'], body: '' })])

@@ -28,6 +28,8 @@ export interface TrackerTask {
   title: string;
   /** Workflow status, e.g. 'To Do' / 'In Progress' / 'Done' */
   status: string;
+  /** Target card id from `merged_into:` frontmatter when status is Merged, else null */
+  mergedInto?: string | null;
   /** Filing date (YYYY-MM-DD) — the aging anchor. Null when unparseable. */
   createdDate: string | null;
   /**
@@ -131,6 +133,7 @@ export function parseTaskFile(content: string, file: string): TaskParseResult {
       id,
       title,
       status: asString(record.status) ?? '',
+      mergedInto: asString(record.merged_into),
       createdDate,
       createdAt: parseCreatedAt(record.created_date),
       labels: parseLabels(record.labels),
@@ -175,17 +178,17 @@ export function loadTrackerTasks(rootDir: string): TrackerLoadResult {
   return { tasks, problems };
 }
 
+const CLOSED_STATUSES = new Set(['done', 'ruled out', 'merged']);
+
 /**
  * The active pool: everything not yet exited. Done tasks stay in the store
- * until archived by the CLI, but they're finished work; Ruled Out tasks are a
- * deliberate exit (the reason lives in the removing commit), so neither should
+ * until archived by the CLI, but they're finished work; Merged tasks were
+ * folded into another card named by `merged_into:`; Ruled Out tasks are a
+ * deliberate exit (the reason lives in the removing commit), so none should
  * any query surface count as open.
  */
 export function openTasks(tasks: TrackerTask[]): TrackerTask[] {
-  return tasks.filter(t => {
-    const status = t.status.toLowerCase();
-    return status !== 'done' && status !== 'ruled out';
-  });
+  return tasks.filter(t => !CLOSED_STATUSES.has(t.status.toLowerCase()));
 }
 
 /**

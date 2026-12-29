@@ -27,7 +27,7 @@ multi-paragraph description** (`pnpm ops backlog` cannot see a mangled body).
 - **State** (set at filing; exactly one on startable tasks — a Deferred task carries no `state:*` label except `state:owner`, enforced by `backlogDeferredChecks.ts` / `backlogLint.ts`) — the _reachability_ axis: `state:ready` (startable today) · `state:observable` (legacy since the Deferred status — new watches file as Deferred with a checkable trigger) · `state:dependent` (a named internal blocker) · `state:owner` (the owner's decision queue). None of size, priority, state substitutes for another. The drain query: `pnpm tracker task list -s "To Do" -l state:ready -l size:S --priority high --plain`. `state:owner` tasks also carry `Owner question: <one sentence>` and `Recommendation: <pick> — <reason>` lines (gated by `pnpm ops backlog`, rendered by the digest's Owner queue).
   - There is deliberately no state for "the only trigger is next time someone touches this" — that is the admission bar's **do it now** case; such an item belongs in the diff that surfaced it, not in the pool.
 - **Prefer CLI edits over hand edits for frontmatter** (`pnpm ops backlog` fails on unparsable files and missing axes).
-- **Finishing**: `-s Done` at ship; a deliberate no is `-s "Ruled Out"` with the rationale in the task body (§ Staleness) — **the digest's itemized surfaces (By area, Oldest 20, Newest 10) show startable work only** (Done, Ruled Out, and Deferred excluded); Deferred tasks still appear in the Owner queue (when labeled `state:owner`), in `## Fired triggers` (past-due `after:` triggers), and via `pnpm tracker task list -s Deferred --plain`. `task list` does NOT self-exclude Done, so every selection query needs an explicit `-s "To Do"`. Archive (`pnpm tracker task archive <id>`) during periodic sweeps, naming the reason.
+- **Finishing**: `-s Done` at ship; a card folded into another is `-s Merged` with `merged_into: TASK-N` in frontmatter; a deliberate no is `-s "Ruled Out"` with the rationale in the task body (§ Staleness) — **the digest's itemized surfaces (By area, Oldest 20, Newest 10) show startable work only** (Done, Merged, Ruled Out, and Deferred excluded); Deferred tasks still appear in the Owner queue (when labeled `state:owner`), in `## Fired triggers` (past-due `after:` triggers), and via `pnpm tracker task list -s Deferred --plain`. `task list` does NOT self-exclude Done, so every selection query needs an explicit `-s "To Do"`. Archive (`pnpm tracker task archive <id>`) during periodic sweeps, naming the reason.
 
 ### The admission bar
 
@@ -46,9 +46,10 @@ multi-paragraph description** (`pnpm ops backlog` cannot see a mangled body).
 
 ## Staleness — aging escalates, it never deletes
 
-Items are **never** deleted by calendar. The digest's oldest-20 surface exists so aged items get a conscious decision (do it now / leave it filed). An item leaves the backlog on exactly **two** exits, and no others — both are a status flip (`-s`), with the archive sweep following later:
+Items are **never** deleted by calendar. The digest's oldest-20 surface exists so aged items get a conscious decision (do it now / leave it filed). An item leaves the backlog on exactly **three** exits, and no others — each is a status flip (`-s`), with the archive sweep following later:
 
-- **done** (shipped — `-s Done`; git is the archive for markdown entries); or
+- **done** (shipped — `-s Done`; git is the archive for markdown entries);
+- **merged** (`-s Merged`, carrying `merged_into: TASK-N` in frontmatter naming the card in this backlog that absorbs it — gated by `pnpm ops backlog`); or
 - **ruled out** (`-s "Ruled Out"`) — a deliberate decision that we are not going to do this. **Genuinely obsolete** (the code path, file, or condition it references no longer exists — verify by grep before flipping, not by date) is its evidence-backed flavor. Rationale goes in the task body at the flip, never a tombstone entry.
 
 **Parked is not an exit**: `Deferred` keeps the task in the pool on a CHECKABLE trigger — `after:YYYY-MM-DD` or `upstream:OWNER/REPO#N closed`; an `event:` line only rides alongside (`backlogDeferredChecks.ts` gates this). A signal that cannot be written as a trigger stays To Do until one can.
