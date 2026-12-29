@@ -3,9 +3,11 @@ id: TASK-1993
 title: >-
   Mistral voice errors: keep the status and the parsed message, not the whole
   response body
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T20:34:11Z'
+updated_date: '2026-12-29T20:40:23Z'
 labels:
   - area:ai-worker
   - size:S
