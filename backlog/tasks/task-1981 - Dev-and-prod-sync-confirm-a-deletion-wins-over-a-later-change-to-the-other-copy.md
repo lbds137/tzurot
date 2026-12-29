@@ -3,10 +3,11 @@ id: TASK-1981
 title: >-
   Dev and prod sync: confirm a deletion wins over a later change to the other
   copy
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T16:46:19Z'
-updated_date: '2026-12-28T10:10:41Z'
+updated_date: '2026-12-29T10:16:52Z'
 labels:
   - area:api-gateway
   - size:M
