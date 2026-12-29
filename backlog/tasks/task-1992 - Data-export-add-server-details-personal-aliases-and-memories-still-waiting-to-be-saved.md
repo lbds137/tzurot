@@ -3,11 +3,10 @@ id: TASK-1992
 title: >-
   Data export: add server details, personal aliases and memories still waiting
   to be saved
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T20:31:59Z'
-updated_date: '2026-12-29T18:57:37Z'
+updated_date: '2026-12-29T20:05:59Z'
 labels:
   - area:ai-worker
   - size:M
