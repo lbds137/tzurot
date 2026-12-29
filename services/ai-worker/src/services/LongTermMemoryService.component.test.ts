@@ -15,8 +15,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import type { PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
+import type { IEmbeddingService } from '@tzurot/embeddings';
 import { LongTermMemoryService } from './LongTermMemoryService.js';
-import type { PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
+import { PgvectorMemoryAdapter } from './PgvectorMemoryAdapter.js';
+import { PendingMemoryProcessor } from '../jobs/PendingMemoryProcessor.js';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 import type { ConversationContext } from './ConversationalRAGTypes.js';
 
@@ -93,6 +95,7 @@ describe('LongTermMemoryService', () => {
     // Clear tables. The Restrict FK means we delete users first — the
     // Cascade on persona.owner_id removes personas in the same statement.
     await prisma.pendingMemory.deleteMany();
+    await prisma.memory.deleteMany();
     // History rows reference the persona, so they go before the user delete below.
     await prisma.conversationHistory.deleteMany();
     await prisma.personality.deleteMany();
@@ -369,6 +372,112 @@ describe('LongTermMemoryService', () => {
       // The memory adapter is mocked here, so no memories row is written; the
       // insert call is the observable store. The pending row is removed after it.
       expect(mockMemoryManager.addMemory).toHaveBeenCalledTimes(1);
+      expect(await prisma.pendingMemory.count()).toBe(0);
+    });
+  });
+
+  describe('deleted-persona guard (real PGlite rows)', () => {
+    const missingPersonaId = '00000000-0000-0000-0000-000000000099';
+    const ownerUserId = '00000000-0000-0000-0000-000000000010';
+    const ownerPersonaId = '00000000-0000-0000-0000-000000000011';
+    const sharedPersonalityId = '00000000-0000-0000-0000-000000000012';
+
+    it('writes no pending_memories row and returns null when persona does not exist', async () => {
+      const mockMemoryManager = {
+        addMemory: vi.fn().mockResolvedValue(['mem-1']),
+      } as unknown as PgvectorMemoryAdapter;
+      const service = new LongTermMemoryService(prisma, mockMemoryManager);
+
+      const result = await service.storeInteraction({
+        personality: testPersonality,
+        userMessage: 'Hello',
+        aiResponse: 'Hi there!',
+        context: testContext,
+        personaId: missingPersonaId,
+      });
+
+      expect(result).toBeNull();
+      expect(mockMemoryManager.addMemory).not.toHaveBeenCalled();
+      expect(await prisma.pendingMemory.count()).toBe(0);
+      expect(await prisma.memory.count()).toBe(0);
+    });
+
+    it('drops pending_memories row on real FK error when persona is deleted mid-flight and leaves 0 memories after re-signup retry', async () => {
+      // Seed a separate owner + shared personality so deleting testUserId removes
+      // only testPersonaId and triggers the real memories_persona_id_fkey error.
+      await seedUserWithPersona(prisma, {
+        userId: ownerUserId,
+        personaId: ownerPersonaId,
+        discordId: '222222222222222222',
+        username: 'owneruser',
+        personaName: 'OwnerPersona',
+        personaContent: 'Owner persona content',
+      });
+      await prisma.personality.create({
+        data: {
+          id: sharedPersonalityId,
+          name: 'SharedPersonality',
+          slug: 'shared-personality-race',
+          ownerId: ownerUserId,
+          characterInfo: 'A shared test personality',
+          personalityTraits: 'Helpful',
+        },
+      });
+      const sharedPersonality: LoadedPersonality = {
+        ...testPersonality,
+        id: sharedPersonalityId,
+        name: 'SharedPersonality',
+        slug: 'shared-personality-race',
+        ownerId: ownerUserId,
+      };
+
+      let deletedMidFlight = false;
+      const racingEmbeddingService: IEmbeddingService = {
+        initialize: async () => true,
+        getEmbedding: async () => {
+          if (!deletedMidFlight) {
+            deletedMidFlight = true;
+            // Runs after pendingMemory.create and right before INSERT INTO memories.
+            await prisma.user.delete({ where: { id: testUserId } });
+          }
+          const vec = new Float32Array(384);
+          vec[0] = 1;
+          return vec;
+        },
+        getDimensions: () => 384,
+        isServiceReady: () => true,
+        shutdown: async () => undefined,
+      };
+
+      const realAdapter = new PgvectorMemoryAdapter(prisma, racingEmbeddingService);
+      const service = new LongTermMemoryService(prisma, realAdapter);
+
+      const result = await service.storeInteraction({
+        personality: sharedPersonality,
+        userMessage: 'Hello before deletion',
+        aiResponse: 'Reply after deletion',
+        context: testContext,
+        personaId: testPersonaId,
+      });
+
+      expect(deletedMidFlight).toBe(true);
+      expect(result).toBeNull();
+      expect(await prisma.memory.count()).toBe(0);
+      expect(await prisma.pendingMemory.count()).toBe(0);
+
+      // Re-seed the exact same deterministic user + persona and run the retry sweep.
+      await seedUserWithPersona(prisma, {
+        userId: testUserId,
+        personaId: testPersonaId,
+        discordId: '111111111111111111',
+        username: 'testuser',
+        personaName: 'TestPersona',
+        personaContent: 'Test persona content',
+      });
+      const processor = new PendingMemoryProcessor(prisma, realAdapter);
+      const retryStats = await processor.processPendingMemories();
+      expect(retryStats).toEqual({ processed: 0, succeeded: 0, failed: 0, skipped: 0 });
+      expect(await prisma.memory.count()).toBe(0);
       expect(await prisma.pendingMemory.count()).toBe(0);
     });
   });

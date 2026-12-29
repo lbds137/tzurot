@@ -107,10 +107,25 @@ export class PendingMemoryProcessor {
       return;
     }
 
+    const { personaId, personalityId, messageIds } = validationResult.data;
+
     try {
+      const persona = await this.prisma.persona.findUnique({
+        where: { id: personaId },
+        select: { id: true },
+      });
+      if (persona === null) {
+        await deletePendings(this.prisma, { id: pending.id });
+        stats.skipped++;
+        logger.info(
+          { pendingMemoryId: pending.id, personaId },
+          'Dropped pending memory for a deleted persona'
+        );
+        return;
+      }
+
       // Same check as storeInteraction: a turn whose trigger message was deleted
       // is not stored. A throw here reaches handleStorageFailure.
-      const { personaId, personalityId, messageIds } = validationResult.data;
       if (
         await isTurnDeleted(this.prisma, {
           personaId,
@@ -141,8 +156,32 @@ export class PendingMemoryProcessor {
       stats.succeeded++;
       logger.debug({ pendingMemoryId: pending.id }, 'Successfully stored pending memory');
     } catch (error) {
+      if (await this.dropIfPersonaDeleted(pending.id, personaId)) {
+        stats.skipped++;
+        return;
+      }
       await this.handleStorageFailure(pending, error);
       stats.failed++;
+    }
+  }
+
+  private async dropIfPersonaDeleted(pendingId: string, personaId: string): Promise<boolean> {
+    try {
+      const persona = await this.prisma.persona.findUnique({
+        where: { id: personaId },
+        select: { id: true },
+      });
+      if (persona !== null) {
+        return false;
+      }
+      await deletePendings(this.prisma, { id: pendingId });
+      logger.info(
+        { pendingMemoryId: pendingId, personaId },
+        'Dropped pending memory for a deleted persona'
+      );
+      return true;
+    } catch {
+      return false;
     }
   }
 

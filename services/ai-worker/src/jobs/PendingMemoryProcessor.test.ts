@@ -69,6 +69,9 @@ function makeRow(
 
 describe('PendingMemoryProcessor', () => {
   let mockPrisma: {
+    persona: {
+      findUnique: ReturnType<typeof vi.fn>;
+    };
     pendingMemory: {
       findMany: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
@@ -95,6 +98,9 @@ describe('PendingMemoryProcessor', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      persona: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'persona-123' }),
+      },
       pendingMemory: {
         findMany: vi.fn(),
         updateMany: vi.fn(),
@@ -337,6 +343,82 @@ describe('PendingMemoryProcessor', () => {
         expect(result).toEqual({ processed: 1, succeeded: 0, failed: 1, skipped: 0 });
         expect(mockMemoryAdapter.addMemory).not.toHaveBeenCalled();
         expect(mockPrisma.pendingMemory.deleteMany).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('deleted-persona guard', () => {
+      const personaRow = {
+        id: 'pending-persona-deleted',
+        text: 'Test memory content',
+        metadata: { ...createValidMetadata(), messageIds: ['810000000000000042'] },
+        attempts: 0,
+        createdAt: new Date(),
+      };
+
+      it('drops pending row and skips isTurnDeleted and addMemory when persona is missing', async () => {
+        mockPrisma.pendingMemory.findMany.mockResolvedValue([personaRow]);
+        mockPrisma.persona.findUnique.mockResolvedValue(null);
+        mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
+
+        const processor = new PendingMemoryProcessor(
+          mockPrisma as unknown as PrismaClient,
+          mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+        );
+
+        const result = await processor.processPendingMemories();
+
+        expect(result).toEqual({ processed: 1, succeeded: 0, failed: 0, skipped: 1 });
+        expect(mockPrisma.persona.findUnique).toHaveBeenCalledWith({
+          where: { id: 'persona-123' },
+          select: { id: true },
+        });
+        expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
+          where: { id: 'pending-persona-deleted' },
+        });
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+        expect(mockMemoryAdapter.addMemory).not.toHaveBeenCalled();
+      });
+
+      it('drops pending row as skipped when persona disappears between pre-check and addMemory error', async () => {
+        mockPrisma.pendingMemory.findMany.mockResolvedValue([personaRow]);
+        mockPrisma.persona.findUnique
+          .mockResolvedValueOnce({ id: 'persona-123' })
+          .mockResolvedValueOnce(null);
+        mockMemoryAdapter.addMemory.mockRejectedValueOnce(new Error('FK violation'));
+        mockPrisma.pendingMemory.deleteMany.mockResolvedValue({ count: 1 });
+
+        const processor = new PendingMemoryProcessor(
+          mockPrisma as unknown as PrismaClient,
+          mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+        );
+
+        const result = await processor.processPendingMemories();
+
+        expect(result).toEqual({ processed: 1, succeeded: 0, failed: 0, skipped: 1 });
+        expect(mockPrisma.pendingMemory.deleteMany).toHaveBeenCalledWith({
+          where: { id: 'pending-persona-deleted' },
+        });
+        expect(mockPrisma.pendingMemory.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('counts transient persona.findUnique rejection as failed and keeps pending row for retry', async () => {
+        mockPrisma.pendingMemory.findMany.mockResolvedValue([personaRow]);
+        mockPrisma.persona.findUnique.mockRejectedValue(new Error('db timeout'));
+        mockPrisma.pendingMemory.updateMany.mockResolvedValue({ count: 1 });
+
+        const processor = new PendingMemoryProcessor(
+          mockPrisma as unknown as PrismaClient,
+          mockMemoryAdapter as unknown as PgvectorMemoryAdapter
+        );
+
+        const result = await processor.processPendingMemories();
+
+        expect(result).toEqual({ processed: 1, succeeded: 0, failed: 1, skipped: 0 });
+        expect(mockPrisma.pendingMemory.deleteMany).not.toHaveBeenCalled();
+        expect(mockPrisma.pendingMemory.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: 'pending-persona-deleted' } })
+        );
+        expect(mockMemoryAdapter.addMemory).not.toHaveBeenCalled();
       });
     });
 

@@ -60,9 +60,10 @@ export class LongTermMemoryService {
    *
    * @param options Interaction content, conversation context, resolved persona ID, and optional reasoning trace
    * @returns the ids written, or null when nothing was stored or tracked
-   *   (storage disabled, the pending row itself could not be created, or the
-   *   trigger message was deleted meanwhile: no memory, no episode; pinned by
-   *   `LongTermMemoryService.test.ts` and `LongTermMemoryService.component.test.ts`)
+   *   (storage disabled, the persona no longer exists, the pending row itself
+   *   could not be created, or the trigger message was deleted meanwhile: no
+   *   memory, no episode; pinned by `LongTermMemoryService.test.ts` and
+   *   `LongTermMemoryService.component.test.ts`)
    */
   async storeInteraction(
     options: StoreLongTermInteractionOptions
@@ -77,6 +78,14 @@ export class LongTermMemoryService {
     try {
       if (this.memoryManager === undefined) {
         logger.debug('Memory storage disabled - interaction not stored in vector database');
+        return null;
+      }
+
+      if (!(await personaExists(prisma, personaId))) {
+        logger.info(
+          { personaId, personalityId: personality.id },
+          'Skipped memory for a deleted persona'
+        );
         return null;
       }
 
@@ -114,9 +123,16 @@ export class LongTermMemoryService {
 
       // Success! Delete the pending_memory
       // eslint-disable-next-line @tzurot/no-direct-memory-retire -- the memory was stored under this row just before; the row is removed after the successful store
-      await prisma.pendingMemory.deleteMany({
+      const removed = await prisma.pendingMemory.deleteMany({
         where: { id: pendingMemoryId },
       });
+      if (removed.count === 0) {
+        logger.info(
+          { pendingMemoryId, personaId, personalityId: personality.id },
+          'Pending memory removed concurrently; skipping episode tail'
+        );
+        return null;
+      }
       logger.info(
         { canonScope: memoryMetadata.canonScope, personalityName: personality.name, personaId },
         'Stored interaction to LTM'
@@ -137,31 +153,90 @@ export class LongTermMemoryService {
       );
       return { memoryIds, pendingIds: [] };
     } catch (error) {
-      logger.error({ err: error }, 'Failed to store interaction to vector database');
-
-      // Update pending_memory with error details (for retry later)
-      if (pendingMemoryId !== null && pendingMemoryId.length > 0) {
-        await recordPendingFailure(prisma, pendingMemoryId, error);
-      }
-
-      // Don't throw - this is a non-critical error. The surviving pending row
-      // and the memory ids are reported so a caller that must undo the store
-      // (reroll abort) can. With none written, the ids are those a retry of the
-      // pending row would write, so they may name rows not (yet) inserted.
-      if (pendingMemoryId !== null && pendingMemoryId.length > 0) {
-        return {
-          memoryIds:
-            memoryIds.length > 0
-              ? memoryIds
-              : retryMemoryIds(
-                  { personaId, personalityId: personality.id, text: interactionText },
-                  pendingMemoryId
-                ),
-          pendingIds: [pendingMemoryId],
-        };
-      }
-      return memoryIds.length > 0 ? { memoryIds, pendingIds: [] } : null;
+      return handleStoreFailure({
+        prisma,
+        pendingMemoryId,
+        memoryIds,
+        personaId,
+        personalityId: personality.id,
+        interactionText,
+        error,
+      });
     }
+  }
+}
+
+interface StoreFailureContext {
+  prisma: PrismaClient;
+  pendingMemoryId: string | null;
+  memoryIds: string[];
+  personaId: string;
+  personalityId: string;
+  interactionText: string;
+  error: unknown;
+}
+
+/**
+ * Handle a failed vector store: drop the pending row when the persona was
+ * deleted mid-flight, otherwise record the error for retry and report the
+ * surviving ids for callers that may undo the store.
+ */
+async function handleStoreFailure(ctx: StoreFailureContext): Promise<StoredInteractionIds | null> {
+  const { prisma, pendingMemoryId, memoryIds, personaId, personalityId, interactionText, error } =
+    ctx;
+  logger.error({ err: error }, 'Failed to store interaction to vector database');
+
+  if (pendingMemoryId !== null && pendingMemoryId.length > 0) {
+    if (await dropIfPersonaDeleted(prisma, pendingMemoryId, personaId, personalityId)) {
+      return null;
+    }
+    await recordPendingFailure(prisma, pendingMemoryId, error);
+    return {
+      memoryIds:
+        memoryIds.length > 0
+          ? memoryIds
+          : retryMemoryIds({ personaId, personalityId, text: interactionText }, pendingMemoryId),
+      pendingIds: [pendingMemoryId],
+    };
+  }
+  return memoryIds.length > 0 ? { memoryIds, pendingIds: [] } : null;
+}
+
+/** Check whether the persona row still exists (false after account deletion). */
+async function personaExists(prisma: PrismaClient, personaId: string): Promise<boolean> {
+  const persona = await prisma.persona.findUnique({
+    where: { id: personaId },
+    select: { id: true },
+  });
+  return persona !== null;
+}
+
+/**
+ * Drop a pending row when its persona has been deleted; fail-safe on transient
+ * DB errors (returns false so the caller keeps the pending row for retry).
+ */
+async function dropIfPersonaDeleted(
+  prisma: PrismaClient,
+  pendingMemoryId: string,
+  personaId: string,
+  personalityId: string
+): Promise<boolean> {
+  try {
+    if (await personaExists(prisma, personaId)) {
+      return false;
+    }
+    await deletePendings(prisma, { id: pendingMemoryId });
+    logger.info(
+      { pendingMemoryId, personaId, personalityId },
+      'Dropped pending memory for a deleted persona'
+    );
+    return true;
+  } catch (checkError) {
+    logger.debug(
+      { err: checkError, pendingMemoryId, personaId, personalityId },
+      'Persona check failed during error cleanup; keeping pending memory for retry'
+    );
+    return false;
   }
 }
 

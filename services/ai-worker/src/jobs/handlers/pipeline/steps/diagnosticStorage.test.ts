@@ -24,13 +24,21 @@ const PAYLOAD = {
 };
 
 describe('storeDiagnosticLog', () => {
-  it('writes the finalized payload with meta fields as columns (fire-and-forget)', async () => {
+  it('writes the finalized payload with meta fields as columns when user exists (fire-and-forget)', async () => {
+    const findUnique = vi.fn().mockResolvedValue({ id: 'u-1' });
     const create = vi.fn().mockResolvedValue({});
-    const prisma = { llmDiagnosticLog: { create } } as unknown as PrismaClient;
+    const prisma = {
+      user: { findUnique },
+      llmDiagnosticLog: { create },
+    } as unknown as PrismaClient;
 
     storeDiagnosticLog(prisma, collectorWith(PAYLOAD), 'glm-4.5-air', 'zai-coding');
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
 
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { discordId: 'user-1' },
+      select: { id: true },
+    });
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         requestId: 'req-1',
@@ -42,9 +50,51 @@ describe('storeDiagnosticLog', () => {
     });
   });
 
+  it('skips llmDiagnosticLog.create when the user has been deleted', async () => {
+    const findUnique = vi.fn().mockResolvedValue(null);
+    const create = vi.fn().mockResolvedValue({});
+    const prisma = {
+      user: { findUnique },
+      llmDiagnosticLog: { create },
+    } as unknown as PrismaClient;
+
+    storeDiagnosticLog(prisma, collectorWith(PAYLOAD), 'glm-4.5-air', 'zai-coding');
+    await vi.waitFor(() => expect(findUnique).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { discordId: 'user-1' },
+      select: { id: true },
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('skips llmDiagnosticLog.create and swallows error when user lookup rejects', async () => {
+    const findUnique = vi.fn().mockRejectedValue(new Error('db down'));
+    const create = vi.fn().mockResolvedValue({});
+    const prisma = {
+      user: { findUnique },
+      llmDiagnosticLog: { create },
+    } as unknown as PrismaClient;
+
+    expect(() =>
+      storeDiagnosticLog(prisma, collectorWith(PAYLOAD), 'model', 'openrouter')
+    ).not.toThrow();
+    await vi.waitFor(() => expect(findUnique).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('swallows a DB failure without throwing (the response must not be blocked)', async () => {
+    const findUnique = vi.fn().mockResolvedValue({ id: 'u-1' });
     const create = vi.fn().mockRejectedValue(new Error('db down'));
-    const prisma = { llmDiagnosticLog: { create } } as unknown as PrismaClient;
+    const prisma = {
+      user: { findUnique },
+      llmDiagnosticLog: { create },
+    } as unknown as PrismaClient;
 
     expect(() =>
       storeDiagnosticLog(prisma, collectorWith(PAYLOAD), 'model', 'openrouter')
