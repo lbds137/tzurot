@@ -126,6 +126,9 @@ describe('forwarded memory real chain', () => {
   beforeEach(() => {
     capturedTexts = [];
     mockPrisma = {
+      persona: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'persona-alice' }),
+      },
       pendingMemory: {
         create: vi.fn().mockResolvedValue({ id: 'pending-1' }),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -338,6 +341,9 @@ describe('cross-channel quote storage: real formatter, input processor and persi
     vi.clearAllMocks();
     capturedMemoryTexts = [];
     prisma = {
+      persona: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'persona-alice' }),
+      },
       pendingMemory: {
         create: vi.fn().mockResolvedValue({ id: 'pending-1' }),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),

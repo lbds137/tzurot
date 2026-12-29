@@ -130,7 +130,11 @@ function createMockRAGService(): ConversationalRAGService {
 
 function createMockPrisma(): PrismaClient {
   return {
-    user: { findUnique: vi.fn().mockResolvedValue(null) },
+    user: {
+      findUnique: vi.fn((args?: { where?: { discordId?: string } }) =>
+        Promise.resolve(args?.where?.discordId !== undefined ? { id: 'user-internal-1' } : null)
+      ),
+    },
     llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
   } as unknown as PrismaClient;
 }

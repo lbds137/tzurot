@@ -152,12 +152,20 @@ function createMockRAGService(): ConversationalRAGService {
   } as unknown as ConversationalRAGService;
 }
 
+// Returns a user record for diagnostic discordId existence checks while
+// preserving null for internal-id owner lookups (personalityOwnerDiscordId: null).
+function mockUserFindUniqueForDiagnostic(): ReturnType<typeof vi.fn> {
+  return vi.fn((args?: { where?: { discordId?: string } }) =>
+    Promise.resolve(args?.where?.discordId !== undefined ? { id: 'user-internal-1' } : null)
+  );
+}
+
 // Injected into GenerationStep; covers the two methods the diagnostic path
 // touches (owner lookup + fire-and-forget log write) so process() runs without
 // a real database.
 function createMockPrisma(): PrismaClient {
   return {
-    user: { findUnique: vi.fn().mockResolvedValue(null) },
+    user: { findUnique: mockUserFindUniqueForDiagnostic() },
     llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
     presetChangeNotice: { findMany: vi.fn().mockResolvedValue([]) },
   } as unknown as PrismaClient;
@@ -757,7 +765,7 @@ describe('GenerationStep', () => {
       it('records the served provider on the empty-content diagnostic row when a swap served it', async () => {
         const create = vi.fn().mockResolvedValue(undefined);
         const prisma = {
-          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          user: { findUnique: mockUserFindUniqueForDiagnostic() },
           llmDiagnosticLog: { create },
         } as unknown as PrismaClient;
         const localStep = new GenerationStep(mockRAGService, prisma);
@@ -797,7 +805,7 @@ describe('GenerationStep', () => {
       it('stores the job turn mode in the diagnostic payload meta', async () => {
         const create = vi.fn().mockResolvedValue(undefined);
         const prisma = {
-          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          user: { findUnique: mockUserFindUniqueForDiagnostic() },
           llmDiagnosticLog: { create },
         } as unknown as PrismaClient;
         const localStep = new GenerationStep(mockRAGService, prisma);
@@ -829,7 +837,7 @@ describe('GenerationStep', () => {
       it('stores a reroll diagnostic under the author userId, not the payer', async () => {
         const create = vi.fn().mockResolvedValue(undefined);
         const prisma = {
-          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          user: { findUnique: mockUserFindUniqueForDiagnostic() },
           llmDiagnosticLog: { create },
         } as unknown as PrismaClient;
         const localStep = new GenerationStep(mockRAGService, prisma);
@@ -3119,7 +3127,7 @@ describe('GenerationStep', () => {
 
         it('renders "Failed: rate limited, both models" when an OpenRouter-only primary and its OpenRouter quota fallback both fail', async () => {
           const prisma = {
-            user: { findUnique: vi.fn().mockResolvedValue(null) },
+            user: { findUnique: mockUserFindUniqueForDiagnostic() },
             llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
           } as unknown as PrismaClient;
           const stepWithQuota = new GenerationStep(
@@ -3221,7 +3229,7 @@ describe('GenerationStep', () => {
       it('the served fallback provider reaches the success-path diagnostic row (GenerationStep → persistSuccessDiagnostic, in order)', async () => {
         const create = vi.fn().mockResolvedValue(undefined);
         const prisma = {
-          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          user: { findUnique: mockUserFindUniqueForDiagnostic() },
           llmDiagnosticLog: { create },
         } as unknown as PrismaClient;
         const localStep = new GenerationStep(mockRAGService, prisma);
@@ -3454,7 +3462,7 @@ describe('GenerationStep', () => {
 
       it('still yields a successful reply when the notice lookup rejects', async () => {
         const prisma = {
-          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          user: { findUnique: mockUserFindUniqueForDiagnostic() },
           llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
           presetChangeNotice: {
             findMany: vi.fn().mockRejectedValue(new Error('db timeout')),
@@ -3490,7 +3498,7 @@ describe('GenerationStep', () => {
       it('does not load or attach preset notices on failure results', async () => {
         const findMany = vi.fn().mockResolvedValue([]);
         const prisma = {
-          user: { findUnique: vi.fn().mockResolvedValue(null) },
+          user: { findUnique: mockUserFindUniqueForDiagnostic() },
           llmDiagnosticLog: { create: vi.fn().mockResolvedValue(undefined) },
           presetChangeNotice: { findMany },
         } as unknown as PrismaClient;

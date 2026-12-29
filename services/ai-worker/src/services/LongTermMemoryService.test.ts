@@ -29,10 +29,14 @@ vi.mock('./memoryRowIds.js', async () => {
 const mockPendingMemoryCreate = vi.fn();
 const mockPendingMemoryDelete = vi.fn();
 const mockPendingMemoryUpdate = vi.fn();
+const mockPersonaFindUnique = vi.fn();
 // The deleted-turn guard's read; the default resolves no rows (no history row is not a deletion).
 const mockQueryRaw = vi.fn();
 
 const mockPrismaClient = {
+  persona: {
+    findUnique: mockPersonaFindUnique,
+  },
   pendingMemory: {
     create: mockPendingMemoryCreate,
     deleteMany: mockPendingMemoryDelete,
@@ -92,8 +96,10 @@ describe('LongTermMemoryService', () => {
 
     // Reset all mocks
     vi.clearAllMocks();
+    mockPersonaFindUnique.mockReset();
+    mockPersonaFindUnique.mockResolvedValue({ id: 'persona-1' });
     mockPendingMemoryCreate.mockResolvedValue({ id: 'pending-1' });
-    mockPendingMemoryDelete.mockResolvedValue(undefined);
+    mockPendingMemoryDelete.mockResolvedValue({ count: 1 });
     mockPendingMemoryUpdate.mockResolvedValue(undefined);
     mockQueryRaw.mockResolvedValue([]);
 
@@ -732,6 +738,75 @@ describe('LongTermMemoryService', () => {
 
       const callArg = vi.mocked(mockMemoryManager.addMemory).mock.calls[0]?.[0];
       expect(callArg?.metadata).not.toHaveProperty('thinkingContent');
+    });
+  });
+
+  describe('deleted-persona guard', () => {
+    const storeOptions = {
+      personality: testPersonality,
+      userMessage: 'Hello',
+      aiResponse: 'Hi there!',
+      context: baseContext,
+      personaId: 'persona-1',
+    };
+
+    it('skips pending row, addMemory, and episode tail when persona is missing before store', async () => {
+      mockPersonaFindUnique.mockResolvedValue(null);
+      const recordEpisode = vi.fn().mockResolvedValue(undefined);
+      const trigger = { recordEpisode } as unknown as ExtractionTrigger;
+      const withTrigger = new LongTermMemoryService(mockPrismaClient, mockMemoryManager, trigger);
+
+      const result = await withTrigger.storeInteraction(storeOptions);
+
+      expect(result).toBeNull();
+      expect(mockPersonaFindUnique).toHaveBeenCalledWith({
+        where: { id: 'persona-1' },
+        select: { id: true },
+      });
+      expect(mockPendingMemoryCreate).not.toHaveBeenCalled();
+      expect(mockMemoryManager.addMemory).not.toHaveBeenCalled();
+      expect(recordEpisode).not.toHaveBeenCalled();
+    });
+
+    it('drops the pending row without updateMany when persona disappears between create and addMemory failure', async () => {
+      mockPersonaFindUnique.mockResolvedValueOnce({ id: 'persona-1' }).mockResolvedValueOnce(null);
+      vi.mocked(mockMemoryManager.addMemory).mockRejectedValueOnce(new Error('FK violation'));
+
+      const result = await service.storeInteraction(storeOptions);
+
+      expect(result).toBeNull();
+      expect(mockPendingMemoryDelete).toHaveBeenCalledWith({ where: { id: 'pending-1' } });
+      expect(mockPendingMemoryUpdate).not.toHaveBeenCalled();
+    });
+
+    it('falls back to recordPendingFailure when persona lookup throws transiently during catch', async () => {
+      mockPersonaFindUnique
+        .mockResolvedValueOnce({ id: 'persona-1' })
+        .mockRejectedValueOnce(new Error('transient db outage'));
+      vi.mocked(mockMemoryManager.addMemory).mockRejectedValueOnce(new Error('storage failed'));
+
+      const result = await service.storeInteraction(storeOptions);
+
+      expect(mockPendingMemoryDelete).not.toHaveBeenCalled();
+      expect(mockPendingMemoryUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'pending-1' },
+          data: expect.objectContaining({ error: 'storage failed' }),
+        })
+      );
+      expect(result).toEqual(expect.objectContaining({ pendingIds: ['pending-1'] }));
+    });
+
+    it('returns null and skips episode tail when pending row was concurrently deleted before post-store cleanup', async () => {
+      mockPendingMemoryDelete.mockResolvedValueOnce({ count: 0 });
+      const recordEpisode = vi.fn().mockResolvedValue(undefined);
+      const trigger = { recordEpisode } as unknown as ExtractionTrigger;
+      const withTrigger = new LongTermMemoryService(mockPrismaClient, mockMemoryManager, trigger);
+
+      const result = await withTrigger.storeInteraction(storeOptions);
+
+      expect(result).toBeNull();
+      expect(recordEpisode).not.toHaveBeenCalled();
     });
   });
 });

@@ -147,7 +147,11 @@ export function createFakePendingMemoryPrisma(initialRows: FakePendingRow[]): {
   };
 
   return {
-    prisma: { pendingMemory: delegate, $disconnect: vi.fn() } as unknown as PrismaClient,
+    prisma: {
+      persona: { findUnique: vi.fn().mockResolvedValue({ id: 'persona-123' }) },
+      pendingMemory: delegate,
+      $disconnect: vi.fn(),
+    } as unknown as PrismaClient,
     rows,
     delegate,
   };

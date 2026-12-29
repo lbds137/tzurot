@@ -155,4 +155,17 @@ describe('PendingMemoryProcessor (PGlite, deleted-turn guard)', () => {
     expect(await prisma.pendingMemory.count()).toBe(0);
     expect(stats).toEqual({ processed: 1, succeeded: 1, failed: 0, skipped: 0 });
   });
+
+  it('drops a pending row when its user and persona have been deleted', async () => {
+    await seedPendingTurn();
+    await prisma.user.delete({ where: { id: testUserId } });
+    const adapter = mockAdapter();
+    const processor = new PendingMemoryProcessor(prisma, adapter);
+
+    const stats = await processor.processPendingMemories();
+
+    expect(adapter.addMemory).not.toHaveBeenCalled();
+    expect(stats).toEqual({ processed: 1, succeeded: 0, failed: 0, skipped: 1 });
+    expect(await prisma.pendingMemory.count()).toBe(0);
+  });
 });
