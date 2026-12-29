@@ -57,7 +57,6 @@ export function findLockfileKeyViolations(content: string): LockfileKeyFinding[]
 
 function formatLocation(finding: LockfileKeyFinding): string {
   if (finding.line === null) return 'unknown location';
-  if (finding.column === null) return `line ${finding.line}`;
   return `line ${finding.line}:${finding.column}`;
 }
 
@@ -86,11 +85,11 @@ export function checkLockfileKeys(options: CheckLockfileKeysOptions = {}): void 
     `❌ Found ${findings.length} duplicate mapping key or YAML parse error${findings.length === 1 ? '' : 's'} in ${displayPath}:`
   );
   for (const finding of findings) {
-    const firstLine = finding.message.split('\n')[0] ?? finding.message;
+    const firstLine = finding.message.replace(/\r?\n[\s\S]*/, '');
     console.error(`  [${finding.code}] ${formatLocation(finding)}: ${firstLine}`);
   }
   console.error(
-    '\nFix: remove the duplicate entry (keep the non-optional entry if one is optional) or regenerate with `pnpm install --lockfile-only`, then verify with `pnpm install --frozen-lockfile`.'
+    '\nFix: regenerate the lockfile with `pnpm install --lockfile-only` (or remove the duplicate entry manually — in #2798 the optional copy was the extra one), then verify with `pnpm install --frozen-lockfile`.'
   );
   process.exitCode = 1;
 }

@@ -99,6 +99,8 @@ describe('findLockfileKeyViolations', () => {
 
     const findings = findLockfileKeyViolations(malformed);
     expect(findings.length).toBeGreaterThan(0);
+    expect(findings.every(f => f.code !== 'DUPLICATE_KEY')).toBe(true);
+    expect(findings.every(f => f.line !== null)).toBe(true);
   });
 
   it('reports an empty or whitespace-only lockfile', () => {
@@ -189,5 +191,48 @@ describe('checkLockfileKeys', () => {
     expect(process.exitCode).toBe(1);
     const stderr = errorSpy.mock.calls.map((args: unknown[]) => args.join(' ')).join('\n');
     expect(stderr).toContain('Failed to read pnpm-lock.yaml');
+  });
+
+  it('reports EMPTY_LOCKFILE with unknown location when rootDir is omitted', () => {
+    const lockfile = join(tempDir, 'pnpm-lock.yaml');
+    writeFileSync(lockfile, '');
+
+    checkLockfileKeys({ lockfilePath: lockfile });
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errorSpy.mock.calls.map((args: unknown[]) => args.join(' ')).join('\n');
+    expect(stderr).toContain('EMPTY_LOCKFILE');
+    expect(stderr).toContain('unknown location');
+    expect(stderr).toContain('pnpm-lock.yaml is empty');
+  });
+
+  it('pluralizes the summary when multiple duplicate keys are found', () => {
+    const lockfile = join(tempDir, 'pnpm-lock.yaml');
+    writeFileSync(
+      lockfile,
+      [
+        "lockfileVersion: '9.0'",
+        'snapshots:',
+        '  a@1.0.0: {}',
+        '  a@1.0.0: {}',
+        '  b@1.0.0: {}',
+        '  b@1.0.0: {}',
+        '',
+      ].join('\n')
+    );
+
+    checkLockfileKeys({ rootDir: tempDir });
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errorSpy.mock.calls.map((args: unknown[]) => args.join(' ')).join('\n');
+    expect(stderr).toContain('Found 2 duplicate mapping key or YAML parse errors');
+  });
+
+  it('falls back to targetPath when relative path from rootDir is empty', () => {
+    checkLockfileKeys({ rootDir: tempDir, lockfilePath: tempDir });
+
+    expect(process.exitCode).toBe(1);
+    const stderr = errorSpy.mock.calls.map((args: unknown[]) => args.join(' ')).join('\n');
+    expect(stderr).toContain(`Failed to read ${tempDir}`);
   });
 });
