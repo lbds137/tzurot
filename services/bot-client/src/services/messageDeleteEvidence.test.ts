@@ -5,12 +5,12 @@ import { PROXY_REPOST } from '@tzurot/common-types/constants/timing';
 import { msToSnowflake } from '@tzurot/common-types/utils/snowflakeTime';
 import {
   MESSAGE_DELETE_LIMITS,
-  TimerRegistry,
   computeEvidenceWaitMs,
   fetchEvidenceAndReport,
   pageCoversId,
   type FetchedEvidencePage,
 } from './messageDeleteEvidence.js';
+import { TimerRegistry } from './rawReporterTimers.js';
 
 const BASE_MS = Date.parse('2026-06-15T12:00:00.000Z');
 const sf = (offsetMs: number): string => String(msToSnowflake(BASE_MS + offsetMs));

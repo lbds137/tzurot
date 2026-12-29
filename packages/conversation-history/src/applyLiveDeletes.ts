@@ -26,6 +26,7 @@ import { type ProxyMessageLookup } from '@tzurot/common-types/services/pluralKit
 import { mainPoolTransactionOptions } from '@tzurot/common-types/services/poolConfig';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { warnIfDiscordIdLookupCapped } from './applyRowEdit.js';
 import { clearUnstoredQuotes } from './clearUnstoredQuotes.js';
 import { forgetDeletedMessages } from './forgetDeletedMessages.js';
 import { lockHistoryRows } from './lockHistoryRows.js';
@@ -390,16 +391,13 @@ export async function applyLiveDeletes(
     take: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
   });
 
-  if (rows.length === SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP) {
-    logger.warn(
-      {
-        channelId: input.channelId,
-        requestedCount: ids.length,
-        cap: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
-      },
-      'Live delete lookup hit row cap; remaining rows deferred to sync'
-    );
-  }
+  warnIfDiscordIdLookupCapped(
+    logger,
+    input.channelId,
+    rows.length,
+    ids.length,
+    'Live delete lookup hit row cap; remaining rows deferred to sync'
+  );
 
   const requestIdSet = new Set(ids);
   const unmatched = findUnmatchedIds(ids, rows);

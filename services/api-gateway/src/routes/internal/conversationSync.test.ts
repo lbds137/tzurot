@@ -21,6 +21,7 @@ import { ConversationSyncService } from '@tzurot/conversation-history';
 import {
   createConversationSyncService,
   handleReportDeletedMessages,
+  handleReportEditedMessages,
   handleSettleDeferredReposts,
   handleSyncConversation,
 } from './conversationSync.js';
@@ -455,6 +456,87 @@ describe('POST /api/internal/conversation/messages-deleted', () => {
     const res = await request(testApp)
       .post('/internal/conversation/messages-deleted')
       .send(VALID_DELETE_BODY);
+
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({ error: 'INTERNAL_ERROR' });
+  });
+});
+
+describe('POST /api/internal/conversation/messages-edited', () => {
+  const VALID_EDIT_BODY = {
+    channelId: '123456789012345678',
+    edits: [{ discordMessageId: '111111111111111111', content: 'edited text' }],
+  };
+
+  function buildApp(applyLiveEditsMock: ReturnType<typeof vi.fn>) {
+    const testApp = express();
+    testApp.use(express.json());
+    const stubs = stubRouteResolvers();
+    testApp.post(
+      '/internal/conversation/messages-edited',
+      handleReportEditedMessages({
+        ...stubs,
+        prisma: {} as unknown as PrismaClient,
+        conversationSync: {
+          runSync: vi.fn(),
+          applyLiveDeletes: vi.fn(),
+          applyLiveEdits: applyLiveEditsMock,
+        } as unknown as ConversationSyncService,
+      })
+    );
+    testApp.use(
+      (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+        res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+      }
+    );
+    return testApp;
+  }
+
+  it('returns 200 and forwards valid body to conversationSync.applyLiveEdits', async () => {
+    const applyLiveEdits = vi.fn().mockResolvedValue({
+      updated: 2,
+      unmatched: ['111111111111111112'],
+    });
+    const testApp = buildApp(applyLiveEdits);
+
+    const res = await request(testApp)
+      .post('/internal/conversation/messages-edited')
+      .send(VALID_EDIT_BODY);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      updated: 2,
+      unmatched: ['111111111111111112'],
+    });
+    expect(applyLiveEdits).toHaveBeenCalledWith(VALID_EDIT_BODY);
+  });
+
+  it('returns 400 on invalid request body without calling applyLiveEdits', async () => {
+    const applyLiveEdits = vi.fn();
+    const testApp = buildApp(applyLiveEdits);
+
+    const resEmpty = await request(testApp)
+      .post('/internal/conversation/messages-edited')
+      .send({ channelId: VALID_EDIT_BODY.channelId, edits: [] });
+    expect(resEmpty.status).toBe(400);
+
+    const resBadChannel = await request(testApp)
+      .post('/internal/conversation/messages-edited')
+      .send({
+        channelId: 'not-a-snowflake',
+        edits: [{ discordMessageId: '111111111111111111', content: 'x' }],
+      });
+    expect(resBadChannel.status).toBe(400);
+    expect(applyLiveEdits).not.toHaveBeenCalled();
+  });
+
+  it('propagates service throws to Express error handling (500)', async () => {
+    const applyLiveEdits = vi.fn().mockRejectedValue(new Error('db unavailable'));
+    const testApp = buildApp(applyLiveEdits);
+
+    const res = await request(testApp)
+      .post('/internal/conversation/messages-edited')
+      .send(VALID_EDIT_BODY);
 
     expect(res.status).toBe(500);
     expect(res.body).toMatchObject({ error: 'INTERNAL_ERROR' });

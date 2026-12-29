@@ -1,9 +1,10 @@
 /**
  * POST /api/internal/conversation/sync
  * POST /api/internal/conversation/messages-deleted
+ * POST /api/internal/conversation/messages-edited
  * POST /api/internal/conversation/settle-deferred-reposts
  *
- * Opportunistic edit/delete sync, live Discord delete reporting, and hourly
+ * Opportunistic edit/delete sync, live Discord delete/edit reporting, and hourly
  * deferred-repost settlement. All routes share a single
  * `ConversationSyncService` instance (passed on `RouteDeps`) so they share
  * `settledCopies` (PluralKit lookup cache), rate-limit cooldown, and `editHooks`.
@@ -21,9 +22,12 @@ import {
   ConversationSyncResponseSchema,
   ReportDeletedMessagesRequestSchema,
   ReportDeletedMessagesResponseSchema,
+  ReportEditedMessagesRequestSchema,
+  ReportEditedMessagesResponseSchema,
   SettleDeferredRepostsResponseSchema,
   type ConversationSyncResponse,
   type ReportDeletedMessagesResponse,
+  type ReportEditedMessagesResponse,
   type SettleDeferredRepostsResponse,
 } from '@tzurot/common-types/schemas/api/internal';
 import {
@@ -154,6 +158,24 @@ export const handleReportDeletedMessages = (deps: RouteDeps): RequestHandler => 
       res,
       ReportDeletedMessagesResponseSchema,
       result satisfies ReportDeletedMessagesResponse
+    );
+  });
+};
+
+/** POST /api/internal/conversation/messages-edited — apply live-edited user Discord messages. */
+export const handleReportEditedMessages = (deps: RouteDeps): RequestHandler => {
+  return asyncHandler(async (req, res: Response) => {
+    const parseResult = ReportEditedMessagesRequestSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      sendZodError(res, parseResult.error);
+      return;
+    }
+
+    const result = await deps.conversationSync.applyLiveEdits(parseResult.data);
+    sendContractSuccess(
+      res,
+      ReportEditedMessagesResponseSchema,
+      result satisfies ReportEditedMessagesResponse
     );
   });
 };

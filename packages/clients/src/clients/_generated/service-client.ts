@@ -559,4 +559,17 @@ export class ServiceClient {
       timeoutMs: ROUTE_MANIFEST.ackModeEndedNotices.timeoutMs,
     });
   }
+
+  async reportEditedMessages(input: z.input<typeof ROUTE_MANIFEST.reportEditedMessages.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.reportEditedMessages.output>>> {
+    const fullPath = '/api/internal/conversation/messages-edited';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.reportEditedMessages.output,
+      timeoutMs: ROUTE_MANIFEST.reportEditedMessages.timeoutMs,
+    });
+  }
 }

@@ -257,6 +257,49 @@ describe('registerMessageDeleteReporter', () => {
       handle.stop();
     });
 
+    it('fetches absence evidence when a retried young unmatched id returns in needsEvidence', async () => {
+      // 30s old at receipt -> already past REPOST_WINDOW_MS + 2s on retry (waitMs = 0).
+      const youngId = sfOffset(-30_000);
+      const messagesFetch = vi.fn().mockResolvedValue(new Collection<string, Message>());
+      mockReportDeletedMessages
+        .mockResolvedValueOnce(okResponse({ unmatched: [youngId] }))
+        .mockResolvedValueOnce(okResponse({ needsEvidence: [youngId] }))
+        .mockResolvedValueOnce(okResponse({ forgotten: 1 }));
+
+      const { client, emitRaw } = createFakeClient({
+        cachedChannels: new Map([[CHANNEL_A, { messages: { fetch: messagesFetch } }]]),
+      });
+      const handle = registerMessageDeleteReporter(client);
+
+      emitRaw({ t: 'MESSAGE_DELETE', d: { channel_id: CHANNEL_A, id: youngId } });
+      await vi.advanceTimersByTimeAsync(MESSAGE_DELETE_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportDeletedMessages).toHaveBeenCalledTimes(1);
+      expect(messagesFetch).not.toHaveBeenCalled();
+
+      // At 10s retry: gateway asks for evidence -> triggers Discord fetch + 3rd report.
+      await vi.advanceTimersByTimeAsync(MESSAGE_DELETE_LIMITS.UNMATCHED_RETRY_DELAY_MS);
+      const expectedBefore = String(
+        msToSnowflake(NOW_MS - 30_000 + PROXY_REPOST.REPOST_WINDOW_MS + 1)
+      );
+      expect(messagesFetch).toHaveBeenCalledTimes(1);
+      expect(messagesFetch).toHaveBeenCalledWith({
+        before: expectedBefore,
+        limit: MESSAGE_DELETE_LIMITS.EVIDENCE_PAGE_LIMIT,
+        cache: false,
+      });
+      expect(mockReportDeletedMessages).toHaveBeenCalledTimes(3);
+      expect(mockReportDeletedMessages).toHaveBeenLastCalledWith({
+        channelId: CHANNEL_A,
+        deletedMessageIds: [youngId],
+        evidence: {
+          observedBefore: expectedBefore,
+          complete: true,
+          messages: [],
+        },
+      });
+      handle.stop();
+    });
+
     it('retries transient 5xx transport failures up to 3 attempts via withGatewayRetry', async () => {
       mockReportDeletedMessages
         .mockResolvedValueOnce({ ok: false, kind: 'http', status: 503, error: 'unavailable' })

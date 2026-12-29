@@ -19,6 +19,7 @@ import { shouldAutoRegisterCommands } from './utils/commandRegistrationGate.js';
 import { deliverJobResult, type JobResultDeliveryDeps } from './services/deliverJobResult.js';
 import { registerGuildMemberInfoReporter } from './services/GuildMemberInfoReporter.js';
 import { registerMessageDeleteReporter } from './services/MessageDeleteReporter.js';
+import { registerMessageEditReporter } from './services/MessageEditReporter.js';
 import { runBootRecovery } from './services/bootRecovery.js';
 import {
   runRerollRecovery,
@@ -207,6 +208,11 @@ registerGuildMemberInfoReporter(client);
 // immediately instead of waiting for the next opportunistic sync.
 const messageDeleteReporter = registerMessageDeleteReporter(client);
 
+// Live Discord edit listener: forwards batched user-message MESSAGE_UPDATE
+// events to api-gateway so edits apply to history and memory immediately
+// instead of waiting for the next opportunistic sync.
+const messageEditReporter = registerMessageEditReporter(client);
+
 // Error handling
 client.on(Events.Error, error => {
   logger.error({ err: error }, 'Discord client error');
@@ -284,6 +290,7 @@ async function disposeBotClient(): Promise<void> {
     services.webhookManager.destroy();
     stopNotificationCacheCleanup();
     messageDeleteReporter.stop();
+    messageEditReporter.stop();
     gatewayWatchdog.stop();
     stopVerificationCleanupScheduler();
     stopSecretRotationNagScheduler();

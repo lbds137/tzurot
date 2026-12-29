@@ -46,7 +46,7 @@ import { handleLookupPersonalityFromMessage } from '../user/conversationLookup.j
 import { handlePersistAssistantMessage } from '../internal/conversationAssistantMessage.js';
 import { handlePersistUserMessage } from '../internal/conversationUserMessage.js';
 import { handlePatchForwardedOrigin } from '../internal/conversationForwardedOrigin.js';
-import { handleSyncConversation, handleReportDeletedMessages, handleSettleDeferredReposts } from '../internal/conversationSync.js';
+import { handleSyncConversation, handleReportDeletedMessages, handleSettleDeferredReposts, handleReportEditedMessages } from '../internal/conversationSync.js';
 import { handleLoadPersonalityInternal } from '../internal/personalityLoad.js';
 import { handleRoutingContextCreate } from '../internal/routingContextCreate.js';
 import { handleRecentUsers } from '../internal/usersRecent.js';
@@ -166,6 +166,7 @@ export function mountInternalRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/internal/retention/notify/filter', handleRetentionNotifyFilter(deps));
   app.post('/api/internal/retention/notify/report', handleRetentionNotifyReport(deps));
   app.post('/api/internal/mode-ended/ack', handleAckModeEndedNotices(deps));
+  app.post('/api/internal/conversation/messages-edited', handleReportEditedMessages(deps));
   app.get('/api/internal/ai/job/:jobId', handleAiJobStatus(deps));
   app.post('/api/internal/ai/job/:jobId/confirm-delivery', handleAiConfirmDelivery(deps));
   app.post('/api/internal/release-broadcast/:releaseId/pending', handleReleaseBroadcastPending(deps));

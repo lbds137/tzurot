@@ -17,6 +17,7 @@ import type {
 import type { createLogger } from '@tzurot/common-types/utils/logger';
 import { msToSnowflake, snowflakeToMs } from '@tzurot/common-types/utils/snowflakeTime';
 import { foreignWebhookMarker } from './channelFetcher/SyncExecutor.js';
+import type { TimerRegistry } from './rawReporterTimers.js';
 
 type Logger = ReturnType<typeof createLogger>;
 
@@ -46,75 +47,6 @@ export interface FetchedEvidencePage {
   complete: boolean;
   oldestId: bigint | null;
   messages: EvidenceMessage[];
-}
-
-/**
- * Tracks active timeouts for a reporter instance so `stop()` cancels every
- * pending batch flush, unmatched retry, and evidence wait cleanly.
- */
-export class TimerRegistry {
-  private stopped = false;
-  private readonly timers = new Set<NodeJS.Timeout>();
-  private readonly sleepCancels = new Set<() => void>();
-
-  isStopped(): boolean {
-    return this.stopped;
-  }
-
-  schedule(ms: number, fn: () => void): NodeJS.Timeout {
-    const handle = setTimeout(() => {
-      this.timers.delete(handle);
-      if (!this.stopped) {
-        fn();
-      }
-    }, ms);
-    this.timers.add(handle);
-    return handle;
-  }
-
-  clear(handle: NodeJS.Timeout): void {
-    clearTimeout(handle);
-    this.timers.delete(handle);
-  }
-
-  /**
-   * Resolves `true` once `ms` elapses, or `false` immediately if `stop()` is
-   * called first.
-   */
-  sleep(ms: number): Promise<boolean> {
-    if (this.stopped) {
-      return Promise.resolve(false);
-    }
-    if (ms <= 0) {
-      return Promise.resolve(true);
-    }
-    return new Promise<boolean>(resolve => {
-      const cancel = (): void => {
-        clearTimeout(handle);
-        this.timers.delete(handle);
-        this.sleepCancels.delete(cancel);
-        resolve(false);
-      };
-      const handle = setTimeout(() => {
-        this.timers.delete(handle);
-        this.sleepCancels.delete(cancel);
-        resolve(!this.stopped);
-      }, ms);
-      this.timers.add(handle);
-      this.sleepCancels.add(cancel);
-    });
-  }
-
-  stop(): void {
-    this.stopped = true;
-    for (const cancel of [...this.sleepCancels]) {
-      cancel();
-    }
-    for (const handle of [...this.timers]) {
-      clearTimeout(handle);
-    }
-    this.timers.clear();
-  }
 }
 
 /**
