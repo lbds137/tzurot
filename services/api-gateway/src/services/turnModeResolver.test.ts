@@ -1,6 +1,6 @@
 /**
- * Tests for resolveTurnMode against the real MemoryModeSessionManager over an
- * in-memory Redis double.
+ * Tests for resolveTurnModeWithEnded against the real MemoryModeSessionManager
+ * over an in-memory Redis double.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -22,7 +22,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
-import { resolveTurnMode, TurnModeUnavailableError } from './turnModeResolver.js';
+import { resolveTurnModeWithEnded, TurnModeUnavailableError } from './turnModeResolver.js';
 import { setSessionMode } from './sessionModeStore.js';
 import {
   createMemoryModeRedisDouble,
@@ -34,6 +34,33 @@ const PERSONALITY_ID = '550e8400-e29b-41d4-a716-446655440002';
 
 function createFakeRedis() {
   const store = new Map<string, string>();
+  const multi = vi.fn(() => {
+    const ops: (() => unknown)[] = [];
+    const tx = {
+      set(key: string, value: string) {
+        ops.push(() => {
+          store.set(key, value);
+          return 'OK';
+        });
+        return tx;
+      },
+      setex(key: string, _ttl: number, value: string) {
+        ops.push(() => {
+          store.set(key, value);
+          return 'OK';
+        });
+        return tx;
+      },
+      del(...keys: string[]) {
+        ops.push(() => keys.reduce((n, k) => (store.delete(k) ? n + 1 : n), 0));
+        return tx;
+      },
+      exec() {
+        return Promise.resolve(ops.map(op => [null, op()]));
+      },
+    };
+    return tx;
+  });
   return {
     get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
     set: vi.fn((key: string, value: string) => Promise.resolve(store.set(key, value))),
@@ -42,10 +69,11 @@ function createFakeRedis() {
     ),
     del: vi.fn((key: string) => Promise.resolve(store.delete(key) ? 1 : 0)),
     mget: vi.fn((keys: string[]) => Promise.resolve(keys.map(key => store.get(key) ?? null))),
+    multi,
   };
 }
 
-describe('resolveTurnMode', () => {
+describe('resolveTurnModeWithEnded', () => {
   let fake: ReturnType<typeof createFakeRedis>;
   let redis: Redis;
 
@@ -59,31 +87,37 @@ describe('resolveTurnMode', () => {
     await new MemoryModeSessionManager(redis, mode).enable(USER_ID, personalityId, '1h');
   };
 
-  const resolve = () => resolveTurnMode(redis, USER_ID, PERSONALITY_ID);
+  const resolve = () => resolveTurnModeWithEnded(redis, USER_ID, PERSONALITY_ID);
 
   it('uses the past and leaves a trace with no session', async () => {
     await expect(resolve()).resolves.toEqual({
-      usesPast: true,
-      leavesTrace: true,
-      knowsYou: true,
+      turnMode: {
+        usesPast: true,
+        leavesTrace: true,
+        knowsYou: true,
+      },
     });
   });
 
   it('stops using the past under a fresh session only', async () => {
     await enable('fresh');
     await expect(resolve()).resolves.toEqual({
-      usesPast: false,
-      leavesTrace: true,
-      knowsYou: true,
+      turnMode: {
+        usesPast: false,
+        leavesTrace: true,
+        knowsYou: true,
+      },
     });
   });
 
   it('stops leaving a trace under an incognito session only', async () => {
     await enable('incognito');
     await expect(resolve()).resolves.toEqual({
-      usesPast: true,
-      leavesTrace: false,
-      knowsYou: true,
+      turnMode: {
+        usesPast: true,
+        leavesTrace: false,
+        knowsYou: true,
+      },
     });
   });
 
@@ -91,24 +125,45 @@ describe('resolveTurnMode', () => {
     await enable('fresh');
     await enable('incognito');
     await expect(resolve()).resolves.toEqual({
-      usesPast: false,
-      leavesTrace: false,
-      knowsYou: true,
+      turnMode: {
+        usesPast: false,
+        leavesTrace: false,
+        knowsYou: true,
+      },
     });
   });
 
   it('honours a session enabled for all personalities', async () => {
     await enable('incognito', 'all');
-    await expect(resolve()).resolves.toMatchObject({ usesPast: true, leavesTrace: false });
+    await expect(resolve()).resolves.toMatchObject({
+      turnMode: { usesPast: true, leavesTrace: false },
+    });
+  });
+
+  it('reads only the four global keys when personalityId is all', async () => {
+    await enable('fresh', 'all');
+
+    await expect(resolveTurnModeWithEnded(redis, USER_ID, 'all')).resolves.toEqual({
+      turnMode: { usesPast: false, leavesTrace: true, knowsYou: true },
+    });
+    expect(fake.mget).toHaveBeenCalledTimes(1);
+    expect(fake.mget).toHaveBeenCalledWith([
+      `${REDIS_KEY_PREFIXES.FRESH}${USER_ID}:all`,
+      `${REDIS_KEY_PREFIXES.INCOGNITO}${USER_ID}:all`,
+      `${REDIS_KEY_PREFIXES.MODE_ENDED}${USER_ID}:all:fresh`,
+      `${REDIS_KEY_PREFIXES.MODE_ENDED}${USER_ID}:all:incognito`,
+    ]);
   });
 
   it('retries once after a failed read and returns the stored mode', async () => {
     await enable('fresh');
     fake.mget.mockRejectedValueOnce(new Error('connection reset'));
 
-    await expect(resolve()).resolves.toMatchObject({ usesPast: false, leavesTrace: true });
+    await expect(resolve()).resolves.toMatchObject({
+      turnMode: { usesPast: false, leavesTrace: true },
+    });
 
-    // Each attempt is one MGET of the four keys (two modes, specific and global)
+    // Each attempt is one MGET of the eight keys (live switches + ended markers, specific and global)
     expect(fake.mget).toHaveBeenCalledTimes(2);
     expect(fake.get).not.toHaveBeenCalled();
     expect(mockLogger.warn).toHaveBeenCalledTimes(1);
@@ -138,12 +193,37 @@ describe('resolveTurnMode', () => {
   });
 });
 
-describe('resolveTurnMode over the stateful Redis double', () => {
+describe('resolveTurnModeWithEnded over the stateful Redis double', () => {
   let double: MemoryModeRedisDouble;
 
   beforeEach(() => {
     vi.clearAllMocks();
     double = createMemoryModeRedisDouble();
+  });
+
+  it('returns the ended notice with scope all when a global timed mode expired', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-15T12:00:00.000Z'));
+      await new MemoryModeSessionManager(double.redis, 'incognito').enable(USER_ID, 'all', '1h');
+      vi.advanceTimersByTime(60 * 60 * 1000 + 1000);
+
+      const resolved = await resolveTurnModeWithEnded(double.redis, USER_ID, 'all');
+      expect(double.calls.mget).toBe(1);
+      expect(resolved.turnMode).toEqual({
+        usesPast: true,
+        leavesTrace: true,
+        knowsYou: true,
+      });
+      expect(resolved.endedMode).toMatchObject({
+        endedMode: 'offRecord',
+        remainingMode: 'normal',
+        scope: 'all',
+        endedAt: '2026-01-15T13:00:00.000Z',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never answers a private turn as unprotected while Off the record becomes Fresh', async () => {
@@ -162,7 +242,7 @@ describe('resolveTurnMode over the stateful Redis double', () => {
     for (let delay = 0; delay <= 12; delay += 1) {
       await setSessionMode(double.redis, USER_ID, PERSONALITY_ID, 'offRecord', '1h');
 
-      const pending = resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID);
+      const pending = resolveTurnModeWithEnded(double.redis, USER_ID, PERSONALITY_ID);
       const write = double.redis.multi();
       write.del(incognitoKey);
       write.set(freshKey, freshValue ?? '', 'PXAT', expiryMs);
@@ -171,7 +251,7 @@ describe('resolveTurnMode over the stateful Redis double', () => {
       }
       await write.exec();
 
-      const mode = await pending;
+      const { turnMode: mode } = await pending;
       expect(mode.usesPast && mode.leavesTrace).toBe(false);
     }
   });
@@ -182,10 +262,12 @@ describe('resolveTurnMode over the stateful Redis double', () => {
     double.seed(freshKey, 'not json');
     double.seed(incognitoKey, '{"truncated"');
 
-    await expect(resolveTurnMode(double.redis, USER_ID, PERSONALITY_ID)).resolves.toEqual({
-      usesPast: false,
-      leavesTrace: false,
-      knowsYou: true,
+    await expect(resolveTurnModeWithEnded(double.redis, USER_ID, PERSONALITY_ID)).resolves.toEqual({
+      turnMode: {
+        usesPast: false,
+        leavesTrace: false,
+        knowsYou: true,
+      },
     });
     expect(double.peek(freshKey)).toBe('not json');
     expect(double.peek(incognitoKey)).toBe('{"truncated"');

@@ -1102,6 +1102,52 @@ describe('DiagnosticCollector', () => {
       expect(payload.error?.rawError).toEqual(smallError);
       expect(payload.error?.rawError).not.toHaveProperty('_truncated');
     });
+
+    it('should sanitize secrets from message and rawError before truncation', () => {
+      const openRouterKey = `sk-or-${'a'.repeat(24)}`;
+      const bearerToken = 'super-secret-bearer-token-987654321';
+
+      collector.recordError({
+        message: `Provider failed with ${openRouterKey} and Bearer ${bearerToken}`,
+        category: ApiErrorCategory.SERVER_ERROR,
+        rawError: {
+          nested: {
+            detail: `Authorization: Bearer ${bearerToken}`,
+            upstream: `key=${openRouterKey}`,
+          },
+        },
+        failedAtStage: 'GenerationStep',
+      });
+
+      const payload = collector.finalize();
+      expect(payload.error?.message).not.toContain(openRouterKey);
+      expect(payload.error?.message).not.toContain(bearerToken);
+      expect(payload.error?.message).toContain('[REDACTED]');
+      const serialized = JSON.stringify(payload.error?.rawError);
+      expect(serialized).not.toContain(openRouterKey);
+      expect(serialized).not.toContain(bearerToken);
+      expect(serialized).toContain('[REDACTED]');
+    });
+
+    it('should sanitize secrets inside truncated rawError previews', () => {
+      const openRouterKey = `sk-or-${'b'.repeat(24)}`;
+
+      collector.recordError({
+        message: 'Large error with secret',
+        category: ApiErrorCategory.SERVER_ERROR,
+        rawError: {
+          header: `upstream key ${openRouterKey}`,
+          data: 'x'.repeat(60000),
+        },
+        failedAtStage: 'GenerationStep',
+      });
+
+      const payload = collector.finalize();
+      expect(payload.error?.rawError).toMatchObject({ _truncated: true });
+      const preview = (payload.error?.rawError as { preview: string }).preview;
+      expect(preview).not.toContain(openRouterKey);
+      expect(preview).toContain('sk-or-[REDACTED]');
+    });
   });
 
   describe('recordPartialLlmResponse', () => {

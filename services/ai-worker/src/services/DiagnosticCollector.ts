@@ -36,6 +36,7 @@ import {
   type DiagnosticError,
 } from '@tzurot/common-types/types/diagnostic';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { sanitizeLogMessage, sanitizeObject } from '@tzurot/common-types/utils/logSanitizer';
 import { convertMessageToDiagnostic } from './diagnostics/messageConversion.js';
 import type { MemoryDocument } from './ConversationalRAGTypes.js';
 import type {
@@ -380,8 +381,11 @@ export class DiagnosticCollector {
     rawError?: Record<string, unknown>;
     failedAtStage: string;
   }): void {
-    // Truncate large error objects to prevent storage issues
-    let sanitizedRawError = data.rawError;
+    // Sanitize before stringify/truncation so secrets are stripped in both full and truncated previews.
+    let sanitizedRawError =
+      data.rawError === undefined
+        ? undefined
+        : (sanitizeObject(data.rawError) as Record<string, unknown>);
     if (sanitizedRawError !== undefined) {
       const MAX_ERROR_SIZE = 50000; // ~50KB
       const errorJson = JSON.stringify(sanitizedRawError);
@@ -395,7 +399,7 @@ export class DiagnosticCollector {
     }
 
     this.errorData = {
-      message: data.message,
+      message: sanitizeLogMessage(data.message),
       category: data.category,
       referenceId: data.referenceId,
       rawError: sanitizedRawError,

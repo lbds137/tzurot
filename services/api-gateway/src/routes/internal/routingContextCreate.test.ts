@@ -91,6 +91,41 @@ const fakeRedis = {
     }
     return Promise.resolve(0);
   }),
+  multi: vi.fn(() => {
+    const ops: (() => unknown)[] = [];
+    const tx = {
+      set(key: string, value: string) {
+        ops.push(() => {
+          store.set(key, value);
+          return 'OK';
+        });
+        return tx;
+      },
+      setex(key: string, _ttl: number, value: string) {
+        ops.push(() => {
+          store.set(key, value);
+          return 'OK';
+        });
+        return tx;
+      },
+      del(...keys: string[]) {
+        ops.push(() => {
+          let deleted = 0;
+          for (const key of keys) {
+            if (store.delete(key)) {
+              deleted += 1;
+            }
+          }
+          return deleted;
+        });
+        return tx;
+      },
+      exec() {
+        return Promise.resolve(ops.map(op => [null, op()]));
+      },
+    };
+    return tx;
+  }),
 };
 const redis = fakeRedis as unknown as Redis;
 

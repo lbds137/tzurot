@@ -38,6 +38,16 @@ const mockPrisma = {
   },
 };
 
+const mockMulti = {
+  setex: vi.fn().mockReturnThis(),
+  set: vi.fn().mockReturnThis(),
+  del: vi.fn().mockReturnThis(),
+  exec: vi.fn().mockResolvedValue([
+    [null, 'OK'],
+    [null, 'OK'],
+  ]),
+};
+
 const mockRedis = {
   setex: vi.fn().mockResolvedValue('OK'),
   set: vi.fn().mockResolvedValue('OK'),
@@ -45,6 +55,7 @@ const mockRedis = {
   del: vi.fn().mockResolvedValue(1),
   scan: vi.fn().mockResolvedValue(['0', []]),
   mget: vi.fn().mockResolvedValue([]),
+  multi: vi.fn(() => mockMulti),
 };
 
 import { handleGetFreshStatus, handleEnableFresh, handleDisableFresh } from './memoryFresh.js';
@@ -92,6 +103,14 @@ describe('/user/memory/fresh routes', () => {
 
     mockRedis.scan.mockResolvedValue(['0', []]);
     mockRedis.get.mockResolvedValue(null);
+    mockMulti.setex.mockReturnThis();
+    mockMulti.set.mockReturnThis();
+    mockMulti.del.mockReturnThis();
+    mockMulti.exec.mockResolvedValue([
+      [null, 'OK'],
+      [null, 'OK'],
+    ]);
+    mockRedis.multi.mockImplementation(() => mockMulti);
   });
 
   // Route wiring (paths, middleware, registration) is owned by the generated
@@ -107,11 +126,13 @@ describe('/user/memory/fresh routes', () => {
 
       await handler(req, res, vi.fn());
 
-      expect(mockRedis.setex).toHaveBeenCalledWith(
+      expect(mockRedis.multi).toHaveBeenCalledTimes(1);
+      expect(mockMulti.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.FRESH}${TEST_DISCORD_USER_ID}:${TEST_PERSONALITY_ID}`,
         3600,
         expect.any(String)
       );
+      expect(mockMulti.exec).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -145,6 +166,7 @@ describe('/user/memory/fresh routes', () => {
       await handler(req, res, vi.fn());
 
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ wasAlreadyActive: true }));
+      expect(mockRedis.multi).not.toHaveBeenCalled();
       expect(mockRedis.setex).not.toHaveBeenCalled();
       expect(mockRedis.set).not.toHaveBeenCalled();
       expect(mockRedis.del).not.toHaveBeenCalled();
@@ -156,10 +178,12 @@ describe('/user/memory/fresh routes', () => {
 
       await handler(req, res, vi.fn());
 
-      expect(mockRedis.set).toHaveBeenCalledWith(
+      expect(mockRedis.multi).toHaveBeenCalledTimes(1);
+      expect(mockMulti.set).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.FRESH}${TEST_DISCORD_USER_ID}:all`,
         expect.any(String)
       );
+      expect(mockMulti.exec).toHaveBeenCalledTimes(1);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           message: expect.stringContaining('all personalities'),

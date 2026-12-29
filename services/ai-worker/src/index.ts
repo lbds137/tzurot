@@ -25,7 +25,11 @@ import { runScheduledJob } from './jobs/scheduledJobRun.js';
 import { logZaiFreeTierBootCoherence } from './services/ZaiFreeTierAdmission.js';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
-import { QUEUE_CONFIG, SCHEDULED_QUEUE_NAME } from '@tzurot/common-types/constants/queue';
+import {
+  AI_REPLY_FAILED_RETENTION,
+  QUEUE_CONFIG,
+  SCHEDULED_QUEUE_NAME,
+} from '@tzurot/common-types/constants/queue';
 import { JOB_SCHEDULE } from '@tzurot/common-types/constants/scheduledJobs';
 import { HealthStatus } from '@tzurot/common-types/constants/service';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
@@ -162,7 +166,7 @@ function createMainWorker(jobProcessor: AIJobProcessor): Worker {
       connection: config.redis,
       concurrency: config.worker.concurrency,
       removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
-      removeOnFail: { count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT },
+      removeOnFail: AI_REPLY_FAILED_RETENTION,
       lockDuration: TIMEOUTS.WORKER_LOCK_DURATION,
       // Explicit BullMQ default: a deploy-killed job gets exactly ONE
       // stall-recovery re-run; a second stall fails it with a real error

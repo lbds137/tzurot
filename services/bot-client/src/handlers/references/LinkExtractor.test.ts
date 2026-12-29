@@ -8,6 +8,18 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  debug: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock('@tzurot/common-types/utils/logger', () => ({
+  createLogger: () => mockLogger,
+}));
+
 import { LinkExtractor } from './LinkExtractor.js';
 import { ChannelType } from 'discord.js';
 import type { Message, Guild, Channel, TextChannel, Client } from 'discord.js';
@@ -110,6 +122,28 @@ describe('LinkExtractor', () => {
 
       expect(result).toBe(fetched);
       expect(mockChannel.messages.fetch).toHaveBeenCalledWith('ref-msg-123');
+    });
+
+    it('logs authorId instead of username on successful link fetch', async () => {
+      const mockMessage = createMockMessage();
+      const mockChannel = mockMessage.channel as TextChannel;
+      const fetched = createMockMessage({
+        id: 'ref-msg-123',
+        author: { id: 'author-999', username: 'SecretUsername', bot: false },
+      });
+      vi.mocked(mockChannel.messages.fetch).mockResolvedValue(fetched as any);
+
+      await linkExtractor.fetchMessageFromLink(TEST_LINK, mockMessage);
+
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        {
+          messageId: 'ref-msg-123',
+          channelId: 'channel-123',
+          authorId: 'author-999',
+        },
+        'Successfully fetched message from link'
+      );
+      expect(JSON.stringify(mockLogger.info.mock.calls)).not.toContain('SecretUsername');
     });
 
     it('returns null when the channel is not text-based', async () => {

@@ -83,6 +83,16 @@ const mockPrisma = {
 };
 
 // Mock Redis
+const mockMulti = {
+  setex: vi.fn().mockReturnThis(),
+  set: vi.fn().mockReturnThis(),
+  del: vi.fn().mockReturnThis(),
+  exec: vi.fn().mockResolvedValue([
+    [null, 'OK'],
+    [null, 'OK'],
+  ]),
+};
+
 const mockRedis = {
   setex: vi.fn().mockResolvedValue('OK'),
   set: vi.fn().mockResolvedValue('OK'),
@@ -90,6 +100,7 @@ const mockRedis = {
   del: vi.fn().mockResolvedValue(1),
   scan: vi.fn().mockResolvedValue(['0', []]),
   mget: vi.fn().mockResolvedValue([]),
+  multi: vi.fn(() => mockMulti),
 };
 
 import { markHistoryWindowIncognito, propagateDeletionToFacts } from '@tzurot/conversation-history';
@@ -177,6 +188,14 @@ describe('/user/memory/incognito routes', () => {
 
     mockRedis.scan.mockResolvedValue(['0', []]);
     mockRedis.get.mockResolvedValue(null);
+    mockMulti.setex.mockReturnThis();
+    mockMulti.set.mockReturnThis();
+    mockMulti.del.mockReturnThis();
+    mockMulti.exec.mockResolvedValue([
+      [null, 'OK'],
+      [null, 'OK'],
+    ]);
+    mockRedis.multi.mockImplementation(() => mockMulti);
   });
 
   // Route wiring (paths, middleware, registration) is owned by the generated
@@ -309,11 +328,13 @@ describe('/user/memory/incognito routes', () => {
 
       await handler(req, res, vi.fn());
 
-      expect(mockRedis.setex).toHaveBeenCalledWith(
+      expect(mockRedis.multi).toHaveBeenCalledTimes(1);
+      expect(mockMulti.setex).toHaveBeenCalledWith(
         expect.stringContaining(TEST_PERSONALITY_ID),
         3600, // 1 hour in seconds
         expect.any(String)
       );
+      expect(mockMulti.exec).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -336,12 +357,14 @@ describe('/user/memory/incognito routes', () => {
 
       await handler(req, res, vi.fn());
 
-      // 'forever' uses SET not SETEX
-      expect(mockRedis.set).toHaveBeenCalledWith(
+      // 'forever' uses SET not SETEX inside MULTI
+      expect(mockRedis.multi).toHaveBeenCalledTimes(1);
+      expect(mockMulti.set).toHaveBeenCalledWith(
         expect.stringContaining(':all'),
         expect.any(String)
       );
-      expect(mockRedis.setex).not.toHaveBeenCalled();
+      expect(mockMulti.setex).not.toHaveBeenCalled();
+      expect(mockMulti.exec).toHaveBeenCalledTimes(1);
       expect(res.status).toHaveBeenCalledWith(201);
     });
 
@@ -364,6 +387,7 @@ describe('/user/memory/incognito routes', () => {
       await handler(req, res, vi.fn());
 
       // Should NOT create new session
+      expect(mockRedis.multi).not.toHaveBeenCalled();
       expect(mockRedis.setex).not.toHaveBeenCalled();
       expect(mockRedis.set).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(200);

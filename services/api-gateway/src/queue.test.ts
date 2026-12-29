@@ -8,6 +8,7 @@
  * ioredis applies its own default).
  */
 
+import { AI_REPLY_FAILED_RETENTION } from '@tzurot/common-types/constants/queue';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // vi.hoisted runs before vi.mock factories so the constructor mocks exist when
@@ -91,6 +92,20 @@ describe('queue module-scope BullMQ connection', () => {
     await import('./queue.js');
 
     expect(firstQueueConnection('ai-requests-seam-test').db).toBeUndefined();
+  });
+
+  it('configures aiQueue removeOnFail with AI_REPLY_FAILED_RETENTION', async () => {
+    vi.resetModules();
+    QueueMock.mockClear();
+    vi.stubEnv('REDIS_URL', 'redis://127.0.0.1:6379');
+    vi.stubEnv('QUEUE_NAME', 'ai-requests-seam-test');
+
+    await import('./queue.js');
+
+    const call = QueueMock.mock.calls.find(c => c[0] === 'ai-requests-seam-test');
+    expect(call).toBeDefined();
+    const opts = call![1] as { defaultJobOptions?: { removeOnFail?: unknown } };
+    expect(opts.defaultJobOptions?.removeOnFail).toEqual(AI_REPLY_FAILED_RETENTION);
   });
 });
 

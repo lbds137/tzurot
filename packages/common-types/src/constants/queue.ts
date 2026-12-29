@@ -15,10 +15,23 @@ export const QUEUE_CONFIG = {
   COMPLETED_HISTORY_LIMIT: 10,
   /** Maximum number of failed jobs to keep in history (reduced from 500 to prevent Redis bloat) */
   FAILED_HISTORY_LIMIT: 50,
+  /** Maximum age (seconds) to retain failed reply jobs in Redis (24h; well above 30m/40m recovery TTLs) */
+  FAILED_HISTORY_AGE_SECONDS: 24 * 3600,
   /** Maximum number of completed scheduled jobs to keep */
   SCHEDULED_COMPLETED_LIMIT: 10,
   /** Maximum number of failed scheduled jobs to keep */
   SCHEDULED_FAILED_LIMIT: 50,
+} as const;
+
+/**
+ * Shared BullMQ failed-job retention for the AI reply queue, used by
+ * api-gateway (`aiQueue`) and ai-worker (`createMainWorker`, which also
+ * covers flow-produced reply jobs). BullMQ evaluates `age` lazily when a
+ * later job fails; TASK-1919 tracks quiet-instance cleanup and stream trim.
+ */
+export const AI_REPLY_FAILED_RETENTION = {
+  count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT,
+  age: QUEUE_CONFIG.FAILED_HISTORY_AGE_SECONDS,
 } as const;
 
 /**

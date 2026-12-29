@@ -14,6 +14,9 @@
  *   so two separate character modes ending can each show their own notice.
  * - A failed post-send acknowledgement keeps the notice hidden only until the
  *   claim TTL expires.
+ * - If a user re-enables the same timed mode between the arrival read and
+ *   reply delivery, the rendered notice text is stale for later turns (CAS ack
+ *   still safely leaves the new marker alone).
  */
 
 import type { ModeEndedMarkerRef } from '@tzurot/common-types/types/memory-modes';

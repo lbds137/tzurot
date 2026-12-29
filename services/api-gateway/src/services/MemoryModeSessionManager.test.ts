@@ -12,10 +12,27 @@ import {
 } from '@tzurot/common-types/types/memory-modes';
 
 /**
- * Create a mock Redis client
+ * Create a mock Redis client with a chainable MULTI transaction double.
  */
-function createMockRedis(): Redis {
-  return {
+function createMockRedis(): {
+  redis: Redis;
+  tx: {
+    setex: ReturnType<typeof vi.fn>;
+    set: ReturnType<typeof vi.fn>;
+    del: ReturnType<typeof vi.fn>;
+    exec: ReturnType<typeof vi.fn>;
+  };
+} {
+  const tx = {
+    setex: vi.fn().mockReturnThis(),
+    set: vi.fn().mockReturnThis(),
+    del: vi.fn().mockReturnThis(),
+    exec: vi.fn().mockResolvedValue([
+      [null, 'OK'],
+      [null, 'OK'],
+    ]),
+  };
+  const redis = {
     setex: vi.fn().mockResolvedValue('OK'),
     set: vi.fn().mockResolvedValue('OK'),
     get: vi.fn().mockResolvedValue(null),
@@ -23,34 +40,40 @@ function createMockRedis(): Redis {
     // SCAN returns [cursor, keys[]] - cursor '0' means done
     scan: vi.fn().mockResolvedValue(['0', []]),
     mget: vi.fn().mockResolvedValue([]),
+    multi: vi.fn(() => tx),
   } as unknown as Redis;
+  return { redis, tx };
 }
 
 describe('MemoryModeSessionManager', () => {
   let redis: Redis;
+  let tx: ReturnType<typeof createMockRedis>['tx'];
   let manager: MemoryModeSessionManager;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-15T12:00:00.000Z'));
-    redis = createMockRedis();
+    ({ redis, tx } = createMockRedis());
     manager = new MemoryModeSessionManager(redis, 'incognito');
   });
 
   describe('enable', () => {
-    it('creates session with TTL for timed durations', async () => {
+    it('creates session and ended marker atomically in one MULTI for timed durations', async () => {
       const session = await manager.enable('user123', 'personality456', '1h');
 
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(redis.multi).toHaveBeenCalledTimes(1);
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.INCOGNITO}user123:personality456`,
         3600, // 1 hour in seconds
         expect.any(String)
       );
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:personality456:incognito`,
         3600 + MODE_ENDED_RETENTION_SECONDS,
         JSON.stringify({ endsAt: '2026-01-15T13:00:00.000Z' })
       );
+      expect(tx.exec).toHaveBeenCalledTimes(1);
+      expect(redis.setex).not.toHaveBeenCalled();
 
       expect(session).toEqual({
         userId: 'user123',
@@ -61,31 +84,51 @@ describe('MemoryModeSessionManager', () => {
       });
     });
 
-    it('creates session without TTL for forever duration', async () => {
+    it('creates session without TTL and clears ended marker in one MULTI for forever duration', async () => {
       const session = await manager.enable('user123', 'all', 'forever');
 
-      expect(redis.set).toHaveBeenCalledWith(
+      expect(redis.multi).toHaveBeenCalledTimes(1);
+      expect(tx.set).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.INCOGNITO}user123:all`,
         expect.any(String)
       );
-      expect(redis.del).toHaveBeenCalledWith(
-        `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:all:incognito`
-      );
-      expect(redis.setex).not.toHaveBeenCalled();
+      expect(tx.del).toHaveBeenCalledWith(`${REDIS_KEY_PREFIXES.MODE_ENDED}user123:all:incognito`);
+      expect(tx.exec).toHaveBeenCalledTimes(1);
+      expect(tx.setex).not.toHaveBeenCalled();
+      expect(redis.set).not.toHaveBeenCalled();
+      expect(redis.del).not.toHaveBeenCalled();
 
       expect(session.expiresAt).toBeNull();
       expect(session.duration).toBe('forever');
     });
 
+    it('throws when MULTI exec returns null', async () => {
+      tx.exec.mockResolvedValueOnce(null);
+
+      await expect(manager.enable('user123', 'personality456', '1h')).rejects.toThrow(
+        'Memory mode session write was not applied'
+      );
+    });
+
+    it('throws the per-command error when MULTI exec reports a failure', async () => {
+      const commandError = new Error('ERR write failed');
+      tx.exec.mockResolvedValueOnce([
+        [null, 'OK'],
+        [commandError, null],
+      ]);
+
+      await expect(manager.enable('user123', 'personality456', '1h')).rejects.toBe(commandError);
+    });
+
     it('calculates correct TTL for each duration', async () => {
       // 30 minutes
       await manager.enable('user1', 'p1', '30m');
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.INCOGNITO}user1:p1`,
         1800, // 30 * 60
         expect.any(String)
       );
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.MODE_ENDED}user1:p1:incognito`,
         1800 + MODE_ENDED_RETENTION_SECONDS,
         expect.any(String)
@@ -93,12 +136,12 @@ describe('MemoryModeSessionManager', () => {
 
       // 4 hours
       await manager.enable('user2', 'p2', '4h');
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.INCOGNITO}user2:p2`,
         14400, // 4 * 60 * 60
         expect.any(String)
       );
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.MODE_ENDED}user2:p2:incognito`,
         14400 + MODE_ENDED_RETENTION_SECONDS,
         expect.any(String)
@@ -566,16 +609,19 @@ describe('MemoryModeSessionManager', () => {
     it('keys fresh sessions under the fresh: prefix', async () => {
       const freshManager = new MemoryModeSessionManager(redis, 'fresh');
       await freshManager.enable('user123', 'personality456', '1h');
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(redis.multi).toHaveBeenCalledTimes(1);
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.FRESH}user123:personality456`,
         3600,
         expect.any(String)
       );
-      expect(redis.setex).toHaveBeenCalledWith(
+      expect(tx.setex).toHaveBeenCalledWith(
         `${REDIS_KEY_PREFIXES.MODE_ENDED}user123:personality456:fresh`,
         3600 + MODE_ENDED_RETENTION_SECONDS,
         JSON.stringify({ endsAt: '2026-01-15T13:00:00.000Z' })
       );
+      expect(tx.exec).toHaveBeenCalledTimes(1);
+      expect(redis.setex).not.toHaveBeenCalled();
     });
 
     it('scans fresh keys for status (modes never see each other)', async () => {

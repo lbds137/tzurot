@@ -8,11 +8,7 @@ import type { ModeEndedNotice } from '@tzurot/common-types/types/memory-modes';
 import type { TurnMode } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { evaluateEndedMode } from './modeEndedStore.js';
-import {
-  effectiveSwitches,
-  readSwitches,
-  readSwitchesAndEndedMarkers,
-} from './sessionModeStore.js';
+import { effectiveSwitches, readSwitchesAndEndedMarkers } from './sessionModeStore.js';
 
 const logger = createLogger('turnModeResolver');
 
@@ -41,27 +37,6 @@ async function withSingleRetry<T>(
     logger.error({ err: error, discordUserId, personalityId }, 'Turn mode read failed twice');
     throw new TurnModeUnavailableError(error);
   }
-}
-
-/**
- * Resolve the privacy mode for a user (Discord id, the id sessions are keyed
- * on) talking to a personality. A failed read is retried once; a second failure
- * throws, so a caller never proceeds on a guessed mode.
- *
- * @throws TurnModeUnavailableError when both reads fail
- */
-export async function resolveTurnMode(
-  redis: Redis,
-  discordUserId: string,
-  personalityId: string
-): Promise<TurnMode> {
-  const read = async (): Promise<TurnMode> => {
-    // One MGET for both switches, so a read cannot straddle a mode change
-    const switches = effectiveSwitches(await readSwitches(redis, discordUserId, personalityId));
-    return { usesPast: !switches.fresh, leavesTrace: !switches.incognito, knowsYou: true };
-  };
-
-  return withSingleRetry(read, discordUserId, personalityId);
 }
 
 /**

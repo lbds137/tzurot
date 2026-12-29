@@ -365,3 +365,98 @@ def test_join_chunk_texts_empty_list() -> None:
 def test_realtime_factor_zero_audio() -> None:
     assert server._realtime_factor(5.0, 0.0) == 0.0
     assert server._realtime_factor(30.0, 60.0) == 0.5
+
+
+# ---------------------------------------------------------------------------
+# Bounded upload reading & Content-Length pre-check
+# ---------------------------------------------------------------------------
+async def test_read_upload_bounded_rejects_declared_oversized_without_reading() -> None:
+    from fastapi import HTTPException
+
+    class _SizedUpload:
+        size = 101
+
+        def __init__(self) -> None:
+            self.read_calls = 0
+
+        async def read(self, _size: int = -1) -> bytes:
+            self.read_calls += 1
+            return b"x"
+
+    upload = _SizedUpload()
+    with pytest.raises(HTTPException) as exc_info:
+        await server._read_upload_bounded(cast(Any, upload), 100, "Audio file too large")
+
+    assert exc_info.value.status_code == 413
+    assert upload.read_calls == 0
+
+
+async def test_read_upload_bounded_stops_early_when_size_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(server, "_UPLOAD_READ_CHUNK_BYTES", 32)
+
+    class _UnknownSizeUpload:
+        size = None
+
+        def __init__(self, total: int) -> None:
+            self._data = b"a" * total
+            self._pos = 0
+            self.bytes_read = 0
+
+        async def read(self, size: int = -1) -> bytes:
+            chunk = self._data[self._pos :] if size < 0 else self._data[self._pos : self._pos + size]
+            self._pos += len(chunk)
+            self.bytes_read += len(chunk)
+            return chunk
+
+    upload = _UnknownSizeUpload(total=1000)
+    with pytest.raises(HTTPException) as exc_info:
+        await server._read_upload_bounded(cast(Any, upload), 100, "Audio file too large")
+
+    assert exc_info.value.status_code == 413
+    assert upload.bytes_read <= 101
+
+
+async def test_read_upload_bounded_allows_exact_limit() -> None:
+    class _ExactUpload:
+        size = None
+
+        def __init__(self, payload: bytes) -> None:
+            self._payload = payload
+            self._pos = 0
+
+        async def read(self, size: int = -1) -> bytes:
+            chunk = self._payload[self._pos :] if size < 0 else self._payload[self._pos : self._pos + size]
+            self._pos += len(chunk)
+            return chunk
+
+    payload = b"b" * 100
+    result = await server._read_upload_bounded(cast(Any, _ExactUpload(payload)), 100, "Audio file too large")
+
+    assert result == payload
+
+
+async def test_middleware_rejects_oversized_content_length_before_endpoint(client: httpx.AsyncClient) -> None:
+    # No mock_asr fixture: reaching /v1/transcribe would return 503 instead of 413.
+    oversized = server.MAX_AUDIO_UPLOAD_BYTES + server._MULTIPART_OVERHEAD_BYTES + 1
+    response = await client.post(
+        "/v1/transcribe",
+        content=b"",
+        headers={"Content-Length": str(oversized), "Content-Type": "multipart/form-data; boundary=x"},
+    )
+
+    assert response.status_code == 413
+    assert "too large" in response.json()["detail"].lower()
+
+
+async def test_middleware_checks_auth_before_content_length(client: httpx.AsyncClient, api_key: str) -> None:
+    _ = api_key
+    oversized = server.MAX_AUDIO_UPLOAD_BYTES + server._MULTIPART_OVERHEAD_BYTES + 1
+    response = await client.post(
+        "/v1/transcribe",
+        content=b"",
+        headers={"Content-Length": str(oversized), "Content-Type": "multipart/form-data; boundary=x"},
+    )
+
+    assert response.status_code == 401
