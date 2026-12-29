@@ -4,7 +4,7 @@ title: 'Review leftovers: review gate workflow, CI, setup and docs'
 status: To Do
 assignee: []
 created_date: '2026-12-17T20:09:00Z'
-updated_date: '2026-12-29T00:58:56Z'
+updated_date: '2026-12-29T01:24:19Z'
 labels:
   - area:ci
   - size:M
@@ -104,4 +104,6 @@ PR #3175 R1 low (PASS 176e15629a, 0M/3L, TASK-2014): (2) add a test in workflow-
 PR #3176 round 1 (PASS, 5 lows): (1) verify backlog.md CLI preserves merged_into: through task edit/archive and document hand-edit exception in 06-backlog.md; (2) distinct lint error message for non-string merged_into: (and optional TASK-N format check); (3) fix TrackerTask.mergedInto JSDoc and consider making field required (string | null); (4) document or check target status / archived Merged chain in backlogMergedChecks.ts; (5) reword cycle error for nodes leading into a cycle and assert all 3 entries in that test.
 
 Note (PR #3176 post-merge): verified backlog.md v1.57.4 task edit preserves merged_into: (moves it to end of frontmatter on TASK-2013); archive path still unchecked.
+
+PR #3177 round 2 (PASS, 4 docs lows in docs/reference/architecture/system-model.md): (1) match line-budget wording to how it is measured (restore wrap or state word/height cap); (2) consistent wrapping across Sections 1-2 vs 3-4; (3) shorten Section 5 memory/episode cell so table returns to narrower width; (4) split Flow 4 archive gating parenthetical into its own sentence.
 <!-- SECTION:NOTES:END -->
