@@ -191,7 +191,7 @@ describe('applyLiveEdits', () => {
     expect(mockClearDigests).not.toHaveBeenCalled();
   });
 
-  it('warns when the lookup hits MAX_DISCORD_ID_LOOKUP', async () => {
+  it('warns and omits unmatched when the lookup hits MAX_DISCORD_ID_LOOKUP', async () => {
     const rows = Array.from({ length: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP }, (_, i) => ({
       id: `row-${i}`,
       personalityId: PERSONALITY_A,
@@ -205,15 +205,22 @@ describe('applyLiveEdits', () => {
     const { prisma } = makePrisma(rows);
     mockApplyRowEdit.mockResolvedValue({ updated: false, reworded: false });
 
-    await applyLiveEdits(
+    const result = await applyLiveEdits(
       { prisma, updateMessageContent: vi.fn() },
-      { channelId: CHANNEL_ID, edits: [{ discordMessageId: MSG_1, content: 'new' }] }
+      {
+        channelId: CHANNEL_ID,
+        edits: [
+          { discordMessageId: MSG_1, content: 'new' },
+          { discordMessageId: MSG_2, content: 'past cap' },
+        ],
+      }
     );
 
+    expect(result.unmatched).toEqual([]);
     expect(mockLogger.warn).toHaveBeenCalledWith(
       {
         channelId: CHANNEL_ID,
-        requestedCount: 1,
+        requestedCount: 2,
         cap: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
       },
       'Live edit lookup hit row cap; remaining rows deferred to sync'

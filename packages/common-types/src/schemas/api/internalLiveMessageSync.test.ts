@@ -23,15 +23,23 @@ describe('ReportEditedMessagesRequestSchema / ReportEditedMessagesResponseSchema
     expect(ReExportedEditedResponseSchema).toBe(ReportEditedMessagesResponseSchema);
   });
 
-  it('accepts a valid request including empty content', () => {
+  it('accepts a valid request including empty content and enforces max content length', () => {
     const result = ReportEditedMessagesRequestSchema.safeParse({
       channelId: CHANNEL_ID,
       edits: [
         { discordMessageId: MSG_ID, content: 'updated text' },
         { discordMessageId: '111111111111111112', content: '' },
+        { discordMessageId: '111111111111111113', content: 'a'.repeat(4000) },
       ],
     });
     expect(result.success).toBe(true);
+
+    expect(
+      ReportEditedMessagesRequestSchema.safeParse({
+        channelId: CHANNEL_ID,
+        edits: [{ discordMessageId: MSG_ID, content: 'a'.repeat(4001) }],
+      }).success
+    ).toBe(false);
   });
 
   it('enforces edits bounds of 1..100 and snowflake format', () => {

@@ -150,6 +150,7 @@ export async function applyLiveEdits(
     take: SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP,
   });
 
+  const hitCap = rows.length === SYNC_LIMITS.MAX_DISCORD_ID_LOOKUP;
   warnIfDiscordIdLookupCapped(
     logger,
     input.channelId,
@@ -159,7 +160,8 @@ export async function applyLiveEdits(
   );
 
   const { matchedIds, rowsByPersonality } = groupMatchedRows(rows);
-  const unmatched = ids.filter(id => !matchedIds.has(id));
+  // Capped-out ids may exist past `take`; omit them from `unmatched` so bot-client defers them to sync instead of retrying.
+  const unmatched = hitCap ? [] : ids.filter(id => !matchedIds.has(id));
 
   let updated = 0;
   for (const [personalityId, personalityRows] of rowsByPersonality) {
