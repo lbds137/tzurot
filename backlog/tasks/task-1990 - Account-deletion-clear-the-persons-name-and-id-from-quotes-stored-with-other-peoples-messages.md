@@ -24,3 +24,8 @@ What: during deletion, blank the identity fields of references whose discordUser
 
 Acceptance: a component test stores a quote of a person, deletes that person's account, and finds neither their id nor their names in the reference.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+- **2026-12-29 — Owner ruling (Option 1, confirmed in both direct `ask_question` and Deck relay):** Clear identity AND drop quoted text/media in stored history, cut quoted text from other people's memories (reusing TASK-1976 helpers), and clear matching `forwardedFrom` origin fields. Draft privacy policy wording for what stays in other people's own memories and get Lila's approval before publishing.
+- **Code fact:** Stored references in `message_metadata.referencedMessages` use `authorDiscordId` (not `discordUserId` as noted in the description).
