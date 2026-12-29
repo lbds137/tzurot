@@ -1059,7 +1059,7 @@ describe('AccountDeletionService per-table residue coverage (component, PGLite)'
       'row ids only, so the other environment deletes the row too; pruned on a schedule',
     denylisted_entities: 'a block outlives the account it blocks',
     erased_entity_suppressions:
-      'temporary 90-day salted name hashes with no account ID or plaintext names, used to suppress late fact extraction of pre-deletion episodes',
+      'temporary 90-day salted, pseudonymous name hashes (testable against a guessed name; no account ID) plus surviving talked-to character IDs, used to suppress late fact extraction of pre-deletion episodes',
     retention_purge_log:
       'the record that an inactive account was removed; not written by self-serve deletion',
   } as const satisfies Record<string, string>;

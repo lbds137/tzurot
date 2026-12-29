@@ -327,6 +327,8 @@ export class FactExtractionService {
     // Prepare all embeddings and supersession targets BEFORE opening the DB
     // transaction; any embedding or lookup error aborts before committing so
     // neither partial facts nor facts_extracted_at stamps land.
+    // Runs before embedding/commit (same narrow window as restatesForgottenFact:
+    // an account deletion committing mid-extraction is not re-checked inside commitExtractionGroup).
     const unsuppressed = await filterUnsuppressedFacts({
       prisma: this.prisma,
       personalityId: job.personalityId,

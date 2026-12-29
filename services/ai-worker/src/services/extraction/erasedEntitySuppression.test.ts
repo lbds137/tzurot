@@ -4,6 +4,7 @@ import { hashErasedEntityName } from '@tzurot/common-types/utils/erasedEntityNam
 import {
   ACTIVE_SUPPRESSION_QUERY_CAP,
   cleanupExpiredErasedEntitySuppressions,
+  filterUnsuppressedFacts,
   loadSuppressionContextForGroup,
   matchSuppressedTagKind,
   type ActiveErasedEntitySuppression,
@@ -47,25 +48,19 @@ describe('loadSuppressionContextForGroup', () => {
     mockLoggerWarn.mockReset();
   });
 
-  it('short-circuits before loading holder names when no unexpired rows predate oldestSourceAt', async () => {
-    const findMany = vi
-      .fn()
-      .mockResolvedValue([makeEntry({ erasedAt: new Date('2026-12-10T00:00:00Z') })]);
+  it('short-circuits before loading holder names when DB returns no applicable rows', async () => {
+    const oldestSourceAt = new Date('2026-12-15T00:00:00Z');
+    const findMany = vi.fn().mockResolvedValue([]);
     const findUnique = vi.fn();
     const prisma = {
       erasedEntitySuppression: { findMany },
       persona: { findUnique },
     } as unknown as PrismaClient;
 
-    const ctx = await loadSuppressionContextForGroup(
-      prisma,
-      'persona-1',
-      new Date('2026-12-15T00:00:00Z'),
-      NOW
-    );
+    const ctx = await loadSuppressionContextForGroup(prisma, 'persona-1', oldestSourceAt, NOW);
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { expiresAt: { gt: NOW } },
+      where: { expiresAt: { gt: NOW }, erasedAt: { gte: oldestSourceAt } },
       select: { salt: true, nameHashes: true, talkedPersonalityIds: true, erasedAt: true },
       orderBy: { erasedAt: 'desc' },
       take: ACTIVE_SUPPRESSION_QUERY_CAP,
@@ -169,6 +164,48 @@ describe('matchSuppressedTagKind', () => {
   });
 });
 
+describe('filterUnsuppressedFacts', () => {
+  beforeEach(() => {
+    mockLoggerInfo.mockReset();
+  });
+
+  it('short-circuits without querying DB when facts is empty', async () => {
+    const findMany = vi.fn();
+    const prisma = { erasedEntitySuppression: { findMany } } as unknown as PrismaClient;
+
+    await expect(
+      filterUnsuppressedFacts({
+        prisma,
+        personalityId: 'char-talked',
+        personaId: 'persona-1',
+        oldestSourceAt: ERASED_AT,
+        episodeCount: 1,
+        facts: [],
+      })
+    ).resolves.toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('drops matching facts, logs tagKind, and keeps non-matching facts', async () => {
+    const prisma = {
+      erasedEntitySuppression: { findMany: vi.fn().mockResolvedValue([makeEntry()]) },
+      persona: { findUnique: vi.fn().mockResolvedValue(null) },
+    } as unknown as PrismaClient;
+
+    const kept = await filterUnsuppressedFacts({
+      prisma,
+      personalityId: 'char-talked',
+      personaId: 'persona-1',
+      oldestSourceAt: ERASED_AT,
+      episodeCount: 2,
+      facts: [{ entityTags: ['person:alice'] }, { entityTags: ['person:bob'] }],
+    });
+
+    expect(kept).toEqual([{ entityTags: ['person:bob'] }]);
+    expect(mockLoggerInfo).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('cleanupExpiredErasedEntitySuppressions', () => {
   beforeEach(() => {
     mockLoggerInfo.mockReset();
@@ -183,5 +220,15 @@ describe('cleanupExpiredErasedEntitySuppressions', () => {
     });
     expect(deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lt: NOW } } });
     expect(mockLoggerInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not log when no expired rows are deleted', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
+    const prisma = { erasedEntitySuppression: { deleteMany } } as unknown as PrismaClient;
+
+    await expect(cleanupExpiredErasedEntitySuppressions(prisma, NOW)).resolves.toEqual({
+      deletedCount: 0,
+    });
+    expect(mockLoggerInfo).not.toHaveBeenCalled();
   });
 });
