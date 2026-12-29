@@ -7,6 +7,8 @@
  * at runtime (registry-vs-handler-keys parity, plus a per-name wiring test).
  */
 
+import type { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
@@ -14,6 +16,7 @@ import { ConversationRetentionService, eraseForgottenMemories } from '@tzurot/co
 import { cleanupDiagnosticLogs } from './CleanupDiagnosticLogs.js';
 import { cleanupCommandEvents } from './CleanupCommandEvents.js';
 import { cleanupJobResults } from './CleanupJobResults.js';
+import { cleanupRedisJobResults } from './cleanupRedisJobResults.js';
 import { cleanupStuckExportJobs } from './cleanupStuckExportJobs.js';
 import { cleanupExpiredExports } from './cleanupExpiredExports.js';
 import { cleanupNotificationsRetention } from './cleanupNotificationsRetention.js';
@@ -40,6 +43,8 @@ const logger = createLogger('scheduledJobDispatch');
 export interface ScheduledJobDeps {
   pendingMemoryProcessor: PendingMemoryProcessor;
   prisma: PrismaClient;
+  aiQueue: Pick<Queue, 'clean'>;
+  redis: Pick<Redis, 'xtrim'>;
   nullVectorReembedder: NullVectorReembedder;
   ownerAlerts: OwnerAlertPublisher;
   forgottenMemoryEraseConfig: ForgottenMemoryEraseGuardConfig;
@@ -53,13 +58,13 @@ async function runPendingMemories(deps: ScheduledJobDeps): Promise<unknown> {
 }
 
 async function runConversationRetention(deps: ScheduledJobDeps): Promise<unknown> {
-  // Retention was manual-only (/admin cleanup, run "when I remember") — this
-  // makes the 30-day window deterministic. The manual route stays as the
-  // on-demand trigger; both paths share ConversationRetentionService.
   await alertIfForgottenMemoryEraseDisabledInProd(
     deps.forgottenMemoryEraseConfig,
     deps.ownerAlerts
   );
+  // Retention was manual-only (/admin cleanup, run "when I remember") — this
+  // makes the 30-day window deterministic. The manual route stays as the
+  // on-demand trigger; both paths share ConversationRetentionService.
   logger.info('Running conversation retention cleanup');
   const retention = new ConversationRetentionService(deps.prisma);
   const oldHistory = await retention.cleanupOldHistory();
@@ -109,9 +114,11 @@ export function buildScheduledJobHandlers(
       logger.info('Running command-event telemetry cleanup');
       return cleanupCommandEvents(deps.prisma);
     },
-    [SCHEDULED_JOBS.CLEANUP_JOB_RESULTS]: () => {
+    [SCHEDULED_JOBS.CLEANUP_JOB_RESULTS]: async () => {
       logger.debug('Running job result cleanup');
-      return cleanupJobResults(deps.prisma);
+      const dbResult = await cleanupJobResults(deps.prisma);
+      const redisResult = await cleanupRedisJobResults(deps.aiQueue, deps.redis);
+      return { ...dbResult, redis: redisResult };
     },
     [SCHEDULED_JOBS.RELEASE_RECONCILE]: () => {
       // Thin authed trigger — the sweep itself runs in api-gateway, where

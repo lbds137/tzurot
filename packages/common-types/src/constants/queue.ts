@@ -13,9 +13,11 @@
 export const QUEUE_CONFIG = {
   /** Maximum number of completed jobs to keep in history (reduced from 100 to prevent Redis bloat) */
   COMPLETED_HISTORY_LIMIT: 10,
+  /** Maximum age (seconds) to retain completed reply jobs in Redis (24h; well above 30m/40m/2h recovery TTLs) */
+  COMPLETED_HISTORY_AGE_SECONDS: 24 * 3600,
   /** Maximum number of failed jobs to keep in history (reduced from 500 to prevent Redis bloat) */
   FAILED_HISTORY_LIMIT: 50,
-  /** Maximum age (seconds) to retain failed reply jobs in Redis (24h; well above 30m/40m recovery TTLs) */
+  /** Maximum age (seconds) to retain failed reply jobs in Redis (24h; well above 30m/40m/2h recovery TTLs) */
   FAILED_HISTORY_AGE_SECONDS: 24 * 3600,
   /** Maximum number of completed scheduled jobs to keep */
   SCHEDULED_COMPLETED_LIMIT: 10,
@@ -24,14 +26,38 @@ export const QUEUE_CONFIG = {
 } as const;
 
 /**
+ * Shared BullMQ completed-job retention for the AI reply queue, used by
+ * api-gateway (`aiQueue`) and ai-worker (`createMainWorker`). BullMQ evaluates
+ * `age` lazily when a later job completes; ai-worker's hourly
+ * `cleanup-job-results` sweep enforces it on quiet instances.
+ */
+export const AI_REPLY_COMPLETED_RETENTION = {
+  count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT,
+  age: QUEUE_CONFIG.COMPLETED_HISTORY_AGE_SECONDS,
+} as const;
+
+/**
  * Shared BullMQ failed-job retention for the AI reply queue, used by
  * api-gateway (`aiQueue`) and ai-worker (`createMainWorker`, which also
  * covers flow-produced reply jobs). BullMQ evaluates `age` lazily when a
- * later job fails; TASK-1919 tracks quiet-instance cleanup and stream trim.
+ * later job fails; ai-worker's hourly `cleanup-job-results` sweep enforces it
+ * on quiet instances.
  */
 export const AI_REPLY_FAILED_RETENTION = {
   count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT,
   age: QUEUE_CONFIG.FAILED_HISTORY_AGE_SECONDS,
+} as const;
+
+/**
+ * Retention bounds for the `job-results` Redis Stream, written by ai-worker
+ * (`RedisService.publishJobResult`) and swept hourly on quiet instances
+ * (`cleanupRedisJobResults`).
+ */
+export const JOB_RESULTS_STREAM = {
+  NAME: 'job-results',
+  MAX_LEN: 10_000,
+  /** Maximum age (ms) to retain entries in the job-results Redis Stream (24h; well above the 2h recovery ceiling). */
+  MAX_AGE_MS: 24 * 60 * 60 * 1000,
 } as const;
 
 /**

@@ -32,17 +32,22 @@ depends on staying that way. Do not repurpose either for a new job type.
 
 `QUEUE_CONFIG` in `packages/common-types/src/constants/queue.ts`:
 
-| Setting                     | Value |
-| --------------------------- | ----- |
-| `COMPLETED_HISTORY_LIMIT`   | 10    |
-| `FAILED_HISTORY_LIMIT`      | 50    |
-| `SCHEDULED_COMPLETED_LIMIT` | 10    |
-| `SCHEDULED_FAILED_LIMIT`    | 50    |
+| Setting                         | Value       |
+| ------------------------------- | ----------- |
+| `COMPLETED_HISTORY_LIMIT`       | 10          |
+| `COMPLETED_HISTORY_AGE_SECONDS` | 86400 (24h) |
+| `FAILED_HISTORY_LIMIT`          | 50          |
+| `FAILED_HISTORY_AGE_SECONDS`    | 86400 (24h) |
+| `SCHEDULED_COMPLETED_LIMIT`     | 10          |
+| `SCHEDULED_FAILED_LIMIT`        | 50          |
 
 BullMQ trims to these automatically as jobs complete or fail
-(`removeOnComplete` / `removeOnFail`). Limits are low on purpose: each job
-payload can be 50–100 KB, so a generous history is what turns Redis growth into
-an incident.
+(`removeOnComplete` / `removeOnFail`). Because BullMQ evaluates `age` lazily,
+ai-worker's hourly `cleanup-job-results` scheduled job also calls
+`aiQueue.clean(...)` for expired completed/failed jobs and trims the
+`job-results` stream by exact `MINID =` 24-hour cutoff so entries still expire
+on quiet instances. Limits are low on purpose: each job payload can be
+50–100 KB, so a generous history is what turns Redis growth into an incident.
 
 ## Inspecting queue state
 
