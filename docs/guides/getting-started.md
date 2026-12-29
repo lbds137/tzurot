@@ -81,6 +81,8 @@ yours to inspect:
 - **What you share**: text you quote with `>` and messages you forward are kept
   as something you shared, marked as not being your own words. A lyric you
   quote shouldn't be taken as how you feel.
+- **Editing your messages**: if you edit a message in Discord, the character's
+  conversation history, memories, facts, and recaps update to match.
 - **Privacy modes** (`/memory mode`) choose how a character uses and saves
   memories for one character or all characters: **Normal** remembers you and
   this chat; **Fresh** starts from a blank slate while still remembering the

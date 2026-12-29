@@ -30,7 +30,7 @@ _One row per epic whose theme doc has a done step and a not-done step and which 
 | `doc-24` Typing indicator | two sub-items + the log investigation | pivoted → drain | TASK-1087 (slot lost April 2026) |
 | `doc-9` Model config | Phase 1 `fallbackConfigId` edge | pivoted → drain | TASK-1088 (Phase 2 stays, gated on `doc-15`) |
 | `doc-3` DB performance | Phase 2 `db:index-audit` | pivoted → drain | TASK-1089 (Phases 3–4 consume it) |
-| `doc-8` Memory overhaul | owner-run per-character rollout | owner | the gates (`memory:summarize --dry-run`); map re-touch TASK-1086 |
+| `doc-8` Memory overhaul | owner-run per-character rollout | owner | the gates (`memory:summarize --dry-run`) |
 
 ### Phase A — Rock Solid
 
