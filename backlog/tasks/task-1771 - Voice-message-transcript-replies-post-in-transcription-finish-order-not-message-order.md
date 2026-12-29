@@ -3,11 +3,10 @@ id: TASK-1771
 title: >-
   Voice-message transcript replies post in transcription-finish order, not
   message order
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-15T17:27:36Z'
-updated_date: '2026-12-29T03:36:17Z'
+updated_date: '2026-12-29T04:44:57Z'
 labels:
   - area:voice
   - size:M
