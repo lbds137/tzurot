@@ -1115,6 +1115,49 @@ describe('DatabaseSyncService', () => {
       expect(result.deletionsTruncated).toBe(false);
     });
 
+    it('queues a DELETE on prod for a tombstoned users row even when prod updated_at was bumped after deletion', async () => {
+      const userId = '4f9b0f66-0000-4000-8000-0000000000fa';
+      const executed: string[] = [];
+      prodClient.$queryRawUnsafe.mockImplementation(async query => {
+        if (String(query).includes('FROM "users"')) {
+          return [
+            {
+              id: userId,
+              discord_id: '555666777',
+              username: 'doomed-user',
+              created_at: new Date('2026-07-01T00:00:00Z'),
+              updated_at: new Date('2026-07-10T00:00:00Z'),
+            },
+          ];
+        }
+        return [];
+      });
+      devClient.syncTombstone.findMany
+        .mockResolvedValueOnce([
+          {
+            tableName: 'users',
+            rowPk: userId,
+            deletedAt: new Date('2026-07-05T00:00:00Z'),
+          },
+        ])
+        .mockResolvedValue([]);
+      prodClient.$executeRawUnsafe.mockImplementation(async (query: unknown) => {
+        executed.push(String(query));
+        return 1;
+      });
+
+      const result = await service.sync({ dryRun: false });
+
+      const devInserts = vi
+        .mocked(devClient.$executeRawUnsafe)
+        .mock.calls.filter(c => String(c[0]).includes('INSERT INTO "users"'));
+      expect(devInserts).toHaveLength(0);
+      expect(executed.some(q => q.includes('DELETE FROM "users"'))).toBe(true);
+      expect(result.stats.users.deleted).toBe(1);
+      expect(result.stats.users.prodToDev).toBe(0);
+      expect(result.deletions).toEqual([{ table: 'users', rowKey: userId, target: 'prod' }]);
+    });
+
     it('flushes propagated DELETEs before upserts (delete-then-recreate under a new id)', async () => {
       // Delete-then-recreate under a new id: an alias removed on dev and
       // re-added under its deterministic id queues a prod-bound DELETE (old
@@ -1343,7 +1386,14 @@ describe('DatabaseSyncService', () => {
       return rows;
     };
 
-    const mockMigrations = (devVersion: string, prodVersion: string) => {
+    const mockMigrations = (
+      devVersion: string,
+      prodVersion: string,
+      rows?: {
+        devRows?: { table_name: string; column_name: string }[];
+        prodRows?: { table_name: string; column_name: string }[];
+      }
+    ) => {
       devClient.$queryRaw.mockImplementation(async query => {
         const q = String(query);
         if (q.includes('_prisma_migrations')) {
@@ -1351,6 +1401,9 @@ describe('DatabaseSyncService', () => {
         }
         if (q.includes('information_schema.triggers')) {
           return HEALTHY_TRIGGER_ROWS;
+        }
+        if (rows?.devRows !== undefined && q.includes('ORDER BY table_name, ordinal_position')) {
+          return rows.devRows;
         }
         return [];
       });
@@ -1361,6 +1414,9 @@ describe('DatabaseSyncService', () => {
         }
         if (q.includes('information_schema.triggers')) {
           return HEALTHY_TRIGGER_ROWS;
+        }
+        if (rows?.prodRows !== undefined && q.includes('ORDER BY table_name, ordinal_position')) {
+          return rows.prodRows;
         }
         return [];
       });
@@ -1393,37 +1449,12 @@ describe('DatabaseSyncService', () => {
 
     it('introspects once per client, keeps SELECT * for matched tables, quotes intersection, and warns honestly', async () => {
       const devRows = buildFullSchemaRows({
-        system_prompts: ['id', 'name', 'content', 'updated_at', 'soak_extra'],
+        system_prompts: ['id', 'name', 'content', 'created_at', 'updated_at', 'soak_extra'],
       });
       const prodRows = buildFullSchemaRows({
-        system_prompts: ['id', 'name', 'content', 'updated_at'],
+        system_prompts: ['id', 'name', 'content', 'created_at', 'updated_at'],
       });
-      devClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260702_dev' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return devRows;
-        }
-        return [];
-      });
-      prodClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260701_prod' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return prodRows;
-        }
-        return [];
-      });
+      mockMigrations('20260702_dev', '20260701_prod', { devRows, prodRows });
       const devQueries: string[] = [];
       devClient.$queryRawUnsafe.mockImplementation(async query => {
         devQueries.push(String(query));
@@ -1442,7 +1473,7 @@ describe('DatabaseSyncService', () => {
       expect(devColIntrospect).toHaveLength(1);
       expect(prodColIntrospect).toHaveLength(1);
       expect(devQueries).toContain(
-        'SELECT "id", "name", "content", "updated_at" FROM "system_prompts"'
+        'SELECT "id", "name", "content", "created_at", "updated_at" FROM "system_prompts"'
       );
       expect(devQueries).toContain('SELECT * FROM "users"');
       expect(
@@ -1457,37 +1488,12 @@ describe('DatabaseSyncService', () => {
 
     it('throws before any writes when a primary-key column is skewed', async () => {
       const devRows = buildFullSchemaRows({
-        system_prompts: ['id', 'name', 'updated_at'],
+        system_prompts: ['id', 'name', 'created_at', 'updated_at'],
       });
       const prodRows = buildFullSchemaRows({
-        system_prompts: ['name', 'updated_at'],
+        system_prompts: ['name', 'created_at', 'updated_at'],
       });
-      devClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260702_dev' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return devRows;
-        }
-        return [];
-      });
-      prodClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260701_prod' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return prodRows;
-        }
-        return [];
-      });
+      mockMigrations('20260702_dev', '20260701_prod', { devRows, prodRows });
 
       await expect(service.sync({ dryRun: false, allowSchemaSkew: true })).rejects.toThrow(
         /system_prompts.*id/
@@ -1498,37 +1504,12 @@ describe('DatabaseSyncService', () => {
 
     it('throws before any writes when a conflict/tombstone timestamp column is skewed', async () => {
       const devRows = buildFullSchemaRows({
-        system_prompts: ['id', 'name', 'updated_at'],
+        system_prompts: ['id', 'name', 'created_at', 'updated_at'],
       });
       const prodRows = buildFullSchemaRows({
-        system_prompts: ['id', 'name'],
+        system_prompts: ['id', 'name', 'created_at'],
       });
-      devClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260702_dev' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return devRows;
-        }
-        return [];
-      });
-      prodClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260701_prod' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return prodRows;
-        }
-        return [];
-      });
+      mockMigrations('20260702_dev', '20260701_prod', { devRows, prodRows });
 
       await expect(service.sync({ dryRun: false, allowSchemaSkew: true })).rejects.toThrow(
         /system_prompts.*updated_at/
@@ -1537,35 +1518,26 @@ describe('DatabaseSyncService', () => {
       expect(prodClient.$executeRawUnsafe).not.toHaveBeenCalled();
     });
 
+    it('throws before any writes when a default-tombstone created_at column is skewed even if updated_at exists on both', async () => {
+      const devRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name', 'created_at', 'updated_at'],
+      });
+      const prodRows = buildFullSchemaRows({
+        system_prompts: ['id', 'name', 'updated_at'],
+      });
+      mockMigrations('20260702_dev', '20260701_prod', { devRows, prodRows });
+
+      await expect(service.sync({ dryRun: false, allowSchemaSkew: true })).rejects.toThrow(
+        /system_prompts.*created_at/
+      );
+      expect(devClient.$executeRawUnsafe).not.toHaveBeenCalled();
+      expect(prodClient.$executeRawUnsafe).not.toHaveBeenCalled();
+    });
+
     it('skips a one-sided table with zero stats, one warning, and no queued deletes', async () => {
       const devRows = buildFullSchemaRows();
       const prodRows = buildFullSchemaRows({ shapes_persona_mappings: [] });
-      devClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260702_dev' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return devRows;
-        }
-        return [];
-      });
-      prodClient.$queryRaw.mockImplementation(async query => {
-        const q = String(query);
-        if (q.includes('_prisma_migrations')) {
-          return [{ migration_name: '20260701_prod' }];
-        }
-        if (q.includes('information_schema.triggers')) {
-          return HEALTHY_TRIGGER_ROWS;
-        }
-        if (q.includes('ORDER BY table_name, ordinal_position')) {
-          return prodRows;
-        }
-        return [];
-      });
+      mockMigrations('20260702_dev', '20260701_prod', { devRows, prodRows });
       devClient.syncTombstone.findMany.mockResolvedValue([
         {
           tableName: 'shapes_persona_mappings',

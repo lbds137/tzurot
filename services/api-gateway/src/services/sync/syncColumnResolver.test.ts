@@ -195,6 +195,55 @@ describe('syncColumnResolver', () => {
       ).toThrow(/personality_aliases.*created_at/);
     });
 
+    it('throws naming created_at when a default-tombstone table with both timestamps is missing created_at on one side', () => {
+      const dualTimestampConfig: TableSyncConfig = {
+        pk: 'id',
+        uuidColumns: ['id'],
+        timestampColumns: ['created_at', 'updated_at'],
+        createdAt: 'created_at',
+        updatedAt: 'updated_at',
+      };
+      const schemas = schemasFrom(
+        { users: ['id', 'username', 'created_at', 'updated_at'] },
+        { users: ['id', 'username', 'updated_at'] }
+      );
+      expect(() => resolveTableSyncColumns('users', dualTimestampConfig, schemas)).toThrow(
+        /users.*created_at/
+      );
+    });
+
+    it('validates updated_at (and allows missing created_at) when tombstoneCompareField is updatedAt', () => {
+      const updatedAtTombstoneConfig: TableSyncConfig = {
+        pk: 'id',
+        uuidColumns: ['id'],
+        timestampColumns: ['created_at', 'updated_at'],
+        createdAt: 'created_at',
+        updatedAt: 'updated_at',
+        tombstoneCompareField: 'updatedAt',
+      };
+      const missingUpdated = schemasFrom(
+        { conversation_history: ['id', 'content', 'created_at', 'updated_at'] },
+        { conversation_history: ['id', 'content', 'created_at'] }
+      );
+      expect(() =>
+        resolveTableSyncColumns('conversation_history', updatedAtTombstoneConfig, missingUpdated)
+      ).toThrow(/conversation_history.*updated_at/);
+
+      const missingCreatedOnly = schemasFrom(
+        { conversation_history: ['id', 'content', 'created_at', 'updated_at'] },
+        { conversation_history: ['id', 'content', 'updated_at'] }
+      );
+      const resolution = resolveTableSyncColumns(
+        'conversation_history',
+        updatedAtTombstoneConfig,
+        missingCreatedOnly
+      );
+      expect(resolution.kind).toBe('columns');
+      if (resolution.kind === 'columns') {
+        expect(resolution.columns).toEqual(['id', 'content', 'updated_at']);
+      }
+    });
+
     it.each([
       ['dev', {}, { shapes_persona_mappings: ['id', 'persona_id'] }],
       ['prod', { shapes_persona_mappings: ['id', 'persona_id'] }, {}],
@@ -219,8 +268,19 @@ describe('syncColumnResolver', () => {
       const schemas = schemasFrom({}, {});
       const resolution = resolveTableSyncColumns('system_prompts', baseConfig, schemas);
 
-      expect(resolution).toEqual({ kind: 'all' });
+      expect(resolution).toEqual({
+        kind: 'all',
+        warning:
+          'system_prompts: schema introspection returned no columns on either side — keeping SELECT *',
+      });
       expect(mockWarn).toHaveBeenCalledTimes(1);
+
+      const warnings: string[] = [];
+      const plan = resolveSkewedTableColumns('system_prompts', baseConfig, schemas, warnings);
+      expect(plan).toEqual({ skip: false });
+      expect(warnings).toEqual([
+        'system_prompts: schema introspection returned no columns on either side — keeping SELECT *',
+      ]);
     });
   });
 });

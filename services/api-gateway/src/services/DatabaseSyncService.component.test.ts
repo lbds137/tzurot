@@ -421,8 +421,8 @@ describe('DatabaseSyncService Integration (Ouroboros pattern)', () => {
       // same-millisecond seed+delete (easy on a fast CI box) would flake
       // this test into a "resurrection". Same class as the users bump above.
       await prisma.$executeRawUnsafe(
-        `INSERT INTO llm_configs (id, name, owner_id, model, updated_at)
-         VALUES ($1::uuid, 'old-preset', $2::uuid, 'dead/model', NOW() - INTERVAL '1 minute')`,
+        `INSERT INTO llm_configs (id, name, owner_id, model, created_at, updated_at)
+         VALUES ($1::uuid, 'old-preset', $2::uuid, 'dead/model', NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute')`,
         configId,
         userId
       );
@@ -469,17 +469,17 @@ describe('DatabaseSyncService Integration (Ouroboros pattern)', () => {
       personaName: 'phoenix-user',
     });
     await devPrisma.$executeRawUnsafe(
-      `INSERT INTO llm_configs (id, name, owner_id, model, updated_at)
-       VALUES ($1::uuid, 'phoenix', $2::uuid, 'a/model', NOW() - INTERVAL '1 hour')`,
+      `INSERT INTO llm_configs (id, name, owner_id, model, created_at, updated_at)
+       VALUES ($1::uuid, 'phoenix', $2::uuid, 'a/model', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour')`,
       configId,
       userId
     );
     // Delete (tombstone at NOW) …
     await devPrisma.$executeRawUnsafe(`DELETE FROM llm_configs WHERE id = $1::uuid`, configId);
-    // … then re-create the same id with a NEWER updated_at.
+    // … then re-create the same id with a NEWER created_at and updated_at.
     await devPrisma.$executeRawUnsafe(
-      `INSERT INTO llm_configs (id, name, owner_id, model, updated_at)
-       VALUES ($1::uuid, 'phoenix-reborn', $2::uuid, 'a/model', NOW() + INTERVAL '1 second')`,
+      `INSERT INTO llm_configs (id, name, owner_id, model, created_at, updated_at)
+       VALUES ($1::uuid, 'phoenix-reborn', $2::uuid, 'a/model', NOW() + INTERVAL '1 second', NOW() + INTERVAL '1 second')`,
       configId,
       userId
     );
@@ -516,27 +516,27 @@ describe('DatabaseSyncService Integration (Ouroboros pattern)', () => {
         personaName: 'cascade-user',
       });
       // The seeder stamps users/personas with NOW() — backdate them too, or
-      // the cascade's same-instant tombstones tie the LWW comparison.
+      // the cascade's same-instant tombstones tie the comparison.
       await prisma.$executeRawUnsafe(
-        `UPDATE "users" SET updated_at = NOW() - INTERVAL '1 minute' WHERE id = $1::uuid`,
+        `UPDATE "users" SET created_at = NOW() - INTERVAL '1 minute', updated_at = NOW() - INTERVAL '1 minute' WHERE id = $1::uuid`,
         userId
       );
       await prisma.$executeRawUnsafe(
-        `UPDATE "personas" SET updated_at = NOW() - INTERVAL '1 minute' WHERE id = $1::uuid`,
+        `UPDATE "personas" SET created_at = NOW() - INTERVAL '1 minute', updated_at = NOW() - INTERVAL '1 minute' WHERE id = $1::uuid`,
         personaId
       );
       // Backdated throughout: the cascade delete stamps every tombstone with
-      // NOW(); a same-millisecond seed would tie the LWW comparison and
+      // NOW(); a same-millisecond seed would tie the comparison and
       // fail safe toward resurrection (see the llm_configs test above).
       await prisma.$executeRawUnsafe(
-        `INSERT INTO system_prompts (id, name, content, updated_at)
-         VALUES ($1::uuid, 'cascade-prompt', 'p', NOW() - INTERVAL '1 minute')
+        `INSERT INTO system_prompts (id, name, content, created_at, updated_at)
+         VALUES ($1::uuid, 'cascade-prompt', 'p', NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute')
          ON CONFLICT (id) DO NOTHING`,
         systemPromptId
       );
       await prisma.$executeRawUnsafe(
-        `INSERT INTO personalities (id, name, display_name, slug, system_prompt_id, character_info, personality_traits, owner_id, updated_at)
-         VALUES ($1::uuid, 'CascadeBot', 'Cascade Bot', 'cascade-bot', $2::uuid, 'c', 'p', $3::uuid, NOW() - INTERVAL '1 minute')`,
+        `INSERT INTO personalities (id, name, display_name, slug, system_prompt_id, character_info, personality_traits, owner_id, created_at, updated_at)
+         VALUES ($1::uuid, 'CascadeBot', 'Cascade Bot', 'cascade-bot', $2::uuid, 'c', 'p', $3::uuid, NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute')`,
         personalityId,
         systemPromptId,
         userId
@@ -570,6 +570,103 @@ describe('DatabaseSyncService Integration (Ouroboros pattern)', () => {
     expect(await prodPrisma.user.findUnique({ where: { id: userId } })).toBeNull();
     expect(await prodPrisma.persona.findUnique({ where: { id: personaId } })).toBeNull();
     expect(await prodPrisma.personality.findUnique({ where: { id: personalityId } })).toBeNull();
+  }, 30000);
+
+  /**
+   * Peer UPDATE after delete must NOT resurrect deleted rows on created_at-default
+   * tables (e.g. background fact supersession/re-extraction bumping memory_facts.updated_at
+   * or first-use stamping bumping users.updated_at on the surviving peer copy).
+   */
+  it('propagates dev deletes over later prod updated_at bumps on memory_facts and users', async () => {
+    const ownerDiscordId = '99900011100011100011';
+    const ownerUserId = generateUserUuid(ownerDiscordId);
+    const ownerPersonaId = generatePersonaUuid('fact-owner', ownerUserId);
+    const systemPromptId = '4f9b0f66-dddd-4000-8000-000000000001';
+    const personalityId = '4f9b0f66-dddd-4000-8000-000000000002';
+    const factId = '4f9b0f66-dddd-4000-8000-000000000003';
+
+    const doomedDiscordId = '99900011100011100022';
+    const doomedUserId = generateUserUuid(doomedDiscordId);
+    const doomedPersonaId = generatePersonaUuid('doomed-peer-user', doomedUserId);
+
+    for (const prisma of [devPrisma, prodPrisma]) {
+      await seedUserWithPersona(prisma, {
+        userId: ownerUserId,
+        personaId: ownerPersonaId,
+        discordId: ownerDiscordId,
+        username: 'fact-owner',
+        personaName: 'fact-owner',
+      });
+      await prisma.$executeRawUnsafe(
+        `UPDATE "users" SET created_at = NOW() - INTERVAL '2 minutes', updated_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::uuid`,
+        ownerUserId
+      );
+      await prisma.$executeRawUnsafe(
+        `UPDATE "personas" SET created_at = NOW() - INTERVAL '2 minutes', updated_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::uuid`,
+        ownerPersonaId
+      );
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO system_prompts (id, name, content, created_at, updated_at)
+         VALUES ($1::uuid, 'Bump Prompt', 'p', NOW() - INTERVAL '2 minutes', NOW() - INTERVAL '2 minutes')
+         ON CONFLICT (id) DO NOTHING`,
+        systemPromptId
+      );
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO personalities (id, name, display_name, slug, system_prompt_id, character_info, personality_traits, owner_id, created_at, updated_at)
+         VALUES ($1::uuid, 'BumpBot', 'Bump Bot', 'bump-bot', $2::uuid, 'c', 'p', $3::uuid, NOW() - INTERVAL '2 minutes', NOW() - INTERVAL '2 minutes')`,
+        personalityId,
+        systemPromptId,
+        ownerUserId
+      );
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO memory_facts (id, personality_id, persona_id, statement, embedding, entity_tags, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'The user owns a telescope', '[0.1,0.2,0.3]'::vector, ARRAY['user'], NOW() - INTERVAL '2 minutes', NOW() - INTERVAL '2 minutes')`,
+        factId,
+        personalityId,
+        ownerPersonaId
+      );
+
+      await seedUserWithPersona(prisma, {
+        userId: doomedUserId,
+        personaId: doomedPersonaId,
+        discordId: doomedDiscordId,
+        username: 'doomed-peer-user',
+        personaName: 'doomed-peer-user',
+      });
+      await prisma.$executeRawUnsafe(
+        `UPDATE "users" SET created_at = NOW() - INTERVAL '2 minutes', updated_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::uuid`,
+        doomedUserId
+      );
+      await prisma.$executeRawUnsafe(
+        `UPDATE "personas" SET created_at = NOW() - INTERVAL '2 minutes', updated_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::uuid`,
+        doomedPersonaId
+      );
+    }
+
+    // Delete the memory_facts row and the second user on dev (tombstones at NOW).
+    await devPrisma.$executeRawUnsafe(`DELETE FROM memory_facts WHERE id = $1::uuid`, factId);
+    await devPrisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe('SET CONSTRAINTS ALL DEFERRED');
+      await tx.$executeRawUnsafe(`DELETE FROM users WHERE id = $1::uuid`, doomedUserId);
+    });
+
+    // Simulate peer background writers bumping updated_at on prod after deletion.
+    await prodPrisma.$executeRawUnsafe(
+      `UPDATE memory_facts SET updated_at = NOW() + INTERVAL '1 minute' WHERE id = $1::uuid`,
+      factId
+    );
+    await prodPrisma.$executeRawUnsafe(
+      `UPDATE users SET updated_at = NOW() + INTERVAL '1 minute' WHERE id = $1::uuid`,
+      doomedUserId
+    );
+
+    await service.sync({ dryRun: false });
+
+    // Both rows must be deleted on prod and NOT resurrected on dev.
+    expect(await prodPrisma.memoryFact.findUnique({ where: { id: factId } })).toBeNull();
+    expect(await devPrisma.memoryFact.findUnique({ where: { id: factId } })).toBeNull();
+    expect(await prodPrisma.user.findUnique({ where: { id: doomedUserId } })).toBeNull();
+    expect(await devPrisma.user.findUnique({ where: { id: doomedUserId } })).toBeNull();
   }, 30000);
 
   /**
@@ -685,6 +782,66 @@ describe('DatabaseSyncService Integration (Ouroboros pattern)', () => {
       expect(
         await devPrisma.conversationHistory.findUnique({ where: { id: messageId } })
       ).toBeNull();
+    }, 30000);
+
+    it('preserves a backdated re-imported conversation_history row whose updated_at beats its tombstone', async () => {
+      const discordId = '99900022200022200099';
+      const userId = generateUserUuid(discordId);
+      const personaId = generatePersonaUuid('reimport-user', userId);
+      const systemPromptId = generatePersonaUuid('reimport-prompt', userId);
+      const personalityId = generatePersonaUuid('reimport-personality', userId);
+      const messageId = generatePersonaUuid('reimport-message', userId);
+
+      await seedUserWithPersona(devPrisma, {
+        userId,
+        personaId,
+        discordId,
+        username: 'reimport-user',
+        personaName: 'reimport-user',
+      });
+      await devPrisma.$executeRawUnsafe(
+        `INSERT INTO system_prompts (id, name, content, created_at, updated_at)
+         VALUES ($1::uuid, 'reimport-prompt', 'p', NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days')
+         ON CONFLICT (id) DO NOTHING`,
+        systemPromptId
+      );
+      await devPrisma.$executeRawUnsafe(
+        `INSERT INTO personalities (id, name, display_name, slug, system_prompt_id, character_info, personality_traits, owner_id, created_at, updated_at)
+         VALUES ($1::uuid, 'ReimportBot', 'Reimport Bot', 'reimport-bot', $2::uuid, 'c', 'p', $3::uuid, NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days')`,
+        personalityId,
+        systemPromptId,
+        userId
+      );
+      await devPrisma.$executeRawUnsafe(
+        `INSERT INTO conversation_history (id, channel_id, personality_id, persona_id, role, content, created_at, updated_at)
+         VALUES ($1::uuid, '999000999000999001', $2::uuid, $3::uuid, 'user', 'historical hello', NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days')`,
+        messageId,
+        personalityId,
+        personaId
+      );
+
+      // Delete on dev (tombstone at NOW), then re-import same id with historical
+      // created_at and a newer updated_at.
+      await devPrisma.$executeRawUnsafe(
+        `DELETE FROM conversation_history WHERE id = $1::uuid`,
+        messageId
+      );
+      await devPrisma.$executeRawUnsafe(
+        `INSERT INTO conversation_history (id, channel_id, personality_id, persona_id, role, content, created_at, updated_at)
+         VALUES ($1::uuid, '999000999000999001', $2::uuid, $3::uuid, 'user', 'historical hello re-imported', NOW() - INTERVAL '10 days', NOW() + INTERVAL '1 second')`,
+        messageId,
+        personalityId,
+        personaId
+      );
+
+      await service.sync({ dryRun: false });
+
+      const prodRow = await prodPrisma.conversationHistory.findUnique({ where: { id: messageId } });
+      expect(prodRow).not.toBeNull();
+      expect(prodRow?.content).toBe('historical hello re-imported');
+      expect(
+        await devPrisma.conversationHistory.findUnique({ where: { id: messageId } })
+      ).not.toBeNull();
     }, 30000);
   });
 
