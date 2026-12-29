@@ -1,13 +1,15 @@
 ---
 id: TASK-1086
 title: system-model.md re-touch for the doc-8 memory-archive epic close-out
-status: To Do
-assignee: []
-created_date: '2026-09-24 20:55'
+status: In Progress
+assignee:
+  - tzurot
+created_date: '2026-09-24T20:55:00Z'
+updated_date: '2026-12-29T01:01:54Z'
 labels:
-  - 'area:docs'
-  - 'size:S'
-  - 'state:ready'
+  - area:docs
+  - size:S
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 1079000
