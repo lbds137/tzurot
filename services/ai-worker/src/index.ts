@@ -25,21 +25,15 @@ import { runScheduledJob } from './jobs/scheduledJobRun.js';
 import { logZaiFreeTierBootCoherence } from './services/ZaiFreeTierAdmission.js';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
-import {
-  AI_REPLY_FAILED_RETENTION,
-  QUEUE_CONFIG,
-  SCHEDULED_QUEUE_NAME,
-} from '@tzurot/common-types/constants/queue';
+import { QUEUE_CONFIG, SCHEDULED_QUEUE_NAME } from '@tzurot/common-types/constants/queue';
 import { JOB_SCHEDULE } from '@tzurot/common-types/constants/scheduledJobs';
 import { HealthStatus } from '@tzurot/common-types/constants/service';
-import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { createPrismaClient, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { registerSystemSettings } from '@tzurot/common-types/services/SystemSettingsService';
 import {
   DescriptionPromptService,
   registerDescriptionPrompt,
 } from './services/DescriptionPromptService.js';
-import { type AnyJobData } from '@tzurot/common-types/types/jobs';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { registerProcessLifecycle } from '@tzurot/common-types/utils/processLifecycle';
 import {
@@ -49,6 +43,7 @@ import {
 } from '@tzurot/common-types/utils/redis';
 import { validateRequiredEnvVars, buildHealthResponse, checkVoiceEngineHealth } from './startup.js';
 import { setupCacheInvalidation } from './cacheInvalidation.js';
+import { createMainWorker } from './mainWorker.js';
 
 // ============================================================================
 // TYPES
@@ -56,6 +51,7 @@ import { setupCacheInvalidation } from './cacheInvalidation.js';
 
 /** Result of scheduled jobs setup */
 interface ScheduledJobsResult {
+  aiQueue: Queue;
   scheduledQueue: Queue;
   scheduledWorker: Worker;
 }
@@ -154,73 +150,6 @@ async function initializeLocalEmbedding(): Promise<LocalEmbeddingService | undef
 }
 
 /**
- * Create the main BullMQ worker with event handlers
- */
-function createMainWorker(jobProcessor: AIJobProcessor): Worker {
-  // Worker uses broad types because it handles standard AI jobs (AnyJobData)
-  // and account-export jobs (AccountExportJobData), which have different structures
-  const worker = new Worker(
-    config.worker.queueName,
-    async (job: Job) => jobProcessor.processJob(job as Job<AnyJobData>),
-    {
-      connection: config.redis,
-      concurrency: config.worker.concurrency,
-      removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
-      removeOnFail: AI_REPLY_FAILED_RETENTION,
-      lockDuration: TIMEOUTS.WORKER_LOCK_DURATION,
-      // Explicit BullMQ default: a deploy-killed job gets exactly ONE
-      // stall-recovery re-run; a second stall fails it with a real error
-      // (which propagates to the coordinator) instead of looping.
-      maxStalledCount: 1,
-    }
-  );
-
-  worker.on('ready', () => {
-    logger.info(
-      { queueName: config.worker.queueName, concurrency: config.worker.concurrency },
-      'Worker ready'
-    );
-  });
-
-  worker.on('active', (job: Job) => {
-    const jobType = (job.data as Record<string, unknown>).jobType ?? job.name;
-    logger.debug({ jobId: job.id ?? 'unknown', jobType }, 'Processing job');
-  });
-
-  worker.on('completed', (job: Job, result: unknown) => {
-    const anyResult = result as Record<string, unknown> | undefined;
-    logger.info(
-      {
-        requestId: anyResult?.requestId,
-        processingTime: (anyResult?.metadata as Record<string, unknown> | undefined)
-          ?.processingTimeMs,
-      },
-      `Job ${job.id ?? 'unknown'} completed`
-    );
-  });
-
-  worker.on('failed', (job: Job | undefined, error: Error) => {
-    const jobId = job?.id ?? 'unknown';
-    logger.error({ err: error }, `Job ${jobId} failed`);
-  });
-
-  // Stall = the job's lock expired, meaning its owning process died
-  // (deploy, crash, OOM) — a live worker auto-renews. BullMQ re-queues the
-  // job: it re-runs, unless the stall limit was already exceeded, in which
-  // case it fails on pickup ("job stalled more than allowable limit").
-  // This log is the deploy-orphan recovery trail.
-  worker.on('stalled', (jobId: string) => {
-    logger.warn({ jobId }, 'Job stalled (owning process died) — re-queued');
-  });
-
-  worker.on('error', (error: Error) => {
-    logger.error({ err: error }, 'Worker error');
-  });
-
-  return worker;
-}
-
-/**
  * Set up scheduled jobs queue and worker for periodic maintenance tasks
  */
 async function setupScheduledJobs(
@@ -230,11 +159,14 @@ async function setupScheduledJobs(
   ownerAlerts: OwnerAlertPublisher,
   cacheRedis: ReturnType<typeof createIORedisClient>
 ): Promise<ScheduledJobsResult> {
+  const aiQueue = new Queue(config.worker.queueName, { connection: config.redis });
   const scheduledQueue = new Queue(SCHEDULED_QUEUE_NAME, { connection: config.redis });
 
   const handlers = buildScheduledJobHandlers({
     pendingMemoryProcessor,
     prisma,
+    aiQueue,
+    redis: cacheRedis,
     nullVectorReembedder,
     ownerAlerts,
     forgottenMemoryEraseConfig: envConfig,
@@ -268,7 +200,7 @@ async function setupScheduledJobs(
     'Scheduled jobs configured'
   );
 
-  return { scheduledQueue, scheduledWorker };
+  return { aiQueue, scheduledQueue, scheduledWorker };
 }
 
 function logStartupConfig(): void {
@@ -382,7 +314,12 @@ async function main(): Promise<void> {
     cascadeResolver,
     extractionTrigger: backgroundQueues.factExtraction?.trigger,
   });
-  const worker = createMainWorker(jobProcessor);
+  const worker = createMainWorker({
+    queueName: config.worker.queueName,
+    connection: config.redis,
+    concurrency: config.worker.concurrency,
+    jobProcessor,
+  });
 
   // Set up pending memory processing
   const pendingMemoryProcessor = new PendingMemoryProcessor(prisma, memoryManager);
@@ -398,7 +335,7 @@ async function main(): Promise<void> {
 
   // Set up scheduled jobs
   const nullVectorReembedder = new NullVectorReembedder(prisma, memoryManager);
-  const { scheduledQueue, scheduledWorker } = await setupScheduledJobs(
+  const { aiQueue, scheduledQueue, scheduledWorker } = await setupScheduledJobs(
     pendingMemoryProcessor,
     prisma,
     nullVectorReembedder,
@@ -419,6 +356,7 @@ async function main(): Promise<void> {
     await worker.close();
     await scheduledWorker.close();
     await scheduledQueue.close();
+    await aiQueue.close();
     await disposeBackgroundQueues(backgroundQueues);
     await pendingMemoryProcessor.disconnect();
     if (localEmbeddingService !== undefined) {

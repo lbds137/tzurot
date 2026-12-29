@@ -7,10 +7,27 @@
 
 import type { Redis } from 'ioredis';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
-import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { JOB_RESULTS_STREAM, REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 
 const logger = createLogger('RedisService');
+
+/**
+ * Trim entries older than `JOB_RESULTS_STREAM.MAX_AGE_MS` from the
+ * `job-results` Redis Stream. Uses exact `MINID =` rather than approximate `~`
+ * because Redis skips trimming streams smaller than a single radix-tree
+ * macro-node under `~`, which would leave stale entries indefinitely on a
+ * quiet instance.
+ */
+export async function trimJobResultsStreamByAge(
+  redis: Pick<Redis, 'xtrim'>,
+  options?: { nowMs?: number; streamName?: string }
+): Promise<number> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const streamName = options?.streamName ?? JOB_RESULTS_STREAM.NAME;
+  const cutoffMs = Math.max(0, nowMs - JOB_RESULTS_STREAM.MAX_AGE_MS);
+  return redis.xtrim(streamName, 'MINID', '=', `${cutoffMs}-0`);
+}
 
 export class RedisService {
   constructor(private redis: Redis) {}
@@ -25,7 +42,7 @@ export class RedisService {
     try {
       // ioredis xadd uses varargs: xadd(key, id, ...fieldValuePairs)
       const messageId = await this.redis.xadd(
-        'job-results',
+        JOB_RESULTS_STREAM.NAME,
         '*',
         'jobId',
         jobId,
@@ -42,10 +59,10 @@ export class RedisService {
         `Published job result to stream (message: ${messageId})`
       );
 
-      // Trim stream to prevent unbounded growth (~10k messages, approximately 1 week of results)
-      // Using approximate trimming (~) for better performance
-      // ioredis xtrim signature: xtrim(key, strategy, modifier, count)
-      await this.redis.xtrim('job-results', 'MAXLEN', '~', 10000);
+      // Trim stream to prevent unbounded growth by length (~10k entries) and by
+      // age (exact MINID = 24h so quiet streams still drop expired entries).
+      await this.redis.xtrim(JOB_RESULTS_STREAM.NAME, 'MAXLEN', '~', JOB_RESULTS_STREAM.MAX_LEN);
+      await trimJobResultsStreamByAge(this.redis);
     } catch (error) {
       logger.error({ err: error, jobId, requestId }, 'Failed to publish job result to stream');
       throw error; // Re-throw so caller knows about failure

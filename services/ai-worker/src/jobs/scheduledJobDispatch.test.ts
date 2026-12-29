@@ -47,6 +47,11 @@ vi.mock('./CleanupJobResults.js', () => ({
   cleanupJobResults: mockCleanupJobResults,
 }));
 
+const mockCleanupRedisJobResults = vi.hoisted(() => vi.fn());
+vi.mock('./cleanupRedisJobResults.js', () => ({
+  cleanupRedisJobResults: mockCleanupRedisJobResults,
+}));
+
 const mockCleanupStuckExportJobs = vi.hoisted(() => vi.fn());
 vi.mock('./cleanupStuckExportJobs.js', () => ({
   cleanupStuckExportJobs: mockCleanupStuckExportJobs,
@@ -107,6 +112,7 @@ const ALL_SWEEP_MOCKS = {
   cleanupDiagnosticLogs: mockCleanupDiagnosticLogs,
   cleanupCommandEvents: mockCleanupCommandEvents,
   cleanupJobResults: mockCleanupJobResults,
+  cleanupRedisJobResults: mockCleanupRedisJobResults,
   cleanupStuckExportJobs: mockCleanupStuckExportJobs,
   cleanupExpiredExports: mockCleanupExpiredExports,
   cleanupNotificationsRetention: mockCleanupNotificationsRetention,
@@ -138,6 +144,8 @@ function buildDeps(overrides?: Partial<Pick<ScheduledJobDeps, 'forgottenMemoryEr
       getStuckStats: vi.fn().mockResolvedValue({ stuckCount: 0, oldestStuckCreatedAt: null }),
     } as unknown as PendingMemoryProcessor,
     prisma: {} as PrismaClient,
+    aiQueue: { clean: vi.fn() },
+    redis: { xtrim: vi.fn() },
     nullVectorReembedder: { sweep } as unknown as NullVectorReembedder,
     ownerAlerts: { publish: publishAlert },
     forgottenMemoryEraseConfig: overrides?.forgottenMemoryEraseConfig ?? {
@@ -183,10 +191,6 @@ describe('scheduledJobDispatch', () => {
     {
       jobName: SCHEDULED_JOBS.CLEANUP_COMMAND_EVENTS,
       calledMock: 'cleanupCommandEvents',
-    },
-    {
-      jobName: SCHEDULED_JOBS.CLEANUP_JOB_RESULTS,
-      calledMock: 'cleanupJobResults',
     },
     {
       jobName: SCHEDULED_JOBS.CLEANUP_STUCK_EXPORTS,
@@ -250,6 +254,38 @@ describe('scheduledJobDispatch', () => {
       expect(built.sweep).not.toHaveBeenCalled();
     }
   );
+
+  it('cleanup-job-results handler runs both Postgres and Redis sweeps and merges the result', async () => {
+    const built = buildDeps();
+    const dbResult = { deletedCount: 2, undeliveredCount: 1, durationMs: 5 };
+    const redisResult = {
+      streamTrimmed: 3,
+      completedCleaned: 1,
+      failedCleaned: 4,
+      completedHitPassCap: false,
+      failedHitPassCap: false,
+    };
+    mockCleanupJobResults.mockResolvedValue(dbResult);
+    mockCleanupRedisJobResults.mockResolvedValue(redisResult);
+    const handlers = buildScheduledJobHandlers(built.deps);
+
+    const result = await dispatchScheduledJob(handlers, SCHEDULED_JOBS.CLEANUP_JOB_RESULTS);
+
+    expect(mockCleanupJobResults).toHaveBeenCalledTimes(1);
+    expect(mockCleanupJobResults).toHaveBeenCalledWith(built.deps.prisma);
+    expect(mockCleanupRedisJobResults).toHaveBeenCalledTimes(1);
+    expect(mockCleanupRedisJobResults).toHaveBeenCalledWith(built.deps.aiQueue, built.deps.redis);
+    expect(result).toEqual({ ...dbResult, redis: redisResult });
+    for (const [label, mock] of Object.entries(ALL_SWEEP_MOCKS)) {
+      if (label === 'cleanupJobResults' || label === 'cleanupRedisJobResults') {
+        continue;
+      }
+      expect(mock).not.toHaveBeenCalled();
+    }
+    expect(built.processPendingMemories).not.toHaveBeenCalled();
+    expect(built.getStats).not.toHaveBeenCalled();
+    expect(built.sweep).not.toHaveBeenCalled();
+  });
 
   it('pending-memories handler runs the sweep (delete, retry, backlog, stuck) and merges the result', async () => {
     const built = buildDeps();

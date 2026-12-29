@@ -10,10 +10,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { RedisService } from './RedisService.js';
+import { RedisService, trimJobResultsStreamByAge } from './RedisService.js';
 import type { Redis } from 'ioredis';
 import { MULTI_TAG } from '@tzurot/common-types/constants/message';
-import { REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
+import { JOB_RESULTS_STREAM, REDIS_KEY_PREFIXES } from '@tzurot/common-types/constants/queue';
 
 // Mock dependencies
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -88,13 +88,33 @@ describe('RedisService', () => {
       );
     });
 
-    it('should trim stream after publishing', async () => {
-      mockRedis.xadd.mockResolvedValue('1234567890-0');
-      mockRedis.xtrim.mockResolvedValue(100);
+    it('should trim stream by length and exact 24h MINID after publishing', async () => {
+      const nowMs = Date.UTC(2026, 11, 29, 12, 0, 0);
+      vi.useFakeTimers();
+      vi.setSystemTime(nowMs);
+      try {
+        mockRedis.xadd.mockResolvedValue('1234567890-0');
+        mockRedis.xtrim.mockResolvedValue(100);
 
-      await redisService.publishJobResult('job-123', 'request-456', {});
+        await redisService.publishJobResult('job-123', 'request-456', {});
 
-      expect(mockRedis.xtrim).toHaveBeenCalledWith('job-results', 'MAXLEN', '~', 10000);
+        expect(mockRedis.xtrim).toHaveBeenNthCalledWith(
+          1,
+          JOB_RESULTS_STREAM.NAME,
+          'MAXLEN',
+          '~',
+          JOB_RESULTS_STREAM.MAX_LEN
+        );
+        expect(mockRedis.xtrim).toHaveBeenNthCalledWith(
+          2,
+          JOB_RESULTS_STREAM.NAME,
+          'MINID',
+          '=',
+          `${nowMs - JOB_RESULTS_STREAM.MAX_AGE_MS}-0`
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should throw error when xadd fails', async () => {
@@ -106,12 +126,21 @@ describe('RedisService', () => {
       );
     });
 
-    it('should throw error when xtrim fails', async () => {
+    it('should throw error when MAXLEN xtrim fails', async () => {
       mockRedis.xadd.mockResolvedValue('1234567890-0');
-      mockRedis.xtrim.mockRejectedValue(new Error('Trim failed'));
+      mockRedis.xtrim.mockRejectedValueOnce(new Error('Trim failed'));
 
       await expect(redisService.publishJobResult('job-123', 'request-456', {})).rejects.toThrow(
         'Trim failed'
+      );
+    });
+
+    it('should throw error when MINID xtrim fails', async () => {
+      mockRedis.xadd.mockResolvedValue('1234567890-0');
+      mockRedis.xtrim.mockResolvedValueOnce(0).mockRejectedValueOnce(new Error('Age trim failed'));
+
+      await expect(redisService.publishJobResult('job-123', 'request-456', {})).rejects.toThrow(
+        'Age trim failed'
       );
     });
 
@@ -467,6 +496,43 @@ describe('RedisService', () => {
       const result = await redisService.getTTSAudio('tts-audio:job-123');
 
       expect(result).toBeNull();
+    });
+  });
+
+  describe('trimJobResultsStreamByAge', () => {
+    it('trims using exact MINID = cutoff and returns the trimmed count', async () => {
+      const nowMs = Date.UTC(2026, 11, 29, 12, 0, 0);
+      mockRedis.xtrim.mockResolvedValue(3);
+
+      const trimmed = await trimJobResultsStreamByAge(mockRedis as unknown as Redis, { nowMs });
+
+      expect(trimmed).toBe(3);
+      expect(mockRedis.xtrim).toHaveBeenCalledWith(
+        JOB_RESULTS_STREAM.NAME,
+        'MINID',
+        '=',
+        `${nowMs - JOB_RESULTS_STREAM.MAX_AGE_MS}-0`
+      );
+    });
+
+    it('floors cutoff at 0-0 when nowMs is smaller than MAX_AGE_MS', async () => {
+      mockRedis.xtrim.mockResolvedValue(0);
+
+      await trimJobResultsStreamByAge(mockRedis as unknown as Redis, { nowMs: 1_000 });
+
+      expect(mockRedis.xtrim).toHaveBeenCalledWith(JOB_RESULTS_STREAM.NAME, 'MINID', '=', '0-0');
+    });
+
+    it('supports a custom streamName for isolated tests', async () => {
+      const nowMs = JOB_RESULTS_STREAM.MAX_AGE_MS + 5_000;
+      mockRedis.xtrim.mockResolvedValue(1);
+
+      await trimJobResultsStreamByAge(mockRedis as unknown as Redis, {
+        nowMs,
+        streamName: 'test-stream',
+      });
+
+      expect(mockRedis.xtrim).toHaveBeenCalledWith('test-stream', 'MINID', '=', '5000-0');
     });
   });
 
