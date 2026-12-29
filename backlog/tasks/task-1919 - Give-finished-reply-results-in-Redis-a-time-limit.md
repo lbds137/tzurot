@@ -1,11 +1,10 @@
 ---
 id: TASK-1919
 title: Give finished reply results in Redis a time limit
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-23T23:02:14Z'
-updated_date: '2026-12-29T12:37:31Z'
+updated_date: '2026-12-29T13:34:00Z'
 labels:
   - area:redis
   - size:S
@@ -29,3 +28,9 @@ Acceptance:
 
 Account deletion (added 2026-12-27): neither store is cleared when somebody deletes their account, and the entries hold their message and the context around it. The age limit bounds this; say in turn-stores.md how long that is, or clear a deleted person's entries directly.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Merged in PR #3186 (7ecab06ef, claude-review PASS, CI 27/27 green including cleanupRedisJobResults.integration.test.ts 1/1 on redis:7-alpine). Added 24h AI_REPLY_COMPLETED_RETENTION + JOB_RESULTS_STREAM constants, exact MINID = stream trim on publish, hourly quiet-instance cleanupRedisJobResults sweep in cleanup-job-results, extracted & tested createMainWorker, updated turn-stores.md (both rows gap -> expires) and REDIS_MAINTENANCE.md. Folded #3185(4), #3181(3), #3072(2).
+<!-- SECTION:NOTES:END -->
