@@ -39,7 +39,7 @@ function loadedPersonality(id: string, ownerId: string): Record<string, unknown>
  * family's setPersonaDefault fixture changes it mid-run, so the value
  * captured at provisioning can be stale (same pattern as userMemory).
  */
-async function currentDefaultPersonaId(ctx: SeedContext): Promise<string> {
+export async function currentDefaultPersonaId(ctx: SeedContext): Promise<string> {
   const user = await ctx.prisma.user.findUnique({
     where: { id: ctx.actorUserId },
     select: { defaultPersonaId: true },

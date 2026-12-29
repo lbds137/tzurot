@@ -167,6 +167,7 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   patchForwardedOrigin: '../internal/conversationForwardedOrigin.js',
   syncConversation: INTERNAL_CONVERSATION_SYNC,
   reportDeletedMessages: INTERNAL_CONVERSATION_SYNC,
+  reportEditedMessages: INTERNAL_CONVERSATION_SYNC,
   settleDeferredReposts: INTERNAL_CONVERSATION_SYNC,
   loadPersonalityInternal: '../internal/personalityLoad.js',
   routingContextCreate: '../internal/routingContextCreate.js',

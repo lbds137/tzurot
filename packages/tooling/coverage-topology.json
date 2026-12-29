@@ -2130,6 +2130,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:reportEditedMessages",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /conversation/messages-edited",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:rerollAssistantMessage",
       "kind": "http-route",
       "producer": "client",

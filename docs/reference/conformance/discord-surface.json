@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3145,
-    "sites": 7197
+    "entries": 3146,
+    "sites": 7199
   },
   "entries": [
     {
@@ -14665,6 +14665,12 @@
     {
       "category": "gateway-events",
       "file": "services/bot-client/src/services/MessageDeleteReporter.ts",
+      "symbol": "Events.Raw",
+      "count": 2
+    },
+    {
+      "category": "gateway-events",
+      "file": "services/bot-client/src/services/MessageEditReporter.ts",
       "symbol": "Events.Raw",
       "count": 2
     },

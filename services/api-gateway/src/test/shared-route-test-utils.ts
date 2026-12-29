@@ -143,6 +143,10 @@ export function stubRouteResolvers(): {
         deferred: [],
         unmatched: [],
       }),
+      applyLiveEdits: vi.fn().mockResolvedValue({
+        updated: 0,
+        unmatched: [],
+      }),
       settleDeferredRows: vi.fn().mockResolvedValue({
         scanned: 0,
         kept: 0,

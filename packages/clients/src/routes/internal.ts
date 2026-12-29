@@ -84,6 +84,7 @@ import { generateRequestSchema } from '@tzurot/common-types/types/schemas/genera
 import type { RouteDef } from './types.js';
 import { internalRetentionRoutes } from './internalRetention.js';
 import { internalModeEndedRoutes } from './internalModeEnded.js';
+import { internalMessageEditsRoutes } from './internalMessageEdits.js';
 
 /**
  * The internal route registry. Each entry is declared `as const satisfies RouteDef`
@@ -698,4 +699,5 @@ export const internalRoutes = {
   ...baseInternalRoutes,
   ...internalRetentionRoutes,
   ...internalModeEndedRoutes,
+  ...internalMessageEditsRoutes,
 } as const satisfies Record<string, RouteDef>;

@@ -26,22 +26,16 @@ import {
   REPORT_RETRY_BASE_DELAY_MS,
   withGatewayRetry,
 } from '../utils/gatewayRetry.js';
+import { MESSAGE_DELETE_LIMITS, fetchEvidenceAndReport } from './messageDeleteEvidence.js';
 import {
-  MESSAGE_DELETE_LIMITS,
   TimerRegistry,
-  fetchEvidenceAndReport,
-} from './messageDeleteEvidence.js';
+  attachRawPacketListener,
+  clearOpenBatches,
+  takeOpenBatch,
+  type RawGatewayEmitter,
+} from './rawReporterTimers.js';
 
 const logger = createLogger('MessageDeleteReporter');
-
-/**
- * Narrow raw-gateway emitter shape (matching `GatewayWatchdog.ts`), because
- * discord.js omits `raw` from `ClientEvents`.
- */
-interface RawGatewayEmitter {
-  on(event: string, listener: (packet: unknown) => void): unknown;
-  off(event: string, listener: (packet: unknown) => void): unknown;
-}
 
 const MessageDeletePayloadSchema = z.object({
   channel_id: DiscordSnowflakeSchema,
@@ -108,28 +102,23 @@ class MessageDeleteReporter {
     private readonly now: () => number
   ) {
     this.rawEmitter = client;
-    this.onRaw = (packet: unknown): void => {
-      try {
-        if (this.timers.isStopped()) {
-          return;
-        }
+    this.onRaw = attachRawPacketListener(
+      this.rawEmitter,
+      this.timers,
+      Events.Raw,
+      packet => {
         const parsed = parseDeletePacket(packet);
         if (parsed !== null) {
           this.enqueue(parsed.channelId, parsed.ids);
         }
-      } catch (err) {
-        logger.warn({ err }, 'Unexpected error handling raw gateway packet');
-      }
-    };
-    this.rawEmitter.on(Events.Raw, this.onRaw);
+      },
+      logger
+    );
   }
 
   stop(): void {
     this.rawEmitter.off(Events.Raw, this.onRaw);
-    for (const batch of this.batches.values()) {
-      this.timers.clear(batch.timer);
-    }
-    this.batches.clear();
+    clearOpenBatches(this.batches, this.timers);
     this.timers.stop();
   }
 
@@ -243,12 +232,10 @@ class MessageDeleteReporter {
   }
 
   private flushOpenBatch(channelId: string): void {
-    const batch = this.batches.get(channelId);
+    const batch = takeOpenBatch(this.batches, this.timers, channelId);
     if (batch === undefined) {
       return;
     }
-    this.timers.clear(batch.timer);
-    this.batches.delete(channelId);
     void this.flushBatch(channelId, batch.ids).catch((err: unknown) => {
       logger.warn({ err, channelId }, 'Unexpected error flushing deleted message batch');
     });

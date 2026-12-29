@@ -14,8 +14,6 @@ import { isValidDiscordId } from '@tzurot/common-types/constants/discord';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { PROXY_REPOST, SYNC_LIMITS } from '@tzurot/common-types/constants/timing';
 import {
-  collateChunksForSync,
-  contentsDiffer,
   getObservedSnowflakeBounds,
   getOldestObservedTimestamp,
   isWithinObservedSpan,
@@ -32,20 +30,21 @@ import {
   type ApplyLiveDeletesInput,
   type ApplyLiveDeletesResult,
 } from './applyLiveDeletes.js';
+import {
+  applyLiveEdits,
+  type ApplyLiveEditsInput,
+  type ApplyLiveEditsResult,
+} from './applyLiveEdits.js';
+import { applyObservedEditToRow } from './applyRowEdit.js';
 import { clearDigestsUsingRows } from './digestPending.js';
 import { settleDeferredUserRows, type SettleDeferredRepostsResult } from './deferredReposts.js';
-import {
-  propagateUserEditToMemories,
-  type ConversationSyncEditHooks,
-} from './memoryEditPropagation.js';
-import { isMovedUserRow } from './movedUserRow.js';
+import { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
 import {
   judgeMissingUserRows,
   type RateLimitState,
   type SettledCopies,
   type SettledCopy,
 } from './proxyReposts.js';
-import { stripWhitespace } from './replyMemoryMatch.js';
 import { groupObservedByDbRecord, type SyncDbMessage } from './syncGroupObserved.js';
 
 const logger = createLogger('ConversationSyncService');
@@ -92,6 +91,23 @@ export class ConversationSyncService {
         settled: this.settledCopies,
         rateLimit: this.rateLimitState,
         editHooks: this.editHooks,
+      },
+      input
+    );
+  }
+
+  /**
+   * Apply live Discord MESSAGE_UPDATE user-message edits across all characters
+   * and personas in the channel, sharing `editHooks` with opportunistic sync.
+   * Never runs delete detection. Throws on pre-commit lookup errors.
+   */
+  applyLiveEdits(input: ApplyLiveEditsInput): Promise<ApplyLiveEditsResult> {
+    return applyLiveEdits(
+      {
+        prisma: this.prisma,
+        editHooks: this.editHooks,
+        updateMessageContent: (messageId, newContent) =>
+          this.updateMessageContent(messageId, newContent),
       },
       input
     );
@@ -195,56 +211,24 @@ export class ConversationSyncService {
     // (chunk joins lose newlines) is left out: ConversationSyncService.component.test.ts.
     const rewordedIds: string[] = [];
     for (const [dbId, { dbMsg, chunks }] of dbRecordToChunks) {
-      if (isMovedUserRow(dbMsg)) {
-        continue;
+      const outcome = await applyObservedEditToRow(
+        {
+          prisma: this.prisma,
+          editHooks: this.editHooks,
+          updateMessageContent: (messageId, newContent) =>
+            this.updateMessageContent(messageId, newContent),
+        },
+        { channelId, personalityId, dbMsg, chunks }
+      );
+      if (outcome.updated) {
+        updated++;
       }
-      const collatedContent = collateChunksForSync(dbId, dbMsg, chunks);
-      if (collatedContent === null || !contentsDiffer(collatedContent, dbMsg.content)) {
-        continue;
-      }
-      if (!(await this.updateMessageContent(dbId, collatedContent))) {
-        continue;
-      }
-      updated++;
-      if (stripWhitespace(collatedContent) !== stripWhitespace(dbMsg.content)) {
+      if (outcome.reworded) {
         rewordedIds.push(dbId);
-        await this.propagateUserEdit(channelId, personalityId, dbMsg, collatedContent);
       }
-      logger.debug({ messageId: dbId, chunkCount: chunks.length }, 'Synced edited message');
     }
     await clearDigestsUsingRows(this.prisma, { personalityId, rowIds: rewordedIds });
     return updated;
-  }
-
-  /** Propagate a non-whitespace user edit to linked memories non-fatally. */
-  private async propagateUserEdit(
-    channelId: string,
-    personalityId: string,
-    dbMsg: SyncDbMessage,
-    newUserContent: string
-  ): Promise<void> {
-    if (dbMsg.role !== (MessageRole.User as string) || this.editHooks === undefined) {
-      return;
-    }
-    try {
-      await propagateUserEditToMemories(
-        this.prisma,
-        {
-          channelId,
-          personalityId,
-          personaId: dbMsg.personaId,
-          discordMessageIds: dbMsg.discordMessageId,
-          previousUserContent: dbMsg.content,
-          newUserContent,
-        },
-        this.editHooks
-      );
-    } catch (error) {
-      logger.error(
-        { err: error, messageId: dbMsg.id, channelId, personalityId },
-        'Failed to propagate user edit to memories'
-      );
-    }
   }
 
   /**

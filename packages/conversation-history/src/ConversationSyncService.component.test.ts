@@ -1336,5 +1336,46 @@ describe('ConversationSyncService Integration Test', () => {
       expect(fact.visibility).toBe('normal');
       expect(enqueued).toEqual([]);
     });
+
+    it('leaves a soft-deleted user row untouched and skips memory propagation during runSync', async () => {
+      await historyService.addMessage({
+        channelId: testChannelId,
+        personalityId: testPersonalityId,
+        personaId: testPersonaId,
+        role: MessageRole.User,
+        content: 'forgotten message',
+        guildId: testGuildId,
+        discordMessageId: FIRST_ID,
+        timestamp: postedAt,
+      });
+      const [row] = await fetchHistory(prisma, { channelId: testChannelId, cap: 10 });
+      await prisma.conversationHistory.update({
+        where: { id: row.id },
+        data: { deletedAt: new Date() },
+      });
+      await prisma.memory.create({
+        data: {
+          id: MEM_ID,
+          personaId: testPersonaId,
+          personalityId: testPersonalityId,
+          content: '{user}: forgotten message\n{assistant}: reply',
+          messageIds: [FIRST_ID],
+          senders: [],
+          factsExtractedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+
+      const { service, enqueued } = makeSyncedService();
+      const result = await service.runSync(testChannelId, testPersonalityId, [
+        { id: FIRST_ID, content: 'edited after forget', createdAt: postedAt },
+      ]);
+
+      expect(result.updated).toBe(0);
+      const stored = await prisma.conversationHistory.findUniqueOrThrow({ where: { id: row.id } });
+      expect(stored.content).toBe('forgotten message');
+      const mem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_ID } });
+      expect(mem.content).toBe('{user}: forgotten message\n{assistant}: reply');
+      expect(enqueued).toEqual([]);
+    });
   });
 });
