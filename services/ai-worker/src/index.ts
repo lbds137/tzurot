@@ -20,6 +20,7 @@ import { setupBackgroundQueues, disposeBackgroundQueues } from './jobs/backgroun
 import type { ArchiveSummaryTrigger } from './services/archiveSummary/ArchiveSummaryTrigger.js';
 import { registerJobSchedulers } from './jobs/scheduledJobSchedule.js';
 import { buildScheduledJobHandlers } from './jobs/scheduledJobDispatch.js';
+import { alertIfForgottenMemoryEraseDisabledInProd } from './jobs/forgottenMemoryEraseGuard.js';
 import { runScheduledJob } from './jobs/scheduledJobRun.js';
 import { logZaiFreeTierBootCoherence } from './services/ZaiFreeTierAdmission.js';
 import { getConfig } from '@tzurot/common-types/config/config';
@@ -232,6 +233,7 @@ async function setupScheduledJobs(
     prisma,
     nullVectorReembedder,
     ownerAlerts,
+    forgottenMemoryEraseConfig: envConfig,
   });
 
   const scheduledWorker = new Worker(
@@ -265,10 +267,7 @@ async function setupScheduledJobs(
   return { scheduledQueue, scheduledWorker };
 }
 
-/**
- * Initialize the AI worker
- */
-async function main(): Promise<void> {
+function logStartupConfig(): void {
   logger.info('Starting AI Worker service...');
 
   logger.info(
@@ -282,6 +281,13 @@ async function main(): Promise<void> {
     },
     'Configuration'
   );
+}
+
+/**
+ * Initialize the AI worker
+ */
+async function main(): Promise<void> {
+  logStartupConfig();
 
   // Initialize core infrastructure
   // ai-worker owns its PrismaClient: constructed here, injected into every
@@ -338,6 +344,10 @@ async function main(): Promise<void> {
     cacheRedis,
     redisConfig,
     localEmbeddingService
+  );
+  await alertIfForgottenMemoryEraseDisabledInProd(
+    envConfig,
+    backgroundQueues.ownerAlerts.publisher
   );
 
   // Initialize vector memory (depends on embedding service)

@@ -10,7 +10,6 @@
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
-import { getConfig } from '@tzurot/common-types/config/config';
 import { ConversationRetentionService, eraseForgottenMemories } from '@tzurot/conversation-history';
 import { cleanupDiagnosticLogs } from './CleanupDiagnosticLogs.js';
 import { cleanupCommandEvents } from './CleanupCommandEvents.js';
@@ -30,6 +29,10 @@ import {
 import type { PendingMemoryProcessor } from './PendingMemoryProcessor.js';
 import type { NullVectorReembedder } from './NullVectorReembedder.js';
 import type { OwnerAlertPublisher } from './ownerAlertPublisher.js';
+import {
+  alertIfForgottenMemoryEraseDisabledInProd,
+  type ForgottenMemoryEraseGuardConfig,
+} from './forgottenMemoryEraseGuard.js';
 import { runPendingMemorySweep } from './pendingMemorySweep.js';
 
 const logger = createLogger('scheduledJobDispatch');
@@ -39,6 +42,7 @@ export interface ScheduledJobDeps {
   prisma: PrismaClient;
   nullVectorReembedder: NullVectorReembedder;
   ownerAlerts: OwnerAlertPublisher;
+  forgottenMemoryEraseConfig: ForgottenMemoryEraseGuardConfig;
 }
 
 export type ScheduledJobHandler = () => Promise<unknown>;
@@ -52,13 +56,17 @@ async function runConversationRetention(deps: ScheduledJobDeps): Promise<unknown
   // Retention was manual-only (/admin cleanup, run "when I remember") — this
   // makes the 30-day window deterministic. The manual route stays as the
   // on-demand trigger; both paths share ConversationRetentionService.
+  await alertIfForgottenMemoryEraseDisabledInProd(
+    deps.forgottenMemoryEraseConfig,
+    deps.ownerAlerts
+  );
   logger.info('Running conversation retention cleanup');
   const retention = new ConversationRetentionService(deps.prisma);
   const oldHistory = await retention.cleanupOldHistory();
   const softDeleted = await retention.cleanupSoftDeletedMessages();
   // Switch off, the erase only counts the due rows.
   const forgottenMemories = await eraseForgottenMemories(deps.prisma, {
-    enabled: getConfig().FORGOTTEN_MEMORY_ERASE_ENABLED,
+    enabled: deps.forgottenMemoryEraseConfig.FORGOTTEN_MEMORY_ERASE_ENABLED,
     daysToKeep: CLEANUP_DEFAULTS.DAYS_TO_KEEP_FORGOTTEN_MEMORIES,
   });
   // Returned object lands in the worker's `completed` log line — the
