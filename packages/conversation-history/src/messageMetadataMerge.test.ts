@@ -15,6 +15,9 @@ import {
   markHistoryWindowIncognito,
   findRowsQuoting,
   removeStoredQuotes,
+  findRowsWithAuthorMetadata,
+  removeStoredQuotesByAuthor,
+  clearForwardedOriginByAuthor,
   clearProxyRepostDeferrals,
   findDeferredRepostRows,
 } from './messageMetadataMerge.js';
@@ -297,6 +300,152 @@ describe('removeStoredQuotes', () => {
     executeRaw.mockRejectedValue(new Error('update failed'));
 
     await expect(removeStoredQuotes(tx, [ROW_ID], ['111'])).rejects.toThrow('update failed');
+  });
+});
+
+describe('findRowsWithAuthorMetadata', () => {
+  let queryRaw: ReturnType<typeof vi.fn>;
+  let tx: Pick<PrismaClient, '$queryRaw'>;
+
+  beforeEach(() => {
+    queryRaw = vi.fn().mockResolvedValue([]);
+    tx = { $queryRaw: queryRaw } as unknown as Pick<PrismaClient, '$queryRaw'>;
+  });
+
+  it('returns empty arrays without querying when authorDiscordId is empty', async () => {
+    expect(await findRowsWithAuthorMetadata(tx, '')).toEqual({ quotingIds: [], forwardedIds: [] });
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('guards both referencedMessages and forwardedFrom in one scan with no created_at lower bound', async () => {
+    const ROW_2 = 'a3f1c2d4-0000-4000-8000-000000000002';
+    queryRaw.mockResolvedValue([
+      { id: ROW_ID, hasQuote: true, hasForward: true },
+      { id: ROW_2, hasQuote: false, hasForward: true },
+    ]);
+
+    const result = await findRowsWithAuthorMetadata(tx, '900000000000000071');
+
+    expect(result).toEqual({ quotingIds: [ROW_ID], forwardedIds: [ROW_ID, ROW_2] });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, boundQuoteAuthor, boundForwardAuthor] = queryRaw.mock.calls[0] as [
+      string[],
+      string,
+      string,
+    ];
+    const sql = strings.join('');
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
+    expect(sql).toMatch(
+      /CASE[\s\S]*jsonb_typeof\(message_metadata -> 'referencedMessages'\) = 'array'[\s\S]*THEN[\s\S]*jsonb_array_elements/
+    );
+    expect(sql).toContain("(elem ->> 'authorDiscordId') =");
+    expect(sql).toContain("jsonb_typeof(message_metadata -> 'forwardedFrom') = 'object'");
+    expect(sql).toContain("(message_metadata -> 'forwardedFrom' ->> 'authorId') =");
+    expect(sql).not.toContain('created_at');
+    expect(sql).not.toContain('deleted_at');
+    expect(boundQuoteAuthor).toBe('900000000000000071');
+    expect(boundForwardAuthor).toBe('900000000000000071');
+  });
+
+  it('propagates database errors', async () => {
+    queryRaw.mockRejectedValue(new Error('query failed'));
+
+    await expect(findRowsWithAuthorMetadata(tx, '900000000000000071')).rejects.toThrow(
+      'query failed'
+    );
+  });
+});
+
+describe('removeStoredQuotesByAuthor', () => {
+  let executeRaw: ReturnType<typeof vi.fn>;
+  let tx: Pick<PrismaClient, '$executeRaw'>;
+
+  beforeEach(() => {
+    executeRaw = vi.fn().mockResolvedValue(0);
+    tx = { $executeRaw: executeRaw } as unknown as Pick<PrismaClient, '$executeRaw'>;
+  });
+
+  it('returns 0 without querying when rowIds or authorDiscordId is empty', async () => {
+    expect(await removeStoredQuotesByAuthor(tx, [], '900000000000000071')).toBe(0);
+    expect(await removeStoredQuotesByAuthor(tx, [ROW_ID], '')).toBe(0);
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('guards non-array values, preserves order and author-less entries via COALESCE, drops key when empty, and bumps updated_at', async () => {
+    executeRaw.mockResolvedValue(2);
+
+    const changed = await removeStoredQuotesByAuthor(tx, [ROW_ID], '900000000000000071');
+
+    expect(changed).toBe(2);
+    const [strings, boundRowIds, boundMatchAuthor, boundFilterAuthor] = executeRaw.mock
+      .calls[0] as [string[], string[], string, string];
+    const sql = strings.join('');
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
+    expect(sql).toMatch(
+      /CASE[\s\S]*jsonb_typeof\(message_metadata -> 'referencedMessages'\) = 'array'[\s\S]*THEN[\s\S]*jsonb_array_elements/
+    );
+    expect(sql).toContain('WITH ORDINALITY');
+    expect(sql).toContain('ORDER BY e.ord');
+    expect(sql).toContain("NOT COALESCE((e.elem ->> 'authorDiscordId') =");
+    expect(sql).toContain("ch.message_metadata - 'referencedMessages'");
+    expect(sql).toContain("jsonb_set(ch.message_metadata, '{referencedMessages}', f.remaining)");
+    expect(sql).toContain('updated_at = NOW()');
+    expect(boundRowIds).toEqual([ROW_ID]);
+    expect(boundMatchAuthor).toBe('900000000000000071');
+    expect(boundFilterAuthor).toBe('900000000000000071');
+  });
+
+  it('propagates database errors', async () => {
+    executeRaw.mockRejectedValue(new Error('update failed'));
+
+    await expect(removeStoredQuotesByAuthor(tx, [ROW_ID], '900000000000000071')).rejects.toThrow(
+      'update failed'
+    );
+  });
+});
+
+describe('clearForwardedOriginByAuthor', () => {
+  let executeRaw: ReturnType<typeof vi.fn>;
+  let tx: Pick<PrismaClient, '$executeRaw'>;
+
+  beforeEach(() => {
+    executeRaw = vi.fn().mockResolvedValue(0);
+    tx = { $executeRaw: executeRaw } as unknown as Pick<PrismaClient, '$executeRaw'>;
+  });
+
+  it('returns 0 without querying when rowIds or authorDiscordId is empty', async () => {
+    expect(await clearForwardedOriginByAuthor(tx, [], '900000000000000071')).toBe(0);
+    expect(await clearForwardedOriginByAuthor(tx, [ROW_ID], '')).toBe(0);
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('drops forwardedFrom guarded by object checks and bumps updated_at', async () => {
+    executeRaw.mockResolvedValue(1);
+
+    const changed = await clearForwardedOriginByAuthor(tx, [ROW_ID], '900000000000000071');
+
+    expect(changed).toBe(1);
+    const [strings, boundRowIds, boundAuthorId] = executeRaw.mock.calls[0] as [
+      string[],
+      string[],
+      string,
+    ];
+    const sql = strings.join('');
+    expect(sql).toContain("message_metadata - 'forwardedFrom'");
+    expect(sql).toContain("jsonb_typeof(message_metadata) = 'object'");
+    expect(sql).toContain("jsonb_typeof(message_metadata -> 'forwardedFrom') = 'object'");
+    expect(sql).toContain("(message_metadata -> 'forwardedFrom' ->> 'authorId') =");
+    expect(sql).toContain('updated_at = NOW()');
+    expect(boundRowIds).toEqual([ROW_ID]);
+    expect(boundAuthorId).toBe('900000000000000071');
+  });
+
+  it('propagates database errors', async () => {
+    executeRaw.mockRejectedValue(new Error('clear forward failed'));
+
+    await expect(clearForwardedOriginByAuthor(tx, [ROW_ID], '900000000000000071')).rejects.toThrow(
+      'clear forward failed'
+    );
   });
 });
 

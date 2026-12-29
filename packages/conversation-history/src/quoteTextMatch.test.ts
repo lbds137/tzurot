@@ -9,6 +9,7 @@ import {
   buildNeedles,
   cutQuotedTextFromExchange,
   extractQuotedReferences,
+  extractQuotedReferencesByAuthor,
 } from './quoteTextMatch.js';
 
 describe('extractQuotedReferences', () => {
@@ -93,6 +94,69 @@ describe('extractQuotedReferences', () => {
     expect(extractQuotedReferences(metadata, deletedIds)).toEqual([
       { discordMessageId: 'd-1', storedTexts: ['plain text'] },
       { discordMessageId: 'd-2', storedTexts: ['no desc'] },
+    ]);
+  });
+});
+
+describe('extractQuotedReferencesByAuthor', () => {
+  const authorId = '900000000000000071';
+
+  it('returns empty array when authorDiscordId is empty', () => {
+    const metadata = {
+      referencedMessages: [{ discordMessageId: 'd-1', authorDiscordId: '', content: 'nope' }],
+    };
+
+    expect(extractQuotedReferencesByAuthor(metadata, '')).toEqual([]);
+  });
+
+  it('returns empty array for null, undefined, primitive, missing, or non-array metadata', () => {
+    expect(extractQuotedReferencesByAuthor(null, authorId)).toEqual([]);
+    expect(extractQuotedReferencesByAuthor(undefined, authorId)).toEqual([]);
+    expect(extractQuotedReferencesByAuthor('not-an-object', authorId)).toEqual([]);
+    expect(extractQuotedReferencesByAuthor({}, authorId)).toEqual([]);
+    expect(extractQuotedReferencesByAuthor({ referencedMessages: 'bad' }, authorId)).toEqual([]);
+  });
+
+  it('extracts matching author entries with content and attachmentEnrichment while skipping non-matching or missing authorDiscordId', () => {
+    const metadata = {
+      referencedMessages: [
+        null,
+        'corrupt',
+        { discordMessageId: 'd-no-author', content: 'no author field' },
+        { discordMessageId: 'd-other', authorDiscordId: '900000000000000099', content: 'other' },
+        {
+          discordMessageId: 'd-1',
+          authorDiscordId: authorId,
+          content: '  Alice quote  ',
+          attachmentEnrichment: [
+            { url: 'https://cdn.example/a.png', kind: 'image', description: '  A misty valley  ' },
+          ],
+        },
+        {
+          authorDiscordId: authorId,
+          content: 'missing message id',
+        },
+        {
+          discordMessageId: 42,
+          authorDiscordId: authorId,
+          content: 'non-string message id',
+        },
+      ],
+    };
+
+    expect(extractQuotedReferencesByAuthor(metadata, authorId)).toEqual([
+      {
+        discordMessageId: 'd-1',
+        storedTexts: ['Alice quote', 'Alice quote\nA misty valley'],
+      },
+      {
+        discordMessageId: '',
+        storedTexts: ['missing message id'],
+      },
+      {
+        discordMessageId: '',
+        storedTexts: ['non-string message id'],
+      },
     ]);
   });
 });

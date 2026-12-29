@@ -31,6 +31,12 @@ import {
 import { type Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { buildNormalizedAccountNames } from '@tzurot/common-types/utils/erasedEntityNames';
+import {
+  cutAuthorQuotesAfterCommit,
+  stripAuthorQuotesInTx,
+  type ConversationSyncEditHooks,
+  type StrippedAuthorQuotes,
+} from '@tzurot/conversation-history';
 import type { z } from 'zod';
 import {
   findTalkedPersonalityIds,
@@ -220,7 +226,10 @@ async function clearDepartingUserActivations(
 }
 
 export class AccountDeletionService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly editHooks?: ConversationSyncEditHooks
+  ) {}
 
   async preview(userId: string): Promise<AccountDeletePreview> {
     // Intentionally unbounded (exception to the bounded-findMany rule): the
@@ -283,7 +292,7 @@ export class AccountDeletionService {
     // constraints-deferred tx).
     const sentinelId = await ensureOrphanSentinel(this.prisma);
 
-    const summary = await this.prisma.$transaction(
+    const { summary, strippedQuotes } = await this.prisma.$transaction(
       tx =>
         executeAccountDeletionTx(tx, {
           userId,
@@ -294,6 +303,8 @@ export class AccountDeletionService {
         }),
       { timeout: DELETION_TX_TIMEOUT_MS }
     );
+
+    const quoteCut = await cutAuthorQuotesAfterCommit(this.prisma, strippedQuotes, this.editHooks);
 
     logger.warn(
       {
@@ -308,12 +319,86 @@ export class AccountDeletionService {
         pendingMemories: summary.pendingMemories,
         diagnosticLogs: summary.diagnosticLogs,
         commandEvents: summary.commandEvents,
+        quotesRemoved: strippedQuotes.quotesRemoved,
+        forwardedOriginsCleared: strippedQuotes.forwardedOriginsCleared,
+        ...(quoteCut !== null && {
+          quoteMemoriesCut: quoteCut.memoriesCut,
+          quotePendingsCut: quoteCut.pendingsCut,
+          quoteLockedSkipped: quoteCut.lockedSkipped,
+          quoteChunkedSkipped: quoteCut.chunkedSkipped,
+        }),
       },
       'ACCOUNT DELETED'
     );
 
     return summary;
   }
+}
+
+interface AccountDeletionTxResult {
+  readonly summary: AccountDeletionSummary;
+  readonly strippedQuotes: StrippedAuthorQuotes;
+}
+
+async function finalizeDeletionSummary(
+  tx: Prisma.TransactionClient,
+  params: {
+    mode: AccountDeletionMode;
+    discordUserId: string;
+    runContext: string | null;
+    personaCount: number;
+    conversationMessages: number;
+    memories: number;
+    facts: number;
+    swept: {
+      factsSweptByTag: number;
+      pendingMemories: number;
+      diagnosticLogs: number;
+      commandEvents: number;
+    };
+    deletedCharacters: { id: string; name: string; slug: string }[];
+    reHomedCharacters: { id: string; name: string }[];
+    charactersReHomed: number;
+    clearedChannelIds: string[];
+  }
+): Promise<AccountDeletionSummary> {
+  const { deletedCharacters, reHomedCharacters } = params;
+  const deletedIds = deletedCharacters.map(character => character.id);
+  const characterSlugs = deletedCharacters.map(character => character.slug);
+  const counts = {
+    personas: params.personaCount,
+    characters: deletedIds.length,
+    conversationMessages: params.conversationMessages,
+    memories: params.memories,
+    facts: params.facts,
+    ...params.swept,
+    charactersReHomed: params.charactersReHomed,
+  };
+
+  // Audit row inside the transaction (D14): written after the cascade so
+  // it records real counts, and INSIDE so a process death between commit
+  // and log-write cannot produce a purged account with no ledger entry.
+  // `retention_purge_log` has no FK to users, so it survives the cascade.
+  const auditLogId =
+    params.mode === 'retention'
+      ? await recordPurgeSuccess(tx, {
+          targetDiscordId: params.discordUserId,
+          runContext: params.runContext,
+          deletionCounts: counts,
+          offDbPending: { characterSlugs },
+        })
+      : null;
+
+  return {
+    ...counts,
+    characterNames: deletedCharacters.map(character => character.name),
+    keptCharacterNames: reHomedCharacters.map(character => character.name),
+    characterSlugs,
+    characterIds: deletedIds,
+    reHomedCharacterIds: reHomedCharacters.map(character => character.id),
+    clearedChannelIds: params.clearedChannelIds,
+    auditLogId,
+  };
 }
 
 async function executeAccountDeletionTx(
@@ -325,7 +410,7 @@ async function executeAccountDeletionTx(
     runContext: string | null;
     sentinelId: string;
   }
-): Promise<AccountDeletionSummary> {
+): Promise<AccountDeletionTxResult> {
   const { userId, discordUserId, mode, runContext, sentinelId } = params;
   await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
 
@@ -400,41 +485,26 @@ async function executeAccountDeletionTx(
   // Everything else is one cascade.
   await tx.user.delete({ where: { id: userId } });
 
+  // Departing user's own history rows cascaded above, so only surviving
+  // other-user rows remain to scan for stored quotes and forwarded origins.
+  const strippedQuotes = await stripAuthorQuotesInTx(tx, discordUserId);
+
   await recordErasedEntitySuppression(tx, { normalizedNames, talkedPersonalityIds });
 
-  const characterSlugs = deletedCharacters.map(character => character.slug);
-  const counts = {
-    personas: personaIds.length,
-    characters: deletedIds.length,
+  const summary = await finalizeDeletionSummary(tx, {
+    mode,
+    discordUserId,
+    runContext,
+    personaCount: personaIds.length,
     conversationMessages,
     memories,
     facts,
-    ...swept,
+    swept,
+    deletedCharacters,
+    reHomedCharacters,
     charactersReHomed,
-  };
-
-  // Audit row inside the transaction (D14): written after the cascade so
-  // it records real counts, and INSIDE so a process death between commit
-  // and log-write cannot produce a purged account with no ledger entry.
-  // `retention_purge_log` has no FK to users, so it survives the cascade.
-  const auditLogId =
-    mode === 'retention'
-      ? await recordPurgeSuccess(tx, {
-          targetDiscordId: discordUserId,
-          runContext,
-          deletionCounts: counts,
-          offDbPending: { characterSlugs },
-        })
-      : null;
-
-  return {
-    ...counts,
-    characterNames: deletedCharacters.map(character => character.name),
-    keptCharacterNames: reHomedCharacters.map(character => character.name),
-    characterSlugs,
-    characterIds: deletedIds,
-    reHomedCharacterIds: reHomedIds,
     clearedChannelIds,
-    auditLogId,
-  };
+  });
+
+  return { summary, strippedQuotes };
 }

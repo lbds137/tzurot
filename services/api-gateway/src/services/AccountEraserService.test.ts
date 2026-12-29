@@ -1,12 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Queue } from 'bullmq';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import type { Redis } from 'ioredis';
+import {
+  SystemSettingsService,
+  registerSystemSettings,
+  resetSystemSettingsRegistration,
+} from '@tzurot/common-types/services/SystemSettingsService';
+import type { ConversationSyncEditHooks } from '@tzurot/conversation-history';
 import { AccountEraserService } from './AccountEraserService.js';
 import { RetentionIneligibleError, type AccountDeletionSummary } from './AccountDeletionService.js';
 import type { AudioProviderId } from '@tzurot/common-types/types/audio-provider';
 
 const {
   mockDeleteAccount,
+  mockDeletionServiceCtor,
   mockProvisioningInvalidate,
   mockDisableAll,
   mockClearModeEndedMarkers,
@@ -17,6 +25,7 @@ const {
   mockSettleOffDb,
 } = vi.hoisted(() => ({
   mockDeleteAccount: vi.fn(),
+  mockDeletionServiceCtor: vi.fn(),
   mockProvisioningInvalidate: vi.fn(),
   mockDisableAll: vi.fn().mockResolvedValue(undefined),
   mockClearModeEndedMarkers: vi.fn().mockResolvedValue(0),
@@ -49,7 +58,8 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 // Plain functions (not arrow mockImplementations) so `new X()` works — arrows
 // have no [[Construct]]. Mirrors delete.test.ts's class-mock pattern.
 vi.mock('./AccountDeletionService.js', () => ({
-  AccountDeletionService: function MockDeletionService() {
+  AccountDeletionService: function MockDeletionService(...args: unknown[]) {
+    mockDeletionServiceCtor(...args);
     return { deleteAccount: mockDeleteAccount };
   },
   RetentionIneligibleError: class MockRetentionIneligibleError extends Error {},
@@ -129,6 +139,47 @@ describe('AccountEraserService.erase', () => {
     mockResolveKeys.mockResolvedValue({ keys: new Map(), unreadable: [] });
     mockPurge.mockResolvedValue('done');
     mockSettleOffDb.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    resetSystemSettingsRegistration();
+  });
+
+  it('wires buildConversationSyncEditHooks(prisma, factExtractionQueue) into AccountDeletionService', async () => {
+    mockDeleteAccount.mockResolvedValue(makeSummary({ characterIds: [], characterSlugs: [] }));
+    const factQueueAdd = vi.fn().mockResolvedValue({ id: 'fact-job-1' });
+    const { deps } = makeDeps();
+    const factExtractionQueue = { add: factQueueAdd } as unknown as Queue;
+
+    const settings = new SystemSettingsService({
+      adminSettings: {
+        findUnique: vi.fn().mockResolvedValue({ systemSettings: { extractionEnabled: true } }),
+      },
+    } as unknown as PrismaClient);
+    await settings.prime();
+    registerSystemSettings(settings);
+
+    await new AccountEraserService({ ...deps, factExtractionQueue }).erase({
+      userId: 'u1',
+      discordUserId: 'd1',
+      mode: 'self-serve',
+    });
+
+    expect(mockDeletionServiceCtor).toHaveBeenCalledTimes(1);
+    const [passedPrisma, passedHooks] = mockDeletionServiceCtor.mock.calls[0] as [
+      PrismaClient,
+      ConversationSyncEditHooks,
+    ];
+    expect(passedPrisma).toBe(deps.prisma);
+    expect(typeof passedHooks.writeMemoryContent).toBe('function');
+    expect(typeof passedHooks.enqueueFactExtraction).toBe('function');
+
+    await passedHooks.enqueueFactExtraction?.({
+      channelId: '123456789012345678',
+      personalityId: '550e8400-e29b-41d4-a716-446655440000',
+      sourceMemoryIds: ['550e8400-e29b-41d4-a716-446655440099'],
+    });
+    expect(factQueueAdd).toHaveBeenCalledTimes(1);
   });
 
   it('runs the DB erase in the given mode, then off-DB cleanup over the deleted set', async () => {

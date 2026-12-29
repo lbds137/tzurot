@@ -1,10 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import type { ConversationSyncEditHooks, StrippedAuthorQuotes } from '@tzurot/conversation-history';
 import {
   AccountDeletionService,
   RetentionIneligibleError,
   SuperuserDeletionError,
 } from './AccountDeletionService.js';
+
+const { mockLoggerWarn, mockStripAuthorQuotesInTx, mockCutAuthorQuotesAfterCommit } = vi.hoisted(
+  () => ({
+    mockLoggerWarn: vi.fn(),
+    mockStripAuthorQuotesInTx: vi.fn(),
+    mockCutAuthorQuotesAfterCommit: vi.fn(),
+  })
+);
+
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  mockStripAuthorQuotesInTx.mockImplementation(actual.stripAuthorQuotesInTx);
+  mockCutAuthorQuotesAfterCommit.mockImplementation(actual.cutAuthorQuotesAfterCommit);
+  return {
+    stripAuthorQuotesInTx: mockStripAuthorQuotesInTx,
+    cutAuthorQuotesAfterCommit: mockCutAuthorQuotesAfterCommit,
+  };
+});
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
@@ -12,7 +31,12 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   );
   return {
     ...actual,
-    createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    createLogger: () => ({
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: mockLoggerWarn,
+      error: vi.fn(),
+    }),
   };
 });
 
@@ -48,10 +72,9 @@ function makeTx(overrides: Record<string, unknown> = {}): Record<string, unknown
 }
 
 /**
- * A tx `$queryRaw` for retention mode, where TWO different raw queries run in a
- * fixed order: the eligibility re-check, then the cross-user-reach lookup.
- * Sequencing them explicitly keeps a passing test from depending on one mock
- * value happening to satisfy both.
+ * A tx `$queryRaw` for retention mode, where raw queries run in a fixed order:
+ * the eligibility re-check, cross-user-reach lookup, talked-personalities
+ * lookup, then the post-cascade author quote and forwarded-origin scans.
  */
 function retentionQueryRaw(opts: {
   eligible: boolean;
@@ -62,7 +85,8 @@ function retentionQueryRaw(opts: {
     .fn()
     .mockResolvedValueOnce(opts.eligible ? [{ eligible: true }] : [])
     .mockResolvedValueOnce(opts.reach)
-    .mockResolvedValue(opts.talked ?? []);
+    .mockResolvedValueOnce(opts.talked ?? [])
+    .mockResolvedValue([]);
 }
 
 function makePrisma(tx: Record<string, unknown>): PrismaClient {
@@ -233,7 +257,8 @@ describe('AccountDeletionService.deleteAccount', () => {
       $queryRaw: vi
         .fn()
         .mockResolvedValueOnce([{ personalityId: 'x1', otherUsers: 2 }])
-        .mockResolvedValue([{ personalityId: 'x1' }]),
+        .mockResolvedValueOnce([{ personalityId: 'x1' }])
+        .mockResolvedValue([]),
     });
     const sharedPrisma = makePrisma(sharedTx);
     (sharedPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
@@ -443,7 +468,8 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
       $queryRaw: vi
         .fn()
         .mockResolvedValueOnce([{ personalityId: 'x1', otherUsers: 2 }])
-        .mockResolvedValue([{ personalityId: 'x1' }]),
+        .mockResolvedValueOnce([{ personalityId: 'x1' }])
+        .mockResolvedValue([]),
       erasedEntitySuppression: { create: createSupp },
     });
     const prisma = makePrisma(tx);
@@ -532,5 +558,63 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
       new AccountDeletionService(ineligPrisma).deleteAccount('user-1', 'discord-1', 'retention')
     ).rejects.toThrow(RetentionIneligibleError);
     expect(ineligCreate).not.toHaveBeenCalled();
+  });
+
+  it('calls cutAuthorQuotesAfterCommit with editHooks after commit and emits structured quote log counts', async () => {
+    mockLoggerWarn.mockClear();
+    mockStripAuthorQuotesInTx.mockClear();
+    mockCutAuthorQuotesAfterCommit.mockClear();
+    const editHooks: ConversationSyncEditHooks = {
+      writeMemoryContent: vi.fn().mockResolvedValue(true),
+      enqueueFactExtraction: vi.fn().mockResolvedValue(undefined),
+    };
+    const strippedFixture: StrippedAuthorQuotes = {
+      quotesRemoved: 3,
+      forwardedOriginsCleared: 2,
+      quotingRows: [
+        {
+          channelId: 'ch-1',
+          personalityId: 'pers-1',
+          personaId: 'persona-1',
+          discordMessageIds: ['d-q1'],
+          quotedReferences: [{ discordMessageId: 'd-a1', storedTexts: ['alice quote'] }],
+        },
+      ],
+      affectedDigestRows: [{ id: 'row-1', personalityId: 'pers-1' }],
+    };
+    mockStripAuthorQuotesInTx.mockResolvedValueOnce(strippedFixture);
+    mockCutAuthorQuotesAfterCommit.mockResolvedValueOnce({
+      memoriesCut: 2,
+      pendingsCut: 1,
+      lockedSkipped: 1,
+      chunkedSkipped: 1,
+    });
+
+    const tx = makeTx();
+    const prisma = makePrisma(tx);
+
+    await new AccountDeletionService(prisma, editHooks).deleteAccount(
+      'user-1',
+      'discord-1',
+      'self-serve'
+    );
+
+    expect(mockStripAuthorQuotesInTx).toHaveBeenCalledWith(tx, 'discord-1');
+    expect(mockCutAuthorQuotesAfterCommit).toHaveBeenCalledWith(prisma, strippedFixture, editHooks);
+    expect(
+      (prisma.$transaction as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]
+    ).toBeLessThan(mockCutAuthorQuotesAfterCommit.mock.invocationCallOrder[0] ?? Infinity);
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        discordUserId: 'discord-1',
+        quotesRemoved: 3,
+        forwardedOriginsCleared: 2,
+        quoteMemoriesCut: 2,
+        quotePendingsCut: 1,
+        quoteLockedSkipped: 1,
+        quoteChunkedSkipped: 1,
+      }),
+      'ACCOUNT DELETED'
+    );
   });
 });
