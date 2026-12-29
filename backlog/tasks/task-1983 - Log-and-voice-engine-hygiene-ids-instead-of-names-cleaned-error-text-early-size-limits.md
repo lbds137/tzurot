@@ -3,11 +3,10 @@ id: TASK-1983
 title: >-
   Log and voice-engine hygiene: ids instead of names, cleaned error text, early
   size limits
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T16:48:42Z'
-updated_date: '2026-12-29T11:18:47Z'
+updated_date: '2026-12-29T12:24:51Z'
 labels:
   - area:bot-client
   - size:S
