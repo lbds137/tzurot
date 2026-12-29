@@ -14,6 +14,7 @@ import {
   dispatchScheduledJob,
   type ScheduledJobDeps,
 } from './scheduledJobDispatch.js';
+import { FORGOTTEN_MEMORY_ERASE_DISABLED_ALERT_KEY } from './forgottenMemoryEraseGuard.js';
 import type { PendingMemoryProcessor } from './PendingMemoryProcessor.js';
 import type { NullVectorReembedder } from './NullVectorReembedder.js';
 
@@ -101,13 +102,6 @@ vi.mock('@tzurot/conversation-history', () => ({
   eraseForgottenMemories: mockEraseForgottenMemories,
 }));
 
-// The switch value is read from config; each test sets it.
-const mockGetConfig = vi.hoisted(() => vi.fn());
-vi.mock('@tzurot/common-types/config/config', async importOriginal => {
-  const actual = await importOriginal<typeof import('@tzurot/common-types/config/config')>();
-  return { ...actual, getConfig: mockGetConfig };
-});
-
 /** Every mocked sweep function, keyed by a readable label for iteration/reset. */
 const ALL_SWEEP_MOCKS = {
   cleanupDiagnosticLogs: mockCleanupDiagnosticLogs,
@@ -125,15 +119,17 @@ const ALL_SWEEP_MOCKS = {
   cleanupSoftDeletedMessages: mockCleanupSoftDeletedMessages,
 } as const;
 
-function buildDeps(): {
+function buildDeps(overrides?: Partial<Pick<ScheduledJobDeps, 'forgottenMemoryEraseConfig'>>): {
   deps: ScheduledJobDeps;
   processPendingMemories: ReturnType<typeof vi.fn>;
   getStats: ReturnType<typeof vi.fn>;
   sweep: ReturnType<typeof vi.fn>;
+  publishAlert: ReturnType<typeof vi.fn>;
 } {
   const processPendingMemories = vi.fn();
   const getStats = vi.fn();
   const sweep = vi.fn();
+  const publishAlert = vi.fn().mockResolvedValue(true);
   const deps: ScheduledJobDeps = {
     pendingMemoryProcessor: {
       processPendingMemories,
@@ -143,9 +139,14 @@ function buildDeps(): {
     } as unknown as PendingMemoryProcessor,
     prisma: {} as PrismaClient,
     nullVectorReembedder: { sweep } as unknown as NullVectorReembedder,
-    ownerAlerts: { publish: vi.fn().mockResolvedValue(true) },
+    ownerAlerts: { publish: publishAlert },
+    forgottenMemoryEraseConfig: overrides?.forgottenMemoryEraseConfig ?? {
+      NODE_ENV: 'test',
+      RAILWAY_ENVIRONMENT_NAME: undefined,
+      FORGOTTEN_MEMORY_ERASE_ENABLED: false,
+    },
   };
-  return { deps, processPendingMemories, getStats, sweep };
+  return { deps, processPendingMemories, getStats, sweep, publishAlert };
 }
 
 describe('scheduledJobDispatch', () => {
@@ -154,6 +155,7 @@ describe('scheduledJobDispatch', () => {
     for (const mock of Object.values(ALL_SWEEP_MOCKS)) {
       mock.mockReset();
     }
+    mockEraseForgottenMemories.mockReset();
     mockLogger.warn.mockReset();
   });
 
@@ -292,7 +294,6 @@ describe('scheduledJobDispatch', () => {
     const built = buildDeps();
     mockCleanupOldHistory.mockResolvedValue(7);
     mockCleanupSoftDeletedMessages.mockResolvedValue(2);
-    mockGetConfig.mockReturnValue({ FORGOTTEN_MEMORY_ERASE_ENABLED: false });
     mockEraseForgottenMemories.mockResolvedValue({ enabled: false, due: 3, erased: 0 });
     const handlers = buildScheduledJobHandlers(built.deps);
 
@@ -317,10 +318,15 @@ describe('scheduledJobDispatch', () => {
   });
 
   it('passes the forgotten-memory switch from config to the erase, with the 30-day window', async () => {
-    const built = buildDeps();
+    const built = buildDeps({
+      forgottenMemoryEraseConfig: {
+        NODE_ENV: 'test',
+        RAILWAY_ENVIRONMENT_NAME: undefined,
+        FORGOTTEN_MEMORY_ERASE_ENABLED: true,
+      },
+    });
     mockCleanupOldHistory.mockResolvedValue(0);
     mockCleanupSoftDeletedMessages.mockResolvedValue(0);
-    mockGetConfig.mockReturnValue({ FORGOTTEN_MEMORY_ERASE_ENABLED: true });
     mockEraseForgottenMemories.mockResolvedValue({ enabled: true, due: 5, erased: 5 });
     const handlers = buildScheduledJobHandlers(built.deps);
 
@@ -336,11 +342,71 @@ describe('scheduledJobDispatch', () => {
     expect(result).toMatchObject({ forgottenMemories: { enabled: true, due: 5, erased: 5 } });
   });
 
+  it('alerts the owner during conversation retention when production has forgotten-memory erasure off', async () => {
+    const built = buildDeps({
+      forgottenMemoryEraseConfig: {
+        NODE_ENV: 'production',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        FORGOTTEN_MEMORY_ERASE_ENABLED: false,
+      },
+    });
+    mockCleanupOldHistory.mockResolvedValue(0);
+    mockCleanupSoftDeletedMessages.mockResolvedValue(0);
+    mockEraseForgottenMemories.mockResolvedValue({ enabled: false, due: 2, erased: 0 });
+    const handlers = buildScheduledJobHandlers(built.deps);
+
+    await dispatchScheduledJob(handlers, SCHEDULED_JOBS.CLEANUP_CONVERSATION_RETENTION);
+
+    expect(built.publishAlert).toHaveBeenCalledTimes(1);
+    expect(built.publishAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ alertKey: FORGOTTEN_MEMORY_ERASE_DISABLED_ALERT_KEY })
+    );
+    expect(mockEraseForgottenMemories).toHaveBeenCalledWith(built.deps.prisma, {
+      enabled: false,
+      daysToKeep: 30,
+    });
+  });
+
+  it('stays quiet during conversation retention in development when forgotten-memory erasure is off', async () => {
+    const built = buildDeps({
+      forgottenMemoryEraseConfig: {
+        NODE_ENV: 'development',
+        RAILWAY_ENVIRONMENT_NAME: 'development',
+        FORGOTTEN_MEMORY_ERASE_ENABLED: false,
+      },
+    });
+    mockCleanupOldHistory.mockResolvedValue(0);
+    mockCleanupSoftDeletedMessages.mockResolvedValue(0);
+    mockEraseForgottenMemories.mockResolvedValue({ enabled: false, due: 0, erased: 0 });
+    const handlers = buildScheduledJobHandlers(built.deps);
+
+    await dispatchScheduledJob(handlers, SCHEDULED_JOBS.CLEANUP_CONVERSATION_RETENTION);
+
+    expect(built.publishAlert).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet during conversation retention in production when forgotten-memory erasure is on', async () => {
+    const built = buildDeps({
+      forgottenMemoryEraseConfig: {
+        NODE_ENV: 'production',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        FORGOTTEN_MEMORY_ERASE_ENABLED: true,
+      },
+    });
+    mockCleanupOldHistory.mockResolvedValue(0);
+    mockCleanupSoftDeletedMessages.mockResolvedValue(0);
+    mockEraseForgottenMemories.mockResolvedValue({ enabled: true, due: 1, erased: 1 });
+    const handlers = buildScheduledJobHandlers(built.deps);
+
+    await dispatchScheduledJob(handlers, SCHEDULED_JOBS.CLEANUP_CONVERSATION_RETENTION);
+
+    expect(built.publishAlert).not.toHaveBeenCalled();
+  });
+
   it('rejects the job when the erase fails', async () => {
     const built = buildDeps();
     mockCleanupOldHistory.mockResolvedValue(0);
     mockCleanupSoftDeletedMessages.mockResolvedValue(0);
-    mockGetConfig.mockReturnValue({ FORGOTTEN_MEMORY_ERASE_ENABLED: false });
     mockEraseForgottenMemories.mockRejectedValue(new Error('db down'));
     const handlers = buildScheduledJobHandlers(built.deps);
 
