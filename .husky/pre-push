@@ -37,6 +37,7 @@ TAG_REF_COUNT=0
 ALL_TAGS_MERGED=1
 ALL_REMOTE_BRANCHES_VALID=1
 HAS_NON_HEAD_BRANCH=0
+HAS_UNMERGED_NON_ANCESTOR_TAG=0
 HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
 HEAD_TREE=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || echo "")
 PUSHED_TREE_DIFFERS_FROM_HEAD=0
@@ -66,6 +67,7 @@ if [ -n "$PUSH_REFS" ]; then
                     if [ -z "$HEAD_TREE" ] || [ -z "$REF_TREE" ] || [ "$REF_TREE" != "$HEAD_TREE" ]; then
                         UNMERGED_TAG_DIFFERS_FROM_HEAD=1
                         if [ -z "$TAG_COMMIT" ] || ! git merge-base --is-ancestor "$TAG_COMMIT" HEAD 2>/dev/null; then
+                            HAS_UNMERGED_NON_ANCESTOR_TAG=1
                             PUSHED_TREE_DIFFERS_FROM_HEAD=1
                         fi
                     fi
@@ -152,7 +154,7 @@ fi
 pnpm ops guard:env-example || exit 1
 
 # 2. Determine what files are being pushed
-if [ -n "$PUSH_REFS" ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ] || [ "$IS_TAG_ONLY" -eq 1 ]; }; then
+if [ -n "$PUSH_REFS" ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ] || [ "$IS_TAG_ONLY" -eq 1 ] || [ "$HAS_UNMERGED_NON_ANCESTOR_TAG" -eq 1 ]; }; then
     BASE_BRANCH=$(git rev-parse --verify origin/develop 2>/dev/null || git rev-parse --verify origin/main 2>/dev/null || echo "")
     CHANGED_FILES=""
     while read -r _ lsha rref rsha; do
@@ -341,6 +343,17 @@ if [ "$CLOUD_VERDICT" = stamped ]; then
 fi
 
 assert_pushed_tree_matches_head
+
+# 3c. Fail fast on duplicate mapping keys in pnpm-lock.yaml before running
+# heavier steps (two back-to-back Dependabot rebase-merges can introduce one).
+if echo "$CHANGED_FILES" | grep -qE '^pnpm-lock\.yaml$'; then
+    echo "Running lockfile duplicate-key check..."
+    if ! pnpm ops guard:lockfile-keys; then
+        echo "${RED}Lockfile duplicate-key check failed!${NC}"
+        echo "Fix the duplicate mapping key in pnpm-lock.yaml before pushing."
+        exit 1
+    fi
+fi
 
 # 4. Resolve the resource profile through the shared resolver (pnpm ops
 # resource:env), so an unflagged hook run resolves exactly what a bare

@@ -729,4 +729,77 @@ tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0-unmerged)
 check_push_refs "unmerged tag-only push from named branch with clean upstream runs turbo and exits 0" \
     "refs/tags/v3.0.0-unmerged $tag_sha refs/tags/v3.0.0-unmerged 0000000000000000000000000000000000000000" 0 yes "$repo"
 
+# Mixed push from a named branch with clean upstream carrying an unmerged
+# non-ancestor tag must hit the tree-mismatch guard instead of exiting 0 at
+# "No files detected" (carried from #3154 round 3).
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" config remote.origin.url "https://example.invalid/repo.git"
+git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+head_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" update-ref refs/remotes/origin/fix/probe "$head_sha"
+git -C "$repo" branch --set-upstream-to=origin/fix/probe fix/probe >/dev/null
+git -C "$repo" checkout -q -b fix/unmerged-tag-src "$(git -C "$repo" rev-parse origin/develop)"
+mkdir -p "$repo/services/x/src"
+echo tag-only-code >"$repo/services/x/src/tag-only.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "unmerged non-ancestor commit"
+git -C "$repo" tag -a v3.0.0-other -m "Unmerged non-ancestor tag" HEAD
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0-other)
+git -C "$repo" checkout -q fix/probe
+check_push_refs "named branch with clean upstream pushing mixed branch and unmerged non-ancestor tag exits 1 without turbo" \
+    "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe %s\nrefs/tags/v3.0.0-other %s refs/tags/v3.0.0-other 0000000000000000000000000000000000000000' "$head_sha" "$head_sha" "$tag_sha")" 1 no "$repo"
+grep -qF 'Pushed ref tree differs from checked-out HEAD' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: missing tree-mismatch error for mixed clean-upstream non-ancestor tag push"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+# Lockfile duplicate-key check runs only when pnpm-lock.yaml changed, and fails
+# fast before turbo (TASK-1518).
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "pnpm-lock.yaml"
+log="$TMPDIR_PROBE/case-$n.pnpm.log"
+out="$TMPDIR_PROBE/case-$n.out"
+rc=0
+(cd "$repo" && PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
+touch "$log"
+if [ "$rc" = 0 ] && grep -qF 'ops guard:lockfile-keys' "$log" && grep -qF 'turbo run build lint test' "$log"; then
+    echo "ok: pnpm-lock.yaml push runs guard:lockfile-keys before turbo"
+else
+    echo "FAIL [exit=$rc want=0]: pnpm-lock.yaml push runs guard:lockfile-keys before turbo"
+    sed 's/^/     log: /' "$log"
+    sed 's/^/     out: /' "$out"
+    fail=1
+fi
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "pnpm-lock.yaml"
+log="$TMPDIR_PROBE/case-$n.pnpm.log"
+out="$TMPDIR_PROBE/case-$n.out"
+rc=0
+(cd "$repo" && PNPM_STUB_FAIL="guard:lockfile-keys" PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
+touch "$log"
+if [ "$rc" = 1 ] && grep -qF 'ops guard:lockfile-keys' "$log" && ! grep -qF 'turbo run build lint test' "$log"; then
+    echo "ok: failing guard:lockfile-keys exits 1 before turbo"
+else
+    echo "FAIL [exit=$rc want=1]: failing guard:lockfile-keys exits 1 before turbo"
+    sed 's/^/     log: /' "$log"
+    sed 's/^/     out: /' "$out"
+    fail=1
+fi
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+log="$TMPDIR_PROBE/case-$n.pnpm.log"
+out="$TMPDIR_PROBE/case-$n.out"
+rc=0
+(cd "$repo" && PATH="$STUB_DIR:$PATH" PNPM_STUB_LOG="$log" sh .husky/pre-push </dev/null) >"$out" 2>&1 || rc=$?
+touch "$log"
+if [ "$rc" = 0 ] && ! grep -qF 'ops guard:lockfile-keys' "$log" && grep -qF 'turbo run build lint test' "$log"; then
+    echo "ok: non-lockfile source push skips guard:lockfile-keys"
+else
+    echo "FAIL [exit=$rc want=0]: non-lockfile source push skips guard:lockfile-keys"
+    sed 's/^/     log: /' "$log"
+    sed 's/^/     out: /' "$out"
+    fail=1
+fi
+
 exit $fail

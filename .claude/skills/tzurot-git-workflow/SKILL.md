@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-12-27'
+lastUpdated: '2026-12-28'
 ---
 
 # Git Workflow Procedures
@@ -251,6 +251,8 @@ Dependabot PRs have three distinct cleanup paths — using the wrong one wastes 
 **`dependabot.yml` is read from the DEFAULT branch (`main`)** — same trap as the claude workflow files below. An `ignore:` entry merged to `develop` does nothing until the next release lands it on `main`; dependabot will keep opening PRs with the "ignored" dep in the meantime. For immediate effect, comment `@dependabot ignore <dep-name> major version` on the open PR — a server-side ignore, persistent until `@dependabot unignore <dep-name> major version`, and it works per-dependency inside grouped PRs. Config entry = durable documentation; chat command = the thing that actually stops the PRs. Removing an ignore later requires BOTH the config-entry removal and the unignore comment.
 
 **After a dev-tooling bump merges (eslint/tsc/prettier/vitest — especially a major), rebase every open PR before merging it.** A green PR's CI ran against its OLD base, so the new tooling never saw its code, and merging on that stale base can redden `develop`. **`gh pr merge --rebase` rebases-and-merges WITHOUT re-running CI**, so it does not protect against this — only a manual pass does: `git rebase origin/develop` → `pnpm install` → re-run the affected gate (`pnpm focus:lint` for eslint/prettier, `pnpm typecheck` for tsc; changed-package scope is enough, since the bump's own merge proved existing code passes) → push for a confirming CI round → merge.
+
+**After one Dependabot PR merges, comment `@dependabot rebase` on any other open Dependabot PR and wait for fresh green CI before merging it.** Rebase-merging two Dependabot group PRs back-to-back combines their `pnpm-lock.yaml` edits textually and can introduce duplicate mapping keys (`ERR_PNPM_BROKEN_LOCKFILE`) even when each PR passed against its own base. `pnpm ops guard:lockfile-keys` catches the broken shape in pre-push and CI.
 
 ## Claude workflow changes target `main`, not `develop`
 

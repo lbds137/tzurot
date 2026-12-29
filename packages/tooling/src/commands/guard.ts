@@ -40,6 +40,7 @@ export function registerGuardCommands(cli: CAC): void {
     });
 
   registerSyncGuards(cli);
+  registerBuildAndLockfileGuards(cli);
   registerLocalSyncGuards(cli);
 
   cli
@@ -154,17 +155,6 @@ function registerSyncGuards(cli: CAC): void {
 
   cli
     .command(
-      'guard:build-scripts',
-      'Fail if a tsc-invoking build script does not clear dist + tsconfig.tsbuildinfo first (turbo cache poisoning)'
-    )
-    .example('ops guard:build-scripts')
-    .action(async () => {
-      const { checkBuildScripts } = await import('../dev/check-build-scripts.js');
-      checkBuildScripts();
-    });
-
-  cli
-    .command(
       'guard:prompt-tags',
       'Fail if a structural prompt tag is emitted but not classified (protected vs known-unprotected)'
     )
@@ -240,6 +230,33 @@ function registerSyncGuards(cli: CAC): void {
     .action(async () => {
       const { checkOpsDoc } = await import('../dev/check-ops-doc.js');
       checkOpsDoc();
+    });
+}
+
+/**
+ * Binary sync-checks over build scripts and the workspace lockfile.
+ */
+function registerBuildAndLockfileGuards(cli: CAC): void {
+  cli
+    .command(
+      'guard:build-scripts',
+      'Fail if a tsc-invoking build script does not clear dist + tsconfig.tsbuildinfo first (turbo cache poisoning)'
+    )
+    .example('ops guard:build-scripts')
+    .action(async () => {
+      const { checkBuildScripts } = await import('../dev/check-build-scripts.js');
+      checkBuildScripts();
+    });
+
+  cli
+    .command(
+      'guard:lockfile-keys',
+      'Fail if pnpm-lock.yaml contains duplicate mapping keys or YAML parse errors'
+    )
+    .example('ops guard:lockfile-keys')
+    .action(async () => {
+      const { checkLockfileKeys } = await import('../dev/check-lockfile-keys.js');
+      checkLockfileKeys();
     });
 }
 
