@@ -1,9 +1,11 @@
 ---
 id: TASK-1932
 title: Add a Merged status for cards folded into another card
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-24T02:26:07Z'
+updated_date: '2026-12-29T00:10:00Z'
 labels:
   - area:tooling
   - size:S

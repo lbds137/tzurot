@@ -1,9 +1,11 @@
 ---
 id: TASK-2013
 title: Add the Merged status to the tracker and treat it as closed
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-28T13:20:21Z'
+updated_date: '2026-12-29T00:10:05Z'
 labels:
   - area:tooling
   - size:S
