@@ -94,9 +94,10 @@ measurement BEFORE building X in; the hedge names exactly what to measure.
 
 ## Everything not-done gets a disposition, at the moment of decision
 
-"Not doing this" has exactly four honest states: **shipped**, **obsolete**
+"Not doing this" has exactly five honest states: **shipped**, **obsolete**
 (verified against the code, not assumed), **ruled out** (with the reason
-recorded where the next session will look), or **deferred** (with a
+recorded where the next session will look), **merged** (into the task its
+`merged_into:` names), or **deferred** (with a
 promote-when trigger). Anything else is rot. Write the disposition to the
 tracking surface in the same working session as the decision — chat prose does
 not survive compaction, and a promise that exists only in chat does not exist.

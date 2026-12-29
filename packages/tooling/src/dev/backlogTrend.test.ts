@@ -337,6 +337,44 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     expect(rendered).toContain('  - 2026-12-12..2026-12-19: +1 filed, -0 closed (net +1)');
   });
 
+  it('counts a task transitioned from To Do to Merged as closed in the weekly trend', () => {
+    const dir = makeTempDir();
+    initRepo(dir);
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - parent.md`, taskMarkdown({ id: 'TASK-1' }));
+    writeTask(dir, `${CARD_TASKS_DIR}/task-2 - child.md`, taskMarkdown({ id: 'TASK-2' }));
+    commitAll(dir, 'base commit', 10);
+
+    writeTask(
+      dir,
+      `${CARD_TASKS_DIR}/task-2 - child.md`,
+      taskMarkdown({ id: 'TASK-2', status: 'Merged' })
+    );
+    commitAll(dir, 'merge child into parent', 2);
+
+    const { tasks } = loadTrackerTasks(dir);
+    const trend = computeBacklogTrend(dir, tasks, NOW);
+    expect(trend).toEqual({
+      available: true,
+      nowOpen: 1,
+      sevenDaysAgo: { daysAgo: 7, date: '2026-12-12', openCount: 2, delta: -1 },
+      twentyEightDaysAgo: null,
+      weeks: [
+        {
+          startDate: '2026-12-12',
+          endDate: '2026-12-19',
+          filed: 0,
+          closed: 1,
+          reopened: 0,
+          net: -1,
+        },
+      ],
+    });
+    if (trend.available) {
+      const [week] = trend.weeks;
+      expect(week.net).toBe(week.filed - week.closed + week.reopened);
+    }
+  });
+
   it('computes 4-week history across filed, closed (Done/Ruled Out/archived), same-week close, rename, reopen, non-ASCII filenames, UTF-8 bodies, and runBacklogDigest', async () => {
     const dir = makeTempDir();
     initRepo(dir);

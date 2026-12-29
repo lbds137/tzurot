@@ -8,7 +8,9 @@
  *  - Weekly filed-vs-closed counts over the last 4 weeks (newest first),
  *    including reopened counts whenever previously closed tasks re-enter the
  *    open pool so the conservation identity (`net === filed - closed + reopened`)
- *    always holds.
+ *    always holds. The rendered "closed" count also includes tasks deleted
+ *    while open (`diffSnapshots` `closedFromPrev`), not only `Done` / `Merged`
+ *    / `Ruled Out` status flips.
  *
  * Purely informational and fail-soft: outside a git worktree or when no history
  * exists before 7 days ago, returns a typed unavailable result rather than
@@ -233,6 +235,7 @@ function isInsideGitWorkTree(rootDir: string): boolean {
   }
 }
 
+// `git rev-list --before` resolves by committer date (landing time on rebase-only history), not author date.
 function resolveCommitAtDaysAgo(rootDir: string, now: Date, daysAgo: number): string | null {
   const epochSec = Math.floor((now.getTime() - daysAgo * MS_PER_DAY) / 1000);
   try {

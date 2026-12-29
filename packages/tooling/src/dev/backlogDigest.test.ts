@@ -154,6 +154,27 @@ describe('runBacklogDigest', () => {
     expect(out).not.toContain('TASK-2');
   });
 
+  it('excludes Merged tasks from open count, By area, Owner queue, Oldest 20, and Newest 10', async () => {
+    mockStore([
+      { id: 'TASK-1', date: '2026-01-01', labels: ['area:db'] },
+      {
+        id: 'TASK-2',
+        date: '2026-02-01',
+        labels: ['area:db', 'state:owner'],
+        status: 'Merged',
+      },
+    ]);
+
+    await runBacklogDigest({ rootDir: '/repo' });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('1 open tasks');
+    expect(out).toContain('- db: 1');
+    const ownerSection = out.slice(out.indexOf('## Owner queue'), out.indexOf('## Half-finished'));
+    expect(ownerSection).toContain('- (empty)');
+    expect(out).not.toContain('TASK-2');
+  });
+
   it('counts a Deferred task in the header and excludes it from the itemized surfaces', async () => {
     mockStore([
       { id: 'TASK-1', date: '2026-01-01', labels: ['area:db'] },

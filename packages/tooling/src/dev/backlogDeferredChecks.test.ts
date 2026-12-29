@@ -96,6 +96,9 @@ describe('checkDeferredTasks', () => {
 
   it('ignores tasks with any other status', () => {
     expect(checkDeferredTasks([task({ status: 'To Do', body: '', priority: 'high' })])).toEqual([]);
+    expect(checkDeferredTasks([task({ status: 'Merged', body: '', priority: 'high' })])).toEqual(
+      []
+    );
     expect(checkDeferredTasks([task({ status: 'Ruled Out', body: '', priority: 'high' })])).toEqual(
       []
     );
@@ -215,7 +218,7 @@ describe('firedAfterTriggers', () => {
   });
 
   it('ignores non-Deferred tasks even when they carry a past after: date', () => {
-    const tasks = ['To Do', 'In Progress', 'Done', 'Ruled Out'].map((status, index) =>
+    const tasks = ['To Do', 'In Progress', 'Done', 'Merged', 'Ruled Out'].map((status, index) =>
       task({
         id: `TASK-${index + 1}`,
         status,
