@@ -40,6 +40,7 @@ import {
   type AccountDeletionMode,
   type AccountDeletionSummary,
 } from './AccountDeletionService.js';
+import { buildConversationSyncEditHooks } from './conversationEditHooks.js';
 import { settleOffDb } from './retention/purgeAudit.js';
 
 const logger = createLogger('AccountEraserService');
@@ -56,6 +57,8 @@ export interface AccountEraserDeps {
   readonly channelActivationInvalidation?: ChannelActivationCacheInvalidationService;
   /** AI queue the voice-cleanup job is enqueued on (deletes the erased characters' stored voices). */
   readonly aiQueue?: Queue;
+  /** Fact-extraction queue for re-extracting memories whose quoted text was cut at account deletion. */
+  readonly factExtractionQueue?: Queue;
 }
 
 export interface AccountEraseOptions {
@@ -124,9 +127,13 @@ export class AccountEraserService {
     const { userId, discordUserId, mode, runContext = null } = opts;
     // Read before deleteAccount removes the user row. The keys stay in memory only.
     const providerKeys = await this.readProviderKeys(discordUserId);
+    const editHooks = buildConversationSyncEditHooks(
+      this.deps.prisma,
+      this.deps.factExtractionQueue
+    );
     let summary: AccountDeletionSummary;
     try {
-      summary = await new AccountDeletionService(this.deps.prisma).deleteAccount(
+      summary = await new AccountDeletionService(this.deps.prisma, editHooks).deleteAccount(
         userId,
         discordUserId,
         mode,

@@ -7,13 +7,15 @@
  * behind while the survivor's data is untouched.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { type PGlite } from '@electric-sql/pglite';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { createTestPGlite, loadPGliteSchema, seedUserWithPersona } from '@tzurot/test-utils';
 import { generateUserUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import { ORPHAN_SENTINEL_DISCORD_ID } from '@tzurot/common-types/constants/persona';
+import type { ConversationSyncEditHooks } from '@tzurot/conversation-history';
+import { writeMemoryContentIfUnlocked } from '../routes/user/memorySingle.js';
 import {
   AccountDeletionService,
   RetentionIneligibleError,
@@ -1764,5 +1766,405 @@ describe('AccountDeletionService person: sweep and erasure suppression (componen
       [P_CHAR_FACT, P_CHAR_HIST, P_CHAR_MEM].sort()
     );
     expect(rows[0].nameHashes).toHaveLength(3);
+  });
+});
+
+/**
+ * Component proof for TASK-1990 over REAL PGLite:
+ * Deleting an account removes stored quotes authored by the departing user and
+ * clears matching `forwardedFrom` origins from surviving other-user
+ * `conversation_history` rows, cuts matched quoted text out of surviving
+ * other-user unlocked memories and `pending_memories`, retires unlocked
+ * non-corrected derived facts, enqueues fact re-extraction, and resets affected
+ * `persona_personality_digests` rows to `pending`. Also proves rollback leaves
+ * surviving quotes and `forwardedFrom` untouched.
+ */
+describe('AccountDeletionService author quote and forwarded-origin stripping (component, PGLite)', () => {
+  const Q_USER_A = 'de1e0000-0000-4000-8000-0000000004a1';
+  const Q_PERSONA_A = 'de1e0000-0000-4000-8000-0000000004a2';
+  const Q_USER_B = 'de1e0000-0000-4000-8000-0000000004b1';
+  const Q_PERSONA_B = 'de1e0000-0000-4000-8000-0000000004b2';
+  const Q_USER_C = 'de1e0000-0000-4000-8000-0000000004c1';
+  const Q_PERSONA_C = 'de1e0000-0000-4000-8000-0000000004c2';
+  const Q_PERSONALITY = 'de1e0000-0000-4000-8000-0000000004d1';
+
+  const Q_DISCORD_A = '900000000000000091';
+  const Q_DISCORD_B = '900000000000000092';
+  const Q_DISCORD_C = '900000000000000093';
+
+  const ROW_MIXED_QUOTES = 'de1e0000-0000-4000-8000-0000000004e1';
+  const ROW_ONLY_ALICE_QUOTE = 'de1e0000-0000-4000-8000-0000000004e2';
+  const ROW_FORWARDED_ALICE = 'de1e0000-0000-4000-8000-0000000004e3';
+  const ROW_FORWARDED_CHARLIE = 'de1e0000-0000-4000-8000-0000000004e4';
+  const MEM_UNLOCKED = 'de1e0000-0000-4000-8000-0000000004f1';
+  const MEM_LOCKED = 'de1e0000-0000-4000-8000-0000000004f2';
+  const MEM_CHUNKED = 'de1e0000-0000-4000-8000-0000000004f3';
+  const CHUNK_GROUP = 'de1e0000-0000-4000-8000-0000000004f4';
+  const PENDING_ID = 'de1e0000-0000-4000-8000-0000000004f5';
+  const FACT_DERIVED = 'de1e0000-0000-4000-8000-0000000004f6';
+  const DIGEST_ID = 'de1e0000-0000-4000-8000-0000000004f7';
+
+  const CHANNEL_ID = '987654321098765432';
+  const ALICE_QUOTED_TEXT = 'Alice secret trail note about the misty ridge';
+  const ALICE_ENRICHMENT_DESC = 'Photo of Alice sketching maps by lantern light';
+  const CHARLIE_QUOTED_TEXT = 'Charlie surviving trail note from camp';
+
+  let pglite: PGlite;
+  let prisma: PrismaClient;
+  const enqueueFactExtraction = vi.fn().mockResolvedValue(undefined);
+
+  beforeAll(async () => {
+    pglite = createTestPGlite();
+    await pglite.exec(loadPGliteSchema());
+    prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) }) as PrismaClient;
+
+    await seedUserWithPersona(prisma, {
+      userId: Q_USER_A,
+      personaId: Q_PERSONA_A,
+      discordId: Q_DISCORD_A,
+      username: 'zeroresalice',
+      personaName: 'Alice Persona',
+      personaPreferredName: 'Allie',
+      personaContent: 'Persona A',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: Q_USER_B,
+      personaId: Q_PERSONA_B,
+      discordId: Q_DISCORD_B,
+      username: 'zeroresbob',
+      personaName: 'Bob Persona',
+      personaContent: 'Persona B',
+    });
+    await seedUserWithPersona(prisma, {
+      userId: Q_USER_C,
+      personaId: Q_PERSONA_C,
+      discordId: Q_DISCORD_C,
+      username: 'zerorescharlie',
+      personaName: 'Charlie Persona',
+      personaContent: 'Persona C',
+    });
+
+    await prisma.personality.create({
+      data: {
+        id: Q_PERSONALITY,
+        name: 'TrailBot',
+        slug: 'trailbot',
+        ownerId: Q_USER_B,
+        characterInfo: 'trail character',
+        personalityTraits: 'observant',
+      },
+    });
+
+    // Surviving B history row quoting both Alice (to remove) and Charlie (to keep).
+    await prisma.conversationHistory.createMany({
+      data: [
+        {
+          id: ROW_MIXED_QUOTES,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          channelId: CHANNEL_ID,
+          role: 'user',
+          content: 'Bob replies to both quotes',
+          discordMessageId: ['500000000000000001'],
+          messageMetadata: {
+            referencedMessages: [
+              {
+                discordMessageId: '400000000000000001',
+                authorDiscordId: Q_DISCORD_A,
+                authorUsername: 'zeroresalice',
+                authorDisplayName: 'Alice Display',
+                content: ALICE_QUOTED_TEXT,
+                embeds: 'Alice embed text',
+                timestamp: '2026-06-01T11:00:00.000Z',
+                locationContext: '#general',
+                attachments: [
+                  {
+                    url: 'https://cdn.example/alice.png',
+                    filename: 'alice.png',
+                    contentType: 'image/png',
+                    size: 1234,
+                  },
+                ],
+                attachmentEnrichment: [
+                  {
+                    url: 'https://cdn.example/alice.png',
+                    kind: 'image',
+                    description: ALICE_ENRICHMENT_DESC,
+                  },
+                ],
+              },
+              {
+                discordMessageId: '400000000000000002',
+                authorDiscordId: Q_DISCORD_C,
+                authorUsername: 'zerorescharlie',
+                authorDisplayName: 'Charlie Display',
+                content: CHARLIE_QUOTED_TEXT,
+                timestamp: '2026-06-01T11:05:00.000Z',
+                locationContext: '#general',
+              },
+            ],
+          },
+        },
+        // Surviving B history row whose ONLY quote is from Alice + sibling metadata key.
+        {
+          id: ROW_ONLY_ALICE_QUOTE,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          channelId: CHANNEL_ID,
+          role: 'user',
+          content: 'Bob replies only to Alice',
+          discordMessageId: ['500000000000000002'],
+          messageMetadata: {
+            embedsXml: ['<keep/>'],
+            referencedMessages: [
+              {
+                discordMessageId: '400000000000000003',
+                authorDiscordId: Q_DISCORD_A,
+                authorUsername: 'zeroresalice',
+                authorDisplayName: 'Alice Display',
+                content: ALICE_QUOTED_TEXT,
+                timestamp: '2026-06-01T11:10:00.000Z',
+                locationContext: '#general',
+              },
+            ],
+          },
+        },
+        // Surviving B history row forwarded from Alice (forwardedFrom dropped, isForwarded stays).
+        {
+          id: ROW_FORWARDED_ALICE,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          channelId: CHANNEL_ID,
+          role: 'user',
+          content: '[Forwarded content: trail directions]',
+          discordMessageId: ['500000000000000003'],
+          messageMetadata: {
+            isForwarded: true,
+            forwardedFrom: {
+              authorId: Q_DISCORD_A,
+              authorName: 'zeroresalice',
+              channelName: 'general',
+              timestamp: '2026-06-01T12:00:00.000Z',
+            },
+          },
+        },
+        // Surviving B history row forwarded from Charlie (must remain intact).
+        {
+          id: ROW_FORWARDED_CHARLIE,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          channelId: CHANNEL_ID,
+          role: 'user',
+          content: '[Forwarded content: camp map]',
+          discordMessageId: ['500000000000000004'],
+          messageMetadata: {
+            isForwarded: true,
+            forwardedFrom: {
+              authorId: Q_DISCORD_C,
+              authorName: 'zerorescharlie',
+              channelName: 'general',
+              timestamp: '2026-06-01T12:05:00.000Z',
+            },
+          },
+        },
+      ],
+    });
+
+    const mixedExchange = `{user}: Bob replies to both quotes\n\n[Referenced content: ${ALICE_QUOTED_TEXT}\n${ALICE_ENRICHMENT_DESC}\n\n${CHARLIE_QUOTED_TEXT}]\n{assistant}: Sounds good!`;
+
+    await prisma.memory.createMany({
+      data: [
+        {
+          id: MEM_UNLOCKED,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          content: mixedExchange,
+          senders: ['zeroresbob'],
+          messageIds: ['500000000000000001'],
+          isLocked: false,
+          factsExtractedAt: new Date('2026-06-01T13:00:00.000Z'),
+        },
+        {
+          id: MEM_LOCKED,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          content: mixedExchange,
+          senders: ['zeroresbob'],
+          messageIds: ['500000000000000001'],
+          isLocked: true,
+        },
+        {
+          id: MEM_CHUNKED,
+          personaId: Q_PERSONA_B,
+          personalityId: Q_PERSONALITY,
+          content: mixedExchange,
+          senders: ['zeroresbob'],
+          messageIds: ['500000000000000001'],
+          chunkGroupId: CHUNK_GROUP,
+          chunkIndex: 0,
+          totalChunks: 2,
+          isLocked: false,
+        },
+      ],
+    });
+
+    await prisma.pendingMemory.create({
+      data: {
+        id: PENDING_ID,
+        personaId: Q_PERSONA_B,
+        personalityId: Q_PERSONALITY,
+        text: mixedExchange,
+        metadata: { messageIds: ['500000000000000001'] },
+      },
+    });
+
+    // Unlocked non-corrected derived fact linked via sourceMemoryIds (not Alice-tagged,
+    // so only post-commit quote-cut fact retirement touches it).
+    await prisma.memoryFact.create({
+      data: {
+        id: FACT_DERIVED,
+        personaId: Q_PERSONA_B,
+        personalityId: Q_PERSONALITY,
+        statement: 'Bob discussed the ridge trail',
+        entityTags: ['topic:hiking'],
+        tier: 'observed',
+        isLocked: false,
+        visibility: 'normal',
+        sourceMemoryIds: [MEM_UNLOCKED],
+      },
+    });
+
+    await prisma.personaPersonalityDigest.create({
+      data: {
+        id: DIGEST_ID,
+        personaId: Q_PERSONA_B,
+        personalityId: Q_PERSONALITY,
+        digestStatus: 'done',
+        digestText: 'old digest mentioning quoted content',
+        sourceRowIds: [ROW_MIXED_QUOTES],
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await pglite.close();
+  });
+
+  it('strips Alice quotes and forwardedFrom, cuts unlocked/pending memories, retires derived facts, and marks digests pending', async () => {
+    const editHooks: ConversationSyncEditHooks = {
+      writeMemoryContent: (memoryId, content) =>
+        writeMemoryContentIfUnlocked(prisma, memoryId, content, { clearFactsExtractedAt: true }),
+      enqueueFactExtraction,
+    };
+
+    await new AccountDeletionService(prisma, editHooks).deleteAccount(
+      Q_USER_A,
+      Q_DISCORD_A,
+      'self-serve'
+    );
+
+    // 1. Mixed-quote row: Alice's entry is gone (id, names, content, enrichment); Charlie's stays.
+    const mixedRow = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: ROW_MIXED_QUOTES },
+    });
+    const mixedMeta = mixedRow.messageMetadata as Record<string, unknown>;
+    const mixedRefs = mixedMeta.referencedMessages as Record<string, unknown>[];
+    expect(mixedRefs).toHaveLength(1);
+    expect(mixedRefs[0]?.authorDiscordId).toBe(Q_DISCORD_C);
+    expect(mixedRefs[0]?.content).toBe(CHARLIE_QUOTED_TEXT);
+    const mixedSerialized = JSON.stringify(mixedMeta);
+    expect(mixedSerialized).not.toContain(Q_DISCORD_A);
+    expect(mixedSerialized).not.toContain('zeroresalice');
+    expect(mixedSerialized).not.toContain('Alice Display');
+    expect(mixedSerialized).not.toContain(ALICE_QUOTED_TEXT);
+    expect(mixedSerialized).not.toContain(ALICE_ENRICHMENT_DESC);
+
+    // 2. Single-Alice-quote row: referencedMessages key is dropped; sibling embedsXml survives.
+    const onlyAliceRow = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: ROW_ONLY_ALICE_QUOTE },
+    });
+    const onlyAliceMeta = onlyAliceRow.messageMetadata as Record<string, unknown>;
+    expect(onlyAliceMeta).not.toHaveProperty('referencedMessages');
+    expect(onlyAliceMeta.embedsXml).toEqual(['<keep/>']);
+
+    // 3. Forwarded rows: Alice's forwardedFrom is dropped while isForwarded stays; Charlie's survives.
+    const fwdAliceRow = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: ROW_FORWARDED_ALICE },
+    });
+    const fwdAliceMeta = fwdAliceRow.messageMetadata as Record<string, unknown>;
+    expect(fwdAliceMeta.isForwarded).toBe(true);
+    expect(fwdAliceMeta).not.toHaveProperty('forwardedFrom');
+    expect(JSON.stringify(fwdAliceMeta)).not.toContain(Q_DISCORD_A);
+    expect(JSON.stringify(fwdAliceMeta)).not.toContain('zeroresalice');
+
+    const fwdCharlieRow = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: ROW_FORWARDED_CHARLIE },
+    });
+    const fwdCharlieMeta = fwdCharlieRow.messageMetadata as Record<string, unknown>;
+    expect(fwdCharlieMeta.isForwarded).toBe(true);
+    expect(fwdCharlieMeta.forwardedFrom).toMatchObject({
+      authorId: Q_DISCORD_C,
+      authorName: 'zerorescharlie',
+    });
+
+    // 4. Memories & pending_memories: unlocked & pending cut Alice while keeping Charlie; locked & chunked untouched.
+    const unlockedMem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_UNLOCKED } });
+    expect(unlockedMem.content).toBe(
+      `{user}: Bob replies to both quotes\n\n[Referenced content: ${CHARLIE_QUOTED_TEXT}]\n{assistant}: Sounds good!`
+    );
+    expect(unlockedMem.factsExtractedAt).toBeNull();
+
+    const lockedMem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_LOCKED } });
+    expect(lockedMem.content).toContain(ALICE_QUOTED_TEXT);
+
+    const chunkedMem = await prisma.memory.findUniqueOrThrow({ where: { id: MEM_CHUNKED } });
+    expect(chunkedMem.content).toContain(ALICE_QUOTED_TEXT);
+
+    const pendingMem = await prisma.pendingMemory.findUniqueOrThrow({ where: { id: PENDING_ID } });
+    expect(pendingMem.text).toBe(
+      `{user}: Bob replies to both quotes\n\n[Referenced content: ${CHARLIE_QUOTED_TEXT}]\n{assistant}: Sounds good!`
+    );
+
+    // 5. Derived fact retired and re-extraction enqueued.
+    const derivedFact = await prisma.memoryFact.findUniqueOrThrow({ where: { id: FACT_DERIVED } });
+    expect(derivedFact.visibility).toBe('deleted');
+    expect(enqueueFactExtraction).toHaveBeenCalledWith({
+      channelId: CHANNEL_ID,
+      personalityId: Q_PERSONALITY,
+      sourceMemoryIds: [MEM_UNLOCKED],
+    });
+
+    // 6. Digest referencing the quoting row is reset to pending with null text.
+    const digest = await prisma.personaPersonalityDigest.findUniqueOrThrow({
+      where: { id: DIGEST_ID },
+    });
+    expect(digest.digestStatus).toBe('pending');
+    expect(digest.digestText).toBeNull();
+  });
+
+  it('leaves surviving quotes and forwardedFrom intact when the deletion transaction rolls back', async () => {
+    // Charlie is reachable/active, so retention mode throws RetentionIneligibleError
+    // inside the transaction and rolls back without modifying surviving rows.
+    await expect(
+      new AccountDeletionService(prisma).deleteAccount(Q_USER_C, Q_DISCORD_C, 'retention')
+    ).rejects.toThrow(RetentionIneligibleError);
+
+    const mixedRow = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: ROW_MIXED_QUOTES },
+    });
+    const mixedRefs = (mixedRow.messageMetadata as Record<string, unknown>)
+      .referencedMessages as Record<string, unknown>[];
+    expect(mixedRefs).toHaveLength(1);
+    expect(mixedRefs[0]?.authorDiscordId).toBe(Q_DISCORD_C);
+
+    const fwdCharlieRow = await prisma.conversationHistory.findUniqueOrThrow({
+      where: { id: ROW_FORWARDED_CHARLIE },
+    });
+    const fwdCharlieMeta = fwdCharlieRow.messageMetadata as Record<string, unknown>;
+    expect(fwdCharlieMeta.forwardedFrom).toMatchObject({
+      authorId: Q_DISCORD_C,
+      authorName: 'zerorescharlie',
+    });
   });
 });
