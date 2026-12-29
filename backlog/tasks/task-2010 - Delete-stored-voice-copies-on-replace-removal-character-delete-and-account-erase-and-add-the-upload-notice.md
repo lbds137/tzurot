@@ -3,11 +3,10 @@ id: TASK-2010
 title: >-
   Delete stored voice copies on replace, removal, character delete and account
   erase, and add the upload notice
-status: To Do
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-28T10:23:20Z'
-updated_date: '2026-12-28T15:54:28Z'
+updated_date: '2026-12-29T20:14:46Z'
 labels:
   - area:api-gateway
   - area:voice
@@ -59,6 +58,30 @@ created: 2026-12-28T15:54:27Z
 ---
 
 Part D merged 2026-12-28 as PR 3169: the erase deletes the tzurot- voices in the user own ElevenLabs or Mistral account, for self-serve deletions and inactivity removals, and the self-serve reply says so when some could not be removed. The failed-enqueue question from PR 3167 is answered there with two more tries. Remaining: one dev run of the voice cleanup against a deployed engine, watching the file and the memory entry go. The release-note line about re-cloning is in planning/now.md under Deploy notes.
+
+---
+
+author: tzurot
+created: 2026-12-29T20:14:46Z
+
+---
+
+DEV voice-cleanup check passed 2026-12-29 against deployed dev api-gateway, ai-worker, voice-engine, and dev Redis using throwaway character tmp-voice-cleanup-2010 (deleted afterward) and a 2s synthetic WAV clip (keyless synthetic payer -> self-hosted only, no provider calls).
+
+Verification method note: direct container SSH is blocked by the command guard, so memory and disk absence were confirmed via subsequent VoiceCleanup runs returning deleted=0 (server.py delete_voice checks both voice_cache and voices_dir stems).
+
+Exact dev log lines:
+- voice-engine: 2026-12-29T20:11:23.735966428Z [INFO] Voice registered successfully logger="voice-engine" voice_id="tmp-voice-cleanup-2010_d7ac4a2f"
+- voice-engine: 2026-12-29T20:11:23.735977338Z [INFO] Generated TTS audio logger="voice-engine" voice_id="tmp-voice-cleanup-2010_d7ac4a2f" chars=35 wav_bytes=80684
+- ai-worker: 2026-12-29T20:12:21.879269912Z [INFO] Voice cleanup completed time=1798575136434 pid=1 hostname="66c56ab55770" name="VoiceCleanupJob" jobId="voice-cleanup-4e6d4291-2ab5-42b2-bf43-66bfc44674fa" slugCount=1
+- ai-worker: 2026-12-29T20:12:21.879904634Z [INFO] Evicted cache entry time=1798575136433 pid=1 hostname="66c56ab55770" name="TTLCache" key="tmp-voice-cleanup-2010_d7ac4a2f"
+- voice-engine: 2026-12-29T20:12:23.738288207Z [INFO] Voice deleted logger="voice-engine" slug="tmp-voice-cleanup-2010" deleted=1
+- ai-worker: 2026-12-29T20:12:21.880622504Z [INFO] Voice cleanup completed time=1798575140139 pid=1 hostname="66c56ab55770" name="VoiceCleanupJob" jobId="voice-cleanup-79d39ca7-94d3-4ce5-ac9c-9c2d734fef93" slugCount=1
+- voice-engine: 2026-12-29T20:12:23.738301281Z [INFO] Voice deleted logger="voice-engine" slug="tmp-voice-cleanup-2010" deleted=0
+- ai-worker: 2026-12-29T20:13:51.865679045Z [INFO] Voice cleanup completed time=1798575230778 pid=1 hostname="66c56ab55770" name="VoiceCleanupJob" jobId="voice-cleanup-f22a529b-4c37-41ce-a0a1-52aa755eb5b2" slugCount=1
+- voice-engine: 2026-12-29T20:13:53.745971566Z [INFO] Voice deleted logger="voice-engine" slug="tmp-voice-cleanup-2010" deleted=0
+
+Temporary Redis audio key (tts-audio:tts-regenerate-e9657dc7-8982-4d01-bfb0-7808338e4b7d) and completed TtsRegenerate job removed; throwaway character tmp-voice-cleanup-2010 deleted via dev gateway. Release cut still awaits owner approval.
 
 ---
 <!-- COMMENTS:END -->
