@@ -5,8 +5,9 @@
  * Account deletion sweeps `user:<name>` tags across every character and
  * `person:<name>` tags on characters the deleted user talked to. To keep late
  * extraction of other users' pre-deletion episodes from re-creating those
- * facts without retaining plaintext names or account IDs, deletion writes a
- * temporary per-erasure salted SHA-256 hash list using these exact rules.
+ * facts without storing an account ID, deletion writes temporary 90-day salted,
+ * pseudonymous SHA-256 name hashes (recoverable by testing a guessed name
+ * against the row's salt) using these exact rules.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -24,7 +25,9 @@ export interface ParsedSuppressionEntityTag {
  * Lowercased, deduplicated, non-empty name vocabulary for an account:
  * username, persona names, and persona preferred names.
  *
- * Uses `.toLowerCase()` to match SQL `lower(...)` in AccountDeletionService.
+ * Uses `.toLowerCase()` to match SQL `lower(...)` in AccountDeletionService;
+ * note that JS `.toLowerCase()` and Postgres `lower()` can disagree on a few
+ * non-ASCII/locale edge cases (e.g., Turkish dotted/dotless `I`, ligatures).
  */
 export function buildNormalizedAccountNames(
   username: string,

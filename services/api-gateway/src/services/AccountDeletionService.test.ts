@@ -467,6 +467,42 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
     expect(data.expiresAt.getTime() - data.erasedAt.getTime()).toBe(90 * 24 * 60 * 60 * 1000);
   });
 
+  it('records salted name-hash suppression in retention mode with surviving talked-to characters', async () => {
+    const createSupp = vi.fn().mockResolvedValue({ id: 'supp-ret-1' });
+    const tx = makeTx({
+      personality: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'x1', name: 'Shared', slug: 'shared' },
+          { id: 'z1', name: 'Solo', slug: 'solo' },
+        ]),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      $queryRaw: retentionQueryRaw({
+        eligible: true,
+        reach: [{ personalityId: 'x1' }],
+        talked: [{ personalityId: 'x1' }],
+      }),
+      erasedEntitySuppression: { create: createSupp },
+    });
+    const prisma = makePrisma(tx);
+    (prisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
+
+    await new AccountDeletionService(prisma).deleteAccount('user-1', 'discord-1', 'retention');
+
+    expect(createSupp).toHaveBeenCalledTimes(1);
+    const data = createSupp.mock.calls[0][0].data as {
+      salt: string;
+      nameHashes: string[];
+      talkedPersonalityIds: string[];
+      erasedAt: Date;
+      expiresAt: Date;
+    };
+    expect(data.salt).toMatch(/^[0-9a-f]{32}$/);
+    expect(data.nameHashes).toHaveLength(3);
+    expect(data.talkedPersonalityIds).toEqual(['x1']);
+    expect(data.expiresAt.getTime() - data.erasedAt.getTime()).toBe(90 * 24 * 60 * 60 * 1000);
+  });
+
   it('does not record suppression when deletion aborts for superuser or ineligible account', async () => {
     const superCreate = vi.fn();
     const superTx = makeTx({

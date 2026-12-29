@@ -191,9 +191,12 @@ model RetentionPurgeLog {
   @@map("retention_purge_log")
 }
 
-/// Temporary salted hashes of names belonging to a deleted account, used by
-/// fact extraction to drop facts about the deleted person when another user's
-/// pre-deletion episode is extracted or backfilled later. Swept after 90 days
+/// Temporary salted, pseudonymous name hashes belonging to a deleted account,
+/// used by fact extraction to drop facts about the deleted person when another
+/// user's pre-deletion episode is extracted or backfilled later. Because `salt`
+/// sits alongside `nameHashes`, these block precomputed tables but a guessed
+/// name can still be tested with DB access (pseudonymous, not anonymous; no
+/// account ID). Swept after 90 days
 /// (`CLEANUP_DEFAULTS.DAYS_TO_KEEP_ERASED_ENTITY_SUPPRESSIONS`).
 model ErasedEntitySuppression {
   id                   String   @id @default(uuid()) @db.Uuid

@@ -20,7 +20,11 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 
 const logger = createLogger('erasedEntitySuppression');
 
-/** Defensive upper bound on active 90-day suppression rows read per group. */
+/**
+ * Defensive upper bound on active 90-day suppression rows read per group.
+ * Hitting this cap logs a warning and fails open: the oldest matching rows
+ * beyond the cap are truncated rather than blocking extraction.
+ */
 export const ACTIVE_SUPPRESSION_QUERY_CAP = 500;
 
 export interface ActiveErasedEntitySuppression {
@@ -37,9 +41,10 @@ export interface GroupSuppressionContext {
 }
 
 /**
- * Load unexpired suppression rows applicable to an episode group (where the
- * group's oldest text-carrying episode predates or equals `erasedAt`), plus
- * the holding persona owner's names for the namesake guard.
+ * Load unexpired suppression rows applicable to an episode group (where
+ * `erasedAt >= oldestSourceAt`), plus the holding persona owner's names for
+ * the namesake guard. Truncates at `ACTIVE_SUPPRESSION_QUERY_CAP` (fail-open
+ * with a warning log).
  */
 export async function loadSuppressionContextForGroup(
   prisma: PrismaClient,
@@ -48,7 +53,7 @@ export async function loadSuppressionContextForGroup(
   now: Date = new Date()
 ): Promise<GroupSuppressionContext> {
   const rows = await prisma.erasedEntitySuppression.findMany({
-    where: { expiresAt: { gt: now } },
+    where: { expiresAt: { gt: now }, erasedAt: { gte: oldestSourceAt } },
     select: {
       salt: true,
       nameHashes: true,
@@ -66,13 +71,12 @@ export async function loadSuppressionContextForGroup(
     );
   }
 
-  const relevant = rows.filter(row => oldestSourceAt <= row.erasedAt);
-  if (relevant.length === 0) {
+  if (rows.length === 0) {
     return { suppressions: [], holderNames: new Set() };
   }
 
   if (personaId === null) {
-    return { suppressions: relevant, holderNames: new Set() };
+    return { suppressions: rows, holderNames: new Set() };
   }
 
   const holder = await prisma.persona.findUnique({
@@ -93,7 +97,7 @@ export async function loadSuppressionContextForGroup(
       : []
   );
 
-  return { suppressions: relevant, holderNames };
+  return { suppressions: rows, holderNames };
 }
 
 /**
