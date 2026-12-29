@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod';
-import { DISCORD_SNOWFLAKE } from '../../constants/discord.js';
+import { DISCORD_LIMITS, DISCORD_SNOWFLAKE } from '../../constants/discord.js';
 
 const snowflakeSchema = z.string().regex(DISCORD_SNOWFLAKE.PATTERN);
 
@@ -63,8 +63,8 @@ export const ReportEditedMessagesRequestSchema = z.object({
     .array(
       z.object({
         discordMessageId: snowflakeSchema,
-        /** Raw Discord content. May be empty (e.g. voice messages). */
-        content: z.string(),
+        /** Raw Discord content. May be empty (e.g. voice messages). Capped at Discord's Nitro max length. */
+        content: z.string().max(DISCORD_LIMITS.CHAT_MESSAGE_INPUT_MAX_LENGTH),
       })
     )
     .min(1)

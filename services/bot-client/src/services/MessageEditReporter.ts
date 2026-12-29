@@ -47,8 +47,10 @@ export const MESSAGE_EDIT_LIMITS = {
   MAX_BATCH_EDITS: 100,
   /** Maximum message age at receipt for scheduling a single unmatched retry (ms). */
   UNMATCHED_RETRY_MAX_AGE_MS: 60_000,
-  /** Wait before retrying young unmatched edits once (ms). */
+  /** Maximum wait before retrying young unmatched edits once (ms). */
   UNMATCHED_RETRY_DELAY_MS: 10_000,
+  /** Maximum per-id generation counters retained for stale-edit supersession. */
+  MAX_TRACKED_GENERATIONS: 10_000,
 } as const;
 
 const MessageEditIdsSchema = z.object({
@@ -59,6 +61,13 @@ const MessageEditIdsSchema = z.object({
 interface PendingEditEntry {
   content: string;
   receivedAt: number;
+  gen: number;
+}
+
+interface TrackedEdit {
+  discordMessageId: string;
+  content: string;
+  gen: number;
 }
 
 interface ChannelEditBatch {
@@ -126,7 +135,9 @@ function parseEditPacket(
 class MessageEditReporter {
   private readonly timers = new TimerRegistry();
   private readonly batches = new Map<string, ChannelEditBatch>();
-  private readonly retryTokens = new Map<string, symbol>();
+  private readonly generations = new Map<string, number>();
+  private readonly channelChains = new Map<string, Promise<void>>();
+  private genSeq = 0;
   private readonly rawEmitter: RawGatewayEmitter;
   private readonly onRaw: (packet: unknown) => void;
 
@@ -155,31 +166,94 @@ class MessageEditReporter {
   stop(): void {
     this.rawEmitter.off(Events.Raw, this.onRaw);
     clearOpenBatches(this.batches, this.timers);
-    this.retryTokens.clear();
+    this.generations.clear();
+    this.channelChains.clear();
     this.timers.stop();
   }
 
-  private async sendWithRetry(
-    payload: ReportEditedMessagesRequest
-  ): Promise<GatewayResult<ReportEditedMessagesResponse> | null> {
+  private bumpGeneration(id: string): number {
+    const gen = ++this.genSeq;
+    // Delete-then-set refreshes insertion order so eviction drops the least-recently-edited id.
+    this.generations.delete(id);
+    this.generations.set(id, gen);
+    if (this.generations.size > MESSAGE_EDIT_LIMITS.MAX_TRACKED_GENERATIONS) {
+      const oldestKey = this.generations.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.generations.delete(oldestKey);
+      }
+    }
+    return gen;
+  }
+
+  private isCurrent(id: string, gen: number): boolean {
+    return this.generations.get(id) === gen;
+  }
+
+  private filterCurrent(edits: readonly TrackedEdit[]): TrackedEdit[] {
+    return edits.filter(edit => this.isCurrent(edit.discordMessageId, edit.gen));
+  }
+
+  private enqueueChannelWork(channelId: string, work: () => Promise<void>): void {
     if (this.timers.isStopped()) {
+      return;
+    }
+    const previous = this.channelChains.get(channelId) ?? Promise.resolve();
+    const run = previous
+      .then(async () => {
+        if (!this.timers.isStopped()) {
+          await work();
+        }
+      })
+      .catch((err: unknown) => {
+        logger.warn({ err, channelId }, 'Unexpected error processing edited message batch');
+      })
+      .finally(() => {
+        if (this.channelChains.get(channelId) === run) {
+          this.channelChains.delete(channelId);
+        }
+      });
+    this.channelChains.set(channelId, run);
+  }
+
+  private async sendWithRetry(
+    channelId: string,
+    edits: readonly TrackedEdit[]
+  ): Promise<GatewayResult<ReportEditedMessagesResponse> | null> {
+    const initialFresh = this.filterCurrent(edits);
+    if (this.timers.isStopped() || initialFresh.length === 0) {
       return null;
     }
     try {
-      const { result, attempts } = await withGatewayRetry(() => this.reportFn(payload), {
-        maxAttempts: REPORT_MAX_ATTEMPTS,
-        baseDelayMs: REPORT_RETRY_BASE_DELAY_MS,
-        operation: 'reporting edited messages',
-        context: {
-          channelId: payload.channelId,
-          count: payload.edits.length,
+      const { result, attempts } = await withGatewayRetry(
+        async () => {
+          const fresh = this.filterCurrent(edits);
+          if (this.timers.isStopped() || fresh.length === 0) {
+            return {
+              ok: true as const,
+              status: 200,
+              data: { updated: 0, unmatched: [] },
+            };
+          }
+          return this.reportFn({
+            channelId,
+            edits: fresh.map(({ discordMessageId, content }) => ({ discordMessageId, content })),
+          });
         },
-      });
+        {
+          maxAttempts: REPORT_MAX_ATTEMPTS,
+          baseDelayMs: REPORT_RETRY_BASE_DELAY_MS,
+          operation: 'reporting edited messages',
+          context: {
+            channelId,
+            count: initialFresh.length,
+          },
+        }
+      );
       if (!result.ok) {
         logger.warn(
           {
-            channelId: payload.channelId,
-            count: payload.edits.length,
+            channelId,
+            count: initialFresh.length,
             kind: result.kind,
             status: result.status,
             attempts,
@@ -190,7 +264,7 @@ class MessageEditReporter {
       return result;
     } catch (err) {
       logger.warn(
-        { err, channelId: payload.channelId, count: payload.edits.length },
+        { err, channelId, count: initialFresh.length },
         'Unexpected error reporting edited messages to gateway'
       );
       return null;
@@ -199,33 +273,19 @@ class MessageEditReporter {
 
   private async retryYoungUnmatched(
     channelId: string,
-    youngEdits: readonly { discordMessageId: string; content: string }[]
+    youngEdits: readonly TrackedEdit[]
   ): Promise<void> {
-    const token = Symbol('edit-retry');
-    for (const item of youngEdits) {
-      this.retryTokens.set(item.discordMessageId, token);
+    // Sleep outside `channelChains` so a delayed retry never blocks newer edits in the channel.
+    if (!(await this.timers.sleep(MESSAGE_EDIT_LIMITS.UNMATCHED_RETRY_DELAY_MS))) {
+      return;
     }
-    try {
-      if (!(await this.timers.sleep(MESSAGE_EDIT_LIMITS.UNMATCHED_RETRY_DELAY_MS))) {
-        return;
-      }
-      const currentEdits = youngEdits.filter(
-        item => this.retryTokens.get(item.discordMessageId) === token
-      );
-      if (currentEdits.length === 0) {
-        return;
-      }
-      for (const item of currentEdits) {
-        this.retryTokens.delete(item.discordMessageId);
-      }
-      await this.sendWithRetry({ channelId, edits: currentEdits });
-    } finally {
-      for (const item of youngEdits) {
-        if (this.retryTokens.get(item.discordMessageId) === token) {
-          this.retryTokens.delete(item.discordMessageId);
-        }
-      }
+    const currentEdits = this.filterCurrent(youngEdits);
+    if (currentEdits.length === 0) {
+      return;
     }
+    this.enqueueChannelWork(channelId, async () => {
+      await this.sendWithRetry(channelId, currentEdits);
+    });
   }
 
   private async flushBatch(
@@ -235,26 +295,29 @@ class MessageEditReporter {
     if (this.timers.isStopped() || editsMap.size === 0) {
       return;
     }
-    const edits = [...editsMap.entries()].map(([discordMessageId, entry]) => ({
-      discordMessageId,
-      content: entry.content,
-    }));
-    const result = await this.sendWithRetry({ channelId, edits });
+    const trackedEdits: TrackedEdit[] = [...editsMap.entries()].map(
+      ([discordMessageId, entry]) => ({
+        discordMessageId,
+        content: entry.content,
+        gen: entry.gen,
+      })
+    );
+    const result = await this.sendWithRetry(channelId, trackedEdits);
     if (result === null || !result.ok || this.timers.isStopped()) {
       return;
     }
 
-    const youngUnmatched: { discordMessageId: string; content: string }[] = [];
+    const youngUnmatched: TrackedEdit[] = [];
     for (const id of result.data.unmatched) {
       const entry = editsMap.get(id);
-      if (entry === undefined) {
+      if (entry === undefined || !this.isCurrent(id, entry.gen)) {
         continue;
       }
       if (
         entry.receivedAt - snowflakeToMs(BigInt(id)) <
         MESSAGE_EDIT_LIMITS.UNMATCHED_RETRY_MAX_AGE_MS
       ) {
-        youngUnmatched.push({ discordMessageId: id, content: entry.content });
+        youngUnmatched.push({ discordMessageId: id, content: entry.content, gen: entry.gen });
       }
     }
     if (youngUnmatched.length > 0) {
@@ -269,14 +332,12 @@ class MessageEditReporter {
     if (batch === undefined) {
       return;
     }
-    void this.flushBatch(channelId, batch.edits).catch((err: unknown) => {
-      logger.warn({ err, channelId }, 'Unexpected error flushing edited message batch');
-    });
+    this.enqueueChannelWork(channelId, () => this.flushBatch(channelId, batch.edits));
   }
 
   private enqueue(channelId: string, id: string, content: string): void {
-    // Supersede any sleeping unmatched retry so stale content never overwrites a newer edit.
-    this.retryTokens.delete(id);
+    // Bump per-id generation so in-flight batches, retries, and delayed unmatched retries skip stale content.
+    const gen = this.bumpGeneration(id);
     const receivedAt = this.now();
     let batch = this.batches.get(channelId);
     if (batch === undefined) {
@@ -287,7 +348,7 @@ class MessageEditReporter {
       this.batches.set(channelId, batch);
     }
     // Last content wins within a batch window.
-    batch.edits.set(id, { content, receivedAt });
+    batch.edits.set(id, { content, receivedAt, gen });
     if (batch.edits.size >= MESSAGE_EDIT_LIMITS.MAX_BATCH_EDITS) {
       this.flushOpenBatch(channelId);
     }

@@ -137,6 +137,8 @@ describe('registerMessageEditReporter', () => {
       emitRaw(editPacket(CHANNEL_A, id, 'bot edit', { author: { id: '333', bot: true } }));
       emitRaw(editPacket(CHANNEL_A, id, 'webhook edit', { webhook_id: '444' }));
       emitRaw(null);
+      emitRaw({ t: 'MESSAGE_UPDATE', d: null });
+      emitRaw({ t: 'MESSAGE_UPDATE', d: 'not-an-object' });
 
       await vi.advanceTimersByTimeAsync(5_000);
       expect(mockReportEditedMessages).not.toHaveBeenCalled();
@@ -305,6 +307,145 @@ describe('registerMessageEditReporter', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(mockReportEditedMessages).toHaveBeenCalledTimes(2);
       handle.stop();
+    });
+
+    it('skips scheduling a young unmatched retry when a newer edit arrived while the first request was in flight', async () => {
+      const youngId = sfOffset(-20_000);
+      let resolveFirst: ((value: ReturnType<typeof okResponse>) => void) | undefined;
+      mockReportEditedMessages
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockResolvedValueOnce(okResponse({ updated: 1 }));
+
+      const { client, emitRaw } = createFakeClient();
+      const handle = registerMessageEditReporter(client);
+
+      emitRaw(editPacket(CHANNEL_A, youngId, 'older text'));
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
+
+      // Newer edit arrives while the first request is still pending.
+      emitRaw(editPacket(CHANNEL_A, youngId, 'newer text'));
+
+      resolveFirst?.(okResponse({ unmatched: [youngId] }));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Advance past both batch flush (1s) and unmatched retry delay (10s):
+      // only 'newer text' is sent, never a late retry of 'older text'.
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.UNMATCHED_RETRY_DELAY_MS + 1_000);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(2);
+      expect(mockReportEditedMessages).toHaveBeenLastCalledWith({
+        channelId: CHANNEL_A,
+        edits: [{ discordMessageId: youngId, content: 'newer text' }],
+      });
+      handle.stop();
+    });
+
+    it('skips resending stale content on 5xx retry backoff once a newer edit supersedes it', async () => {
+      const id = sfOffset(-120_000);
+      mockReportEditedMessages
+        .mockResolvedValueOnce({ ok: false, kind: 'http', status: 503, error: 'unavailable' })
+        .mockResolvedValueOnce(okResponse({ updated: 1 }));
+
+      const { client, emitRaw } = createFakeClient();
+      const handle = registerMessageEditReporter(client);
+
+      emitRaw(editPacket(CHANNEL_A, id, 'older text'));
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
+
+      // Newer edit arrives during the 500ms retry backoff of batch 1.
+      emitRaw(editPacket(CHANNEL_A, id, 'newer text'));
+      await vi.advanceTimersByTimeAsync(500);
+      // Batch 1 retry saw its id superseded and skipped the HTTP call.
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(2);
+      expect(mockReportEditedMessages).toHaveBeenLastCalledWith({
+        channelId: CHANNEL_A,
+        edits: [{ discordMessageId: id, content: 'newer text' }],
+      });
+      handle.stop();
+    });
+
+    it('serializes overlapping batches per channel so an earlier batch finishes before a later one sends', async () => {
+      const id1 = sfOffset(-120_000);
+      const id2 = sfOffset(-119_000);
+      let resolveFirst: ((value: ReturnType<typeof okResponse>) => void) | undefined;
+      mockReportEditedMessages
+        .mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockResolvedValueOnce(okResponse({ updated: 1 }));
+
+      const { client, emitRaw } = createFakeClient();
+      const handle = registerMessageEditReporter(client);
+
+      emitRaw(editPacket(CHANNEL_A, id1, 'first'));
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
+
+      // Second batch flushes while first request is still pending.
+      emitRaw(editPacket(CHANNEL_A, id2, 'second'));
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
+
+      // Once first settles, second runs immediately in order.
+      resolveFirst?.(okResponse({ updated: 1 }));
+      await vi.waitFor(() => {
+        expect(mockReportEditedMessages).toHaveBeenCalledTimes(2);
+      });
+      expect(mockReportEditedMessages).toHaveBeenNthCalledWith(1, {
+        channelId: CHANNEL_A,
+        edits: [{ discordMessageId: id1, content: 'first' }],
+      });
+      expect(mockReportEditedMessages).toHaveBeenNthCalledWith(2, {
+        channelId: CHANNEL_A,
+        edits: [{ discordMessageId: id2, content: 'second' }],
+      });
+      handle.stop();
+    });
+
+    it('catches and logs unexpected rejections from reportEditedMessages', async () => {
+      mockReportEditedMessages.mockRejectedValueOnce(new Error('socket exploded'));
+
+      const { client, emitRaw } = createFakeClient();
+      const handle = registerMessageEditReporter(client);
+
+      emitRaw(editPacket(CHANNEL_A, sfOffset(-120_000), 'boom'));
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ channelId: CHANNEL_A, count: 1 }),
+        'Unexpected error reporting edited messages to gateway'
+      );
+      handle.stop();
+    });
+
+    it('cancels a sleeping unmatched retry when stop() is called', async () => {
+      const youngId = sfOffset(-20_000);
+      mockReportEditedMessages.mockResolvedValueOnce(okResponse({ unmatched: [youngId] }));
+
+      const { client, emitRaw } = createFakeClient();
+      const handle = registerMessageEditReporter(client);
+
+      emitRaw(editPacket(CHANNEL_A, youngId, 'young edit'));
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.BATCH_FLUSH_MS);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
+
+      handle.stop();
+      await vi.advanceTimersByTimeAsync(MESSAGE_EDIT_LIMITS.UNMATCHED_RETRY_DELAY_MS + 1_000);
+      expect(mockReportEditedMessages).toHaveBeenCalledTimes(1);
     });
   });
 });
