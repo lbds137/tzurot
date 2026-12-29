@@ -1,4 +1,6 @@
+import { Writable } from 'node:stream';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createLogger } from '@tzurot/common-types/utils/logger';
 import {
   buildVoxtralSpeechBody,
   buildVoxtralVoiceCreateBody,
@@ -13,6 +15,22 @@ import {
   MistralTimeoutError,
   MISTRAL_MAX_REFERENCE_AUDIO_SEC,
 } from './MistralTtsClient.js';
+import { MISTRAL_ERROR_LIMITS } from './mistralErrorFormatting.js';
+
+const SECRET_MARKER = 'SECRET_MARKER_1993';
+
+function serializeViaPino(err: unknown): string {
+  const lines: string[] = [];
+  const destination = new Writable({
+    write(chunk: Buffer, _encoding: string, callback: () => void) {
+      lines.push(chunk.toString().trim());
+      callback();
+    },
+  });
+  const testLogger = createLogger('test', { destination });
+  testLogger.error({ err }, 'mistral error test');
+  return lines.join('\n');
+}
 
 // We mock global fetch directly — MistralTtsClient uses it without an HTTP
 // client wrapper, so this is the simplest seam.
@@ -27,20 +45,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function jsonResponse(status: number, body: unknown): globalThis.Response {
+function jsonResponse(status: number, body: unknown, statusText = ''): globalThis.Response {
   return {
     ok: status >= 200 && status < 300,
     status,
+    statusText,
     text: async () => JSON.stringify(body),
     json: async () => body,
     headers: new Headers(),
   } as unknown as globalThis.Response;
 }
 
-function textResponse(status: number, body: string): globalThis.Response {
+function textResponse(status: number, body: string, statusText = ''): globalThis.Response {
   return {
     ok: status >= 200 && status < 300,
     status,
+    statusText,
     text: async () => body,
     json: async () => {
       throw new SyntaxError('not json');
@@ -514,6 +534,74 @@ describe('MistralApiError', () => {
     expect(new MistralApiError(400, '').isTransient).toBe(false);
     expect(new MistralApiError(404, '').isTransient).toBe(false);
   });
+
+  it('excludes raw non-JSON body from Pino output while preserving statusText and non-enumerable detail', async () => {
+    const rawBody = `<html>${SECRET_MARKER}</html>`;
+    mockFetch.mockResolvedValueOnce(textResponse(502, rawBody, 'Bad Gateway'));
+
+    const err = (await mistralTTS({ text: 'x', voiceId: 'v', apiKey: 'test-key' }).catch(
+      e => e
+    )) as MistralApiError;
+    expect(err).toBeInstanceOf(MistralApiError);
+    expect(Object.getOwnPropertyDescriptor(err, 'detail')?.enumerable).toBe(false);
+    expect(Object.keys(err)).not.toContain('detail');
+    expect(err.detail).toBe(rawBody);
+
+    const logged = serializeViaPino(err);
+    expect(logged).toContain('502');
+    expect(logged).toContain('Bad Gateway');
+    expect(logged).not.toContain(SECRET_MARKER);
+  });
+
+  it('excludes extra JSON keys, FastAPI input, and overlong message tails from Pino output', () => {
+    const extraKeysErr = new MistralApiError(
+      400,
+      JSON.stringify({
+        type: 'invalid_request',
+        message: 'Bad parameter',
+        extra: SECRET_MARKER,
+      })
+    );
+    const extraLogged = serializeViaPino(extraKeysErr);
+    expect(extraLogged).toContain('400');
+    expect(extraLogged).toContain('invalid_request: Bad parameter');
+    expect(extraLogged).not.toContain(SECRET_MARKER);
+    expect(Object.getOwnPropertyDescriptor(extraKeysErr, 'detail')?.enumerable).toBe(false);
+    expect(Object.keys(extraKeysErr)).not.toContain('detail');
+    expect(extraKeysErr.detail).toContain(SECRET_MARKER);
+
+    const fastApiErr = new MistralApiError(
+      422,
+      JSON.stringify({
+        detail: [
+          {
+            type: 'string_too_long',
+            msg: 'Too long',
+            input: SECRET_MARKER,
+            ctx: { raw: SECRET_MARKER },
+          },
+        ],
+      })
+    );
+    const fastApiLogged = serializeViaPino(fastApiErr);
+    expect(fastApiLogged).toContain('422');
+    expect(fastApiLogged).toContain('string_too_long: Too long');
+    expect(fastApiLogged).not.toContain(SECRET_MARKER);
+    expect(fastApiErr.detail).toContain(SECRET_MARKER);
+
+    const overlongErr = new MistralApiError(
+      500,
+      JSON.stringify({
+        type: 'server_error',
+        message: `${'m'.repeat(MISTRAL_ERROR_LIMITS.MAX_MESSAGE_LENGTH + 20)}${SECRET_MARKER}`,
+      })
+    );
+    const overlongLogged = serializeViaPino(overlongErr);
+    expect(overlongLogged).toContain('500');
+    expect(overlongLogged).toContain('server_error');
+    expect(overlongLogged).not.toContain(SECRET_MARKER);
+    expect(overlongErr.detail).toContain(SECRET_MARKER);
+  });
 });
 
 // ===== MistralResponseShapeError ============================================
@@ -523,8 +611,10 @@ describe('MistralResponseShapeError', () => {
     const err = new MistralResponseShapeError('/v1/audio/speech', 'audio_data');
     expect(err.endpoint).toBe('/v1/audio/speech');
     expect(err.missingField).toBe('audio_data');
-    expect(err.message).toMatch(/\/v1\/audio\/speech/);
-    expect(err.message).toMatch(/missing audio_data/);
+    expect(err.responseKeys).toEqual([]);
+    expect(err.message).toBe(
+      'Mistral /v1/audio/speech returned malformed response body: missing audio_data'
+    );
   });
 
   it('flags as transient (response shape may stabilize on retry)', () => {
@@ -535,6 +625,81 @@ describe('MistralResponseShapeError', () => {
     const shape = new MistralResponseShapeError('/v1/audio/speech', 'audio_data');
     expect(shape).toBeInstanceOf(MistralResponseShapeError);
     expect(shape).not.toBeInstanceOf(MistralApiError);
+  });
+
+  it('summarizes object keys and non-object 2xx shapes across endpoints without leaking values into Pino output', async () => {
+    const endpoints: {
+      name: string;
+      endpoint: string;
+      missingField: string;
+      call: () => Promise<unknown>;
+    }[] = [
+      {
+        name: 'mistralTTS',
+        endpoint: '/v1/audio/speech',
+        missingField: 'audio_data',
+        call: () => mistralTTS({ text: 'x', voiceId: 'v', apiKey: 'test-key' }),
+      },
+      {
+        name: 'mistralCloneVoice',
+        endpoint: '/v1/audio/voices',
+        missingField: 'id',
+        call: () =>
+          mistralCloneVoice({
+            name: 'x',
+            audioBuffer: Buffer.from([0]),
+            contentType: 'audio/wav',
+            apiKey: 'test-key',
+          }),
+      },
+      {
+        name: 'mistralListVoices',
+        endpoint: '/v1/audio/voices',
+        missingField: 'items',
+        call: () => mistralListVoices('test-key'),
+      },
+    ];
+
+    const malformedBodies: { payload: unknown; expectedSummary: string; expectedKeys: string[] }[] =
+      [
+        {
+          payload: { unexpected: SECRET_MARKER },
+          expectedSummary: 'keys: unexpected',
+          expectedKeys: ['unexpected'],
+        },
+        {
+          payload: [SECRET_MARKER],
+          expectedSummary: 'non-object: array',
+          expectedKeys: [],
+        },
+        {
+          payload: SECRET_MARKER,
+          expectedSummary: 'non-object: string',
+          expectedKeys: [],
+        },
+        {
+          payload: null,
+          expectedSummary: 'non-object: null',
+          expectedKeys: [],
+        },
+      ];
+
+    for (const ep of endpoints) {
+      for (const { payload, expectedSummary, expectedKeys } of malformedBodies) {
+        mockFetch.mockResolvedValueOnce(jsonResponse(200, payload));
+        const err = (await ep.call().catch(e => e)) as MistralResponseShapeError;
+        expect(err).toBeInstanceOf(MistralResponseShapeError);
+        expect(err.endpoint).toBe(ep.endpoint);
+        expect(err.missingField).toBe(ep.missingField);
+        expect(err.responseKeys).toEqual(expectedKeys);
+
+        const logged = serializeViaPino(err);
+        expect(logged).toContain(ep.endpoint);
+        expect(logged).toContain(ep.missingField);
+        expect(logged).toContain(expectedSummary);
+        expect(logged).not.toContain(SECRET_MARKER);
+      }
+    }
   });
 });
 
@@ -595,5 +760,29 @@ describe('MistralGuardrailError', () => {
     expect(Object.keys(err)).toContain('code');
     expect(Object.keys(err)).toContain('userNotice');
     expect(err.detail).toBe('{"code":1920}');
+  });
+
+  it('excludes raw guardrail body and overlong string code from Pino output', async () => {
+    const overlongCode = `${'c'.repeat(MISTRAL_ERROR_LIMITS.MAX_TYPE_LENGTH + 5)}${SECRET_MARKER}`;
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(403, {
+        object: 'error',
+        type: 'guardrail_violation',
+        message: `Blocked text: ${SECRET_MARKER}`,
+        code: overlongCode,
+      })
+    );
+
+    const err = (await mistralTTS({ text: 'x', voiceId: 'v', apiKey: 'test-key' }).catch(
+      e => e
+    )) as MistralGuardrailError;
+    expect(err).toBeInstanceOf(MistralGuardrailError);
+    expect(err.code).toBe(1920);
+    expect(Object.getOwnPropertyDescriptor(err, 'detail')?.enumerable).toBe(false);
+    expect(err.detail).toContain(SECRET_MARKER);
+
+    const logged = serializeViaPino(err);
+    expect(logged).toContain('1920');
+    expect(logged).not.toContain(SECRET_MARKER);
   });
 });

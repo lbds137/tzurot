@@ -15,16 +15,21 @@
  *     Response:    application/json with `{ text: string }`
  *
  * Error model mirrors {@link MistralTtsClient}:
- *   - 401/403 → MistralApiError (caller treats as auth/key issue, no retry)
- *   - 429/5xx → MistralApiError (caller's retry policy decides — see
+ *   - 401/403 → MistralSttApiError (caller treats as auth/key issue, no retry)
+ *   - 429/5xx → MistralSttApiError (caller's retry policy decides — see
  *     `isTransientMistralError` in AudioProcessor)
- *   - Network/abort → MistralTimeoutError (transient by definition)
- *   - Malformed response → MistralResponseShapeError
+ *   - Network/abort → MistralSttTimeoutError (transient by definition)
+ *   - Malformed response → MistralSttResponseShapeError
  */
 
 import { AI_ENDPOINTS } from '@tzurot/common-types/constants/ai';
 import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import {
+  defineNonEnumerableDetail,
+  describeResponseShape,
+  summarizeMistralErrorBody,
+} from './mistralErrorFormatting.js';
 
 const logger = createLogger('MistralSttClient');
 
@@ -82,13 +87,21 @@ export class MistralSttTimeoutError extends TimeoutError {
 
 export class MistralSttApiError extends Error {
   readonly status: number;
-  readonly detail: string;
+  /** Raw response body text, kept non-enumerable so the shared `err`
+   *  serializer (`extractEnumerableProps`) omits it from `{ err }` logs
+   *  (pinned in `MistralSttClient.test.ts`). */
+  declare readonly detail: string;
 
-  constructor(status: number, detail: string) {
-    super(`Mistral STT API error (${status}): ${detail}`);
+  constructor(status: number, detail: string, statusText?: string) {
+    const summary = summarizeMistralErrorBody(detail, statusText);
+    super(
+      summary !== undefined
+        ? `Mistral STT API error (${status}): ${summary}`
+        : `Mistral STT API error (${status})`
+    );
     this.name = 'MistralSttApiError';
     this.status = status;
-    this.detail = detail;
+    defineNonEnumerableDetail(this, detail);
     Object.setPrototypeOf(this, MistralSttApiError.prototype);
   }
 
@@ -105,12 +118,17 @@ export class MistralSttApiError extends Error {
 }
 
 export class MistralSttResponseShapeError extends Error {
-  readonly body: unknown;
+  readonly responseKeys: readonly string[];
 
-  constructor(message: string, body: unknown) {
-    super(`Mistral STT response shape: ${message}`);
+  constructor(message: string, body?: unknown) {
+    const shape = body !== undefined ? describeResponseShape(body) : undefined;
+    super(
+      shape !== undefined
+        ? `Mistral STT response shape: ${message} (${shape.summary})`
+        : `Mistral STT response shape: ${message}`
+    );
     this.name = 'MistralSttResponseShapeError';
-    this.body = body;
+    this.responseKeys = shape?.keys ?? [];
     Object.setPrototypeOf(this, MistralSttResponseShapeError.prototype);
   }
 }
@@ -174,13 +192,18 @@ export async function mistralTranscribeAudio(opts: MistralSTTOptions): Promise<M
   }
 
   if (!response.ok) {
-    throw new MistralSttApiError(response.status, await readResponseError(response));
+    throw new MistralSttApiError(
+      response.status,
+      await readResponseError(response),
+      response.statusText
+    );
   }
 
-  const json = await response.json();
+  const json: unknown = await response.json();
   if (
     typeof json !== 'object' ||
     json === null ||
+    Array.isArray(json) ||
     typeof (json as { text?: unknown }).text !== 'string'
   ) {
     throw new MistralSttResponseShapeError('missing or non-string `text` field', json);

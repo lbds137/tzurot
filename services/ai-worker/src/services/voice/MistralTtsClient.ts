@@ -31,6 +31,12 @@
 import { AI_ENDPOINTS } from '@tzurot/common-types/constants/ai';
 import { TimeoutError } from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import {
+  defineNonEnumerableDetail,
+  describeResponseShape,
+  MISTRAL_ERROR_LIMITS,
+  summarizeMistralErrorBody,
+} from './mistralErrorFormatting.js';
 
 const logger = createLogger('MistralTtsClient');
 
@@ -114,13 +120,21 @@ export class MistralTimeoutError extends TimeoutError {
 
 export class MistralApiError extends Error {
   readonly status: number;
-  readonly detail: string;
+  /** Raw response body text, kept non-enumerable so the shared `err`
+   *  serializer (`extractEnumerableProps`) omits it from `{ err }` logs
+   *  (pinned in `MistralTtsClient.test.ts`). */
+  declare readonly detail: string;
 
-  constructor(status: number, detail: string) {
-    super(`Mistral API error (${status}): ${detail}`);
+  constructor(status: number, detail: string, statusText?: string) {
+    const summary = summarizeMistralErrorBody(detail, statusText);
+    super(
+      summary !== undefined
+        ? `Mistral API error (${status}): ${summary}`
+        : `Mistral API error (${status})`
+    );
     this.name = 'MistralApiError';
     this.status = status;
-    this.detail = detail;
+    defineNonEnumerableDetail(this, detail);
     Object.setPrototypeOf(this, MistralApiError.prototype);
   }
 
@@ -150,14 +164,17 @@ export class MistralApiError extends Error {
 export class MistralResponseShapeError extends Error {
   readonly endpoint: string;
   readonly missingField: string;
+  readonly responseKeys: readonly string[];
 
-  constructor(endpoint: string, missingField: string, detail?: string) {
+  constructor(endpoint: string, missingField: string, body?: unknown) {
+    const shape = body !== undefined ? describeResponseShape(body) : undefined;
     super(
-      `Mistral ${endpoint} returned malformed response body: missing ${missingField}${detail !== undefined ? ` — ${detail}` : ''}`
+      `Mistral ${endpoint} returned malformed response body: missing ${missingField}${shape !== undefined ? ` (${shape.summary})` : ''}`
     );
     this.name = 'MistralResponseShapeError';
     this.endpoint = endpoint;
     this.missingField = missingField;
+    this.responseKeys = shape?.keys ?? [];
     Object.setPrototypeOf(this, MistralResponseShapeError.prototype);
   }
 
@@ -275,12 +292,7 @@ export class MistralGuardrailError extends Error {
     super(`Mistral guardrail violation (code ${code})`);
     this.name = 'MistralGuardrailError';
     this.code = code;
-    Object.defineProperty(this, 'detail', {
-      value: detail,
-      enumerable: false,
-      writable: false,
-      configurable: false,
-    });
+    defineNonEnumerableDetail(this, detail);
     this.userNotice = `Mistral refused to voice this reply under its guardrail policy (code ${code})`;
     Object.setPrototypeOf(this, MistralGuardrailError.prototype);
   }
@@ -428,7 +440,13 @@ function parseGuardrailBody(detail: string): { code: number | string | undefined
     return null;
   }
   const code = record.code;
-  return { code: typeof code === 'number' || typeof code === 'string' ? code : undefined };
+  let sanitizedCode: number | string | undefined;
+  if (typeof code === 'number') {
+    sanitizedCode = Number.isFinite(code) ? code : undefined;
+  } else if (typeof code === 'string') {
+    sanitizedCode = code.length <= MISTRAL_ERROR_LIMITS.MAX_TYPE_LENGTH ? code : undefined;
+  }
+  return { code: sanitizedCode };
 }
 
 /** Classify a non-ok Mistral response into the right error type. Isolated so
@@ -444,7 +462,21 @@ async function mistralErrorFromResponse(
       return new MistralGuardrailError(detail, guardrailBody.code);
     }
   }
-  return new MistralApiError(response.status, detail);
+  return new MistralApiError(response.status, detail, response.statusText);
+}
+
+const VOICES_ENDPOINT = '/v1/audio/voices';
+const SPEECH_ENDPOINT = '/v1/audio/speech';
+
+function requireJsonObject(
+  json: unknown,
+  endpoint: string,
+  missingField: string
+): Record<string, unknown> {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    throw new MistralResponseShapeError(endpoint, missingField, json);
+  }
+  return json as Record<string, unknown>;
 }
 
 // ============================================================================
@@ -473,12 +505,13 @@ export async function mistralTTS(opts: MistralTTSOptions): Promise<MistralTTSRes
     throw await mistralErrorFromResponse(response);
   }
 
-  const json = (await response.json()) as { audio_data?: string };
-  if (typeof json.audio_data !== 'string' || json.audio_data.length === 0) {
-    throw new MistralResponseShapeError('/v1/audio/speech', 'audio_data');
+  const json: unknown = await response.json();
+  const record = requireJsonObject(json, SPEECH_ENDPOINT, 'audio_data');
+  if (typeof record.audio_data !== 'string' || record.audio_data.length === 0) {
+    throw new MistralResponseShapeError(SPEECH_ENDPOINT, 'audio_data', json);
   }
 
-  const audioBuffer = Buffer.from(json.audio_data, 'base64');
+  const audioBuffer = Buffer.from(record.audio_data, 'base64');
   logger.debug(
     { voiceId: opts.voiceId, charCount: opts.text.length, audioBytes: audioBuffer.length },
     'Mistral TTS synthesized'
@@ -511,17 +544,18 @@ export async function mistralCloneVoice(opts: MistralCloneOptions): Promise<Mist
     throw await mistralErrorFromResponse(response);
   }
 
-  const json = (await response.json()) as { id?: string; name?: string; user_id?: string | null };
-  if (typeof json.id !== 'string' || json.id.length === 0) {
-    throw new MistralResponseShapeError('/v1/audio/voices', 'id');
+  const json: unknown = await response.json();
+  const record = requireJsonObject(json, VOICES_ENDPOINT, 'id');
+  if (typeof record.id !== 'string' || record.id.length === 0) {
+    throw new MistralResponseShapeError(VOICES_ENDPOINT, 'id', json);
   }
 
-  logger.info({ voiceId: json.id, name: opts.name }, 'Mistral voice cloned');
+  logger.info({ voiceId: record.id, name: opts.name }, 'Mistral voice cloned');
 
   return {
-    id: json.id,
-    name: typeof json.name === 'string' ? json.name : opts.name,
-    userId: typeof json.user_id === 'string' ? json.user_id : null,
+    id: record.id,
+    name: typeof record.name === 'string' ? record.name : opts.name,
+    userId: typeof record.user_id === 'string' ? record.user_id : null,
   };
 }
 
@@ -547,14 +581,13 @@ async function fetchVoicesPage(apiKey: string, offset: number): Promise<MistralV
     throw await mistralErrorFromResponse(response);
   }
 
-  const json = (await response.json()) as {
-    items?: { id: string; name: string; user_id: string | null }[];
-  };
-  if (!Array.isArray(json.items)) {
-    throw new MistralResponseShapeError('/v1/audio/voices', 'items');
+  const json: unknown = await response.json();
+  const record = requireJsonObject(json, VOICES_ENDPOINT, 'items');
+  if (!Array.isArray(record.items)) {
+    throw new MistralResponseShapeError(VOICES_ENDPOINT, 'items', json);
   }
 
-  return json.items.map(item => ({
+  return (record.items as { id: string; name: string; user_id: string | null }[]).map(item => ({
     id: item.id,
     name: item.name,
     userId: item.user_id,
