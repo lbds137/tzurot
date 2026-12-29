@@ -95,6 +95,10 @@ vi.mock('../services/recentDaysDigest/recentDaysDigestRetention.js', () => ({
 const mockCleanupOldHistory = vi.hoisted(() => vi.fn());
 const mockCleanupSoftDeletedMessages = vi.hoisted(() => vi.fn());
 const mockEraseForgottenMemories = vi.hoisted(() => vi.fn());
+const mockCleanupExpiredErasedEntitySuppressions = vi.hoisted(() => vi.fn());
+vi.mock('../services/extraction/erasedEntitySuppression.js', () => ({
+  cleanupExpiredErasedEntitySuppressions: mockCleanupExpiredErasedEntitySuppressions,
+}));
 vi.mock('@tzurot/conversation-history', () => ({
   // A regular `function` (not an arrow) so it can be invoked with `new` —
   // returning an object from a constructor call overrides the bound `this`.
@@ -164,6 +168,8 @@ describe('scheduledJobDispatch', () => {
       mock.mockReset();
     }
     mockEraseForgottenMemories.mockReset();
+    mockCleanupExpiredErasedEntitySuppressions.mockReset();
+    mockCleanupExpiredErasedEntitySuppressions.mockResolvedValue({ deletedCount: 0 });
     mockLogger.warn.mockReset();
   });
 
@@ -340,10 +346,12 @@ describe('scheduledJobDispatch', () => {
 
     expect(mockCleanupOldHistory).toHaveBeenCalledTimes(1);
     expect(mockCleanupSoftDeletedMessages).toHaveBeenCalledTimes(1);
+    expect(mockCleanupExpiredErasedEntitySuppressions).toHaveBeenCalledWith(built.deps.prisma);
     expect(result).toEqual({
       oldHistory: 7,
       softDeleted: 2,
       forgottenMemories: { enabled: false, due: 3, erased: 0 },
+      erasedEntitySuppressions: { deletedCount: 0 },
     });
     for (const [label, mock] of Object.entries(ALL_SWEEP_MOCKS)) {
       if (label === 'cleanupOldHistory' || label === 'cleanupSoftDeletedMessages') {

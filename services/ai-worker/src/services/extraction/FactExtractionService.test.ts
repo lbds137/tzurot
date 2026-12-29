@@ -15,6 +15,7 @@ import {
   ExtractionProviderBusyError,
   invokeExtractionModel,
 } from './FactExtractionService.js';
+import { hashErasedEntityName } from '@tzurot/common-types/utils/erasedEntityNames';
 import { generateFactExtractionJobUuid } from '@tzurot/common-types/utils/deterministicUuid';
 import type { FactStore, SimilarFact } from './FactStore.js';
 import type { ExtractionBudget } from './ExtractionBudget.js';
@@ -108,6 +109,7 @@ function makeSetup(options: {
     memory: { findMany: vi.fn().mockResolvedValue(episodes) },
     persona: { findUnique: vi.fn().mockResolvedValue({ ownerId: 'user-uuid-1' }) },
     usageLog: { create: usageCreateMock },
+    erasedEntitySuppression: { findMany: vi.fn().mockResolvedValue([]) },
   } as unknown as PrismaClient;
 
   const commitMock = vi
@@ -1117,6 +1119,40 @@ describe('delay-not-downgrade (provider busy)', () => {
     );
     expect(s.budget.tryConsume).not.toHaveBeenCalled();
     expect(s.usageCreateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops suppressed facts before embedding while still committing the episode stamp', async () => {
+    const salt = '0123456789abcdef0123456789abcdef';
+    const s = makeSetup({});
+    vi.mocked(s.prisma.erasedEntitySuppression.findMany).mockResolvedValue([
+      {
+        id: 'supp-1',
+        salt,
+        nameHashes: [hashErasedEntityName(salt, 'alice')],
+        talkedPersonalityIds: [],
+        erasedAt: new Date('2026-01-15T00:00:00Z'),
+        expiresAt: new Date('2026-04-15T00:00:00Z'),
+      },
+    ]);
+    (
+      s.prisma as unknown as { persona: { findUnique: ReturnType<typeof vi.fn> } }
+    ).persona.findUnique.mockImplementation(async (args: { select?: Record<string, unknown> }) => {
+      if ('owner' in (args.select ?? {})) {
+        return { owner: { username: 'holder', ownedPersonas: [] } };
+      }
+      return { ownerId: 'user-uuid-1' };
+    });
+
+    const written = await s.service.processBatch(job);
+
+    expect(written).toBe(0);
+    expect(s.factStore.embedStatement).not.toHaveBeenCalled();
+    expect(s.commitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryIds: [MEM(1), MEM(2)],
+        facts: [],
+      })
+    );
   });
 });
 

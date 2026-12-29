@@ -41,6 +41,7 @@ function makeTx(overrides: Record<string, unknown> = {}): Record<string, unknown
     },
     llmDiagnosticLog: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
     commandEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+    erasedEntitySuppression: { create: vi.fn().mockResolvedValue({ id: 'supp-1' }) },
     retentionPurgeLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
     ...overrides,
   };
@@ -52,11 +53,16 @@ function makeTx(overrides: Record<string, unknown> = {}): Record<string, unknown
  * Sequencing them explicitly keeps a passing test from depending on one mock
  * value happening to satisfy both.
  */
-function retentionQueryRaw(opts: { eligible: boolean; reach: { personalityId: string }[] }) {
+function retentionQueryRaw(opts: {
+  eligible: boolean;
+  reach: { personalityId: string }[];
+  talked?: { personalityId: string }[];
+}) {
   return vi
     .fn()
     .mockResolvedValueOnce(opts.eligible ? [{ eligible: true }] : [])
-    .mockResolvedValue(opts.reach);
+    .mockResolvedValueOnce(opts.reach)
+    .mockResolvedValue(opts.talked ?? []);
 }
 
 function makePrisma(tx: Record<string, unknown>): PrismaClient {
@@ -224,7 +230,10 @@ describe('AccountDeletionService.deleteAccount', () => {
         findMany: channelSettingsFindMany,
         updateMany: channelSettingsUpdateMany,
       },
-      $queryRaw: vi.fn().mockResolvedValue([{ personalityId: 'x1', otherUsers: 2 }]),
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ personalityId: 'x1', otherUsers: 2 }])
+        .mockResolvedValue([{ personalityId: 'x1' }]),
     });
     const sharedPrisma = makePrisma(sharedTx);
     (sharedPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
@@ -419,5 +428,73 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
     expect(
       (tx.retentionPurgeLog as { create: ReturnType<typeof vi.fn> }).create
     ).not.toHaveBeenCalled();
+  });
+
+  it('records salted name-hash suppression with surviving talked-to characters and no plaintext', async () => {
+    const createSupp = vi.fn().mockResolvedValue({ id: 'supp-1' });
+    const tx = makeTx({
+      personality: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'x1', name: 'Shared', slug: 'shared' },
+          { id: 'z1', name: 'Solo', slug: 'solo' },
+        ]),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ personalityId: 'x1', otherUsers: 2 }])
+        .mockResolvedValue([{ personalityId: 'x1' }]),
+      erasedEntitySuppression: { create: createSupp },
+    });
+    const prisma = makePrisma(tx);
+    (prisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
+
+    await new AccountDeletionService(prisma).deleteAccount('user-1', 'discord-1', 'self-serve');
+
+    expect(createSupp).toHaveBeenCalledTimes(1);
+    const data = createSupp.mock.calls[0][0].data as {
+      salt: string;
+      nameHashes: string[];
+      talkedPersonalityIds: string[];
+      erasedAt: Date;
+      expiresAt: Date;
+    };
+    expect(data.salt).toMatch(/^[0-9a-f]{32}$/);
+    expect(data.nameHashes).toHaveLength(3);
+    expect(data.nameHashes.join(',')).not.toContain('alice');
+    expect(data.nameHashes.join(',')).not.toContain('vee');
+    expect(data.talkedPersonalityIds).toEqual(['x1']);
+    expect(data.expiresAt.getTime() - data.erasedAt.getTime()).toBe(90 * 24 * 60 * 60 * 1000);
+  });
+
+  it('does not record suppression when deletion aborts for superuser or ineligible account', async () => {
+    const superCreate = vi.fn();
+    const superTx = makeTx({
+      user: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ username: 'owner', isSuperuser: true }),
+        delete: vi.fn(),
+      },
+      erasedEntitySuppression: { create: superCreate },
+    });
+    await expect(
+      new AccountDeletionService(makePrisma(superTx)).deleteAccount(
+        'user-1',
+        'discord-1',
+        'self-serve'
+      )
+    ).rejects.toThrow(SuperuserDeletionError);
+    expect(superCreate).not.toHaveBeenCalled();
+
+    const ineligCreate = vi.fn();
+    const ineligTx = makeTx({
+      $queryRaw: retentionQueryRaw({ eligible: false, reach: [] }),
+      erasedEntitySuppression: { create: ineligCreate },
+    });
+    const ineligPrisma = makePrisma(ineligTx);
+    (ineligPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
+    await expect(
+      new AccountDeletionService(ineligPrisma).deleteAccount('user-1', 'discord-1', 'retention')
+    ).rejects.toThrow(RetentionIneligibleError);
+    expect(ineligCreate).not.toHaveBeenCalled();
   });
 });

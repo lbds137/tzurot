@@ -37,6 +37,7 @@ import {
   type ForgottenMemoryEraseGuardConfig,
 } from './forgottenMemoryEraseGuard.js';
 import { runPendingMemorySweep } from './pendingMemorySweep.js';
+import { cleanupExpiredErasedEntitySuppressions } from '../services/extraction/erasedEntitySuppression.js';
 
 const logger = createLogger('scheduledJobDispatch');
 
@@ -74,9 +75,10 @@ async function runConversationRetention(deps: ScheduledJobDeps): Promise<unknown
     enabled: deps.forgottenMemoryEraseConfig.FORGOTTEN_MEMORY_ERASE_ENABLED,
     daysToKeep: CLEANUP_DEFAULTS.DAYS_TO_KEEP_FORGOTTEN_MEMORIES,
   });
+  const erasedEntitySuppressions = await cleanupExpiredErasedEntitySuppressions(deps.prisma);
   // Returned object lands in the worker's `completed` log line — the
   // per-table counts are what make a daily run verifiable in Railway logs.
-  return { oldHistory, softDeleted, forgottenMemories };
+  return { oldHistory, softDeleted, forgottenMemories, erasedEntitySuppressions };
 }
 
 /**
