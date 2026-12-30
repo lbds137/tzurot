@@ -319,14 +319,16 @@ describe('findRowsWithAuthorMetadata', () => {
 
   it('guards both referencedMessages and forwardedFrom in one scan with no created_at lower bound', async () => {
     const ROW_2 = 'a3f1c2d4-0000-4000-8000-000000000002';
+    const ROW_3 = 'a3f1c2d4-0000-4000-8000-000000000003';
     queryRaw.mockResolvedValue([
       { id: ROW_ID, hasQuote: true, hasForward: true },
       { id: ROW_2, hasQuote: false, hasForward: true },
+      { id: ROW_3, hasQuote: true, hasForward: false },
     ]);
 
     const result = await findRowsWithAuthorMetadata(tx, '900000000000000071');
 
-    expect(result).toEqual({ quotingIds: [ROW_ID], forwardedIds: [ROW_ID, ROW_2] });
+    expect(result).toEqual({ quotingIds: [ROW_ID, ROW_3], forwardedIds: [ROW_ID, ROW_2] });
     expect(queryRaw).toHaveBeenCalledTimes(1);
     const [strings, boundQuoteAuthor, boundForwardAuthor] = queryRaw.mock.calls[0] as [
       string[],
