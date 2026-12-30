@@ -1,10 +1,12 @@
 # Tzurot v3 Documentation
 
-**Last Updated:** 2026-07-03
+This directory contains project documentation for using, hosting, and developing Tzurot.
 
-This directory contains all project documentation, organized by lifecycle stage for easy navigation.
+## By Reader
 
-For doc placement, naming, and lifecycle rules, see `.claude/rules/07-documentation.md`.
+- **Use the bot:** [Getting Started](guides/getting-started.md) · [Command Reference](commands.md)
+- **Host the bot:** [Self-Hosting Guide](self-hosting.md) · [Railway Operations Guide](reference/deployment/RAILWAY_OPERATIONS.md)
+- **Understand or change the code:** [Contributing](../CONTRIBUTING.md) · [Architecture](architecture.md) · [Testing Guide](reference/guides/TESTING.md) · [Security Policy](../SECURITY.md)
 
 ## Documentation Structure
 
@@ -65,7 +67,7 @@ Root-level reference files: `DOCUMENTATION_PHILOSOPHY.md` (full rationale and de
 - [`BYOK_MANUAL_TESTING.md`](reference/testing/BYOK_MANUAL_TESTING.md) - BYOK manual testing guide
 - [`MEMORY_EVAL.md`](reference/testing/MEMORY_EVAL.md) - Memory-retrieval eval harness (the memory design's phase gates)
 
-> Local dev setup lives in the root [`README.md`](../README.md) ([Quick Start](../README.md#quick-start) and [Development](../README.md#development) sections), not in this directory.
+> Local development setup lives in [`CONTRIBUTING.md`](../CONTRIBUTING.md#local-development); hosting setup lives in the [Self-Hosting Guide](self-hosting.md).
 
 ### [proposals/](proposals/)
 
@@ -110,8 +112,8 @@ Root-level reference files: `DOCUMENTATION_PHILOSOPHY.md` (full rationale and de
 **Starting Development:**
 
 1. [Self-Hosting Guide](self-hosting.md) — Nothing to a character replying in Discord
-2. [Quick Start (root README)](../README.md#quick-start)
-3. [Architecture Overview](reference/architecture/ARCHITECTURE_DECISIONS.md)
+2. [Contributing](../CONTRIBUTING.md) — Repository layout, local containers, and test tiers
+3. [Architecture Overview](architecture.md) — Services, data stores, and integrations
 4. [Operations Guide](reference/deployment/RAILWAY_OPERATIONS.md)
 
 **Understanding the System:**
@@ -131,7 +133,9 @@ Root-level reference files: `DOCUMENTATION_PHILOSOPHY.md` (full rationale and de
 
 These docs remain in the project root for visibility:
 
-- `README.md` - Project overview and quick start
+- `README.md` - Project overview and entry points
+- `CONTRIBUTING.md` - Repository layout, local setup, and test tiers
+- `SECURITY.md` - Security vulnerability reporting policy
 - `CLAUDE.md` - Claude Code instructions
 - `CURRENT.md` - Current work status and session context
 

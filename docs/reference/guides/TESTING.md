@@ -924,7 +924,7 @@ These recommendations were developed with MCP council consultation (Gemini) anal
 
 ## Examples
 
-See [personalityMentionParser.test.ts](../../services/bot-client/src/utils/personalityMentionParser.test.ts) for a complete example demonstrating:
+See [personalityMentionParser.test.ts](../../../services/bot-client/src/utils/personalityMentionParser.test.ts) for a complete example demonstrating:
 
 - Mocking dependencies
 - Testing behavior vs implementation
@@ -990,4 +990,4 @@ See [personalityMentionParser.test.ts](../../services/bot-client/src/utils/perso
 
 - [Vitest Documentation](https://vitest.dev/)
 - [Testing Best Practices](https://testingjavascript.com/)
-- [Example: personalityMentionParser.test.ts](../../services/bot-client/src/utils/personalityMentionParser.test.ts)
+- [Example: personalityMentionParser.test.ts](../../../services/bot-client/src/utils/personalityMentionParser.test.ts)

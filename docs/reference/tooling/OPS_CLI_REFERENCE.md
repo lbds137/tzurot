@@ -45,7 +45,7 @@ pnpm ops run --env <env> <command> [args...]
 
 **Wrapped-command flags need the `--` separator**: cac rejects any bare dash-flag in the command part (`--dry-run`, even `-c`) with an unknown-option error — that error is deliberate (silently stripping a `--dry-run` would run a destructive script for real). Everything after `--` passes through to the wrapped command untouched.
 
-**`--with NAME[,NAME]` injects extra Railway variables**: it reads each named variable from the Railway environment's SHARED (project) tier and injects it into the wrapped command's environment alongside `DATABASE_URL`. Values are never printed — only the injected variable NAMES are echoed (`injected: DATABASE_URL, ...`). Requires `--env dev` or `--env prod` (there is no Railway environment to read from for `--env local`), and needs `TZUROT_RAILWAY_API_TOKEN_DEV` / `TZUROT_RAILWAY_API_TOKEN_PROD` set in the local `.env` — that is what the variable read authenticates with.
+**`--with NAME[,NAME]` injects extra Railway variables**: it reads each named variable from the Railway environment's SHARED (project) tier (not a service's own variables) and injects it into the wrapped command's environment alongside `DATABASE_URL`. Values are never printed — only the injected variable NAMES are echoed (`injected: DATABASE_URL, ...`). Requires `--env dev` or `--env prod` (there is no Railway environment to read from for `--env local`), and needs `TZUROT_RAILWAY_API_TOKEN_DEV` / `TZUROT_RAILWAY_API_TOKEN_PROD` set in the local `.env` — that is what the variable read authenticates with.
 
 **When to use:** One-off scripts that need database access without adding dedicated ops commands.
 

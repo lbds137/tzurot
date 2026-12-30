@@ -1,6 +1,5 @@
 # Railway Operations Guide
 
-**Last Updated**: 2026-04-20
 **Purpose**: Operational guide for deploying and managing Tzurot v3 on Railway
 
 > **For CLI command syntax**: See `docs/reference/RAILWAY_CLI_REFERENCE.md`
@@ -22,13 +21,15 @@
 
 ## Architecture Overview
 
-Tzurot v3 is a monorepo with 3 microservices deployed to Railway:
+Tzurot v3 is a monorepo with up to 5 services deployed to Railway:
 
-| Service         | Purpose                       | Port |
-| --------------- | ----------------------------- | ---- |
-| **bot-client**  | Discord bot (Discord.js)      | -    |
-| **api-gateway** | HTTP API (Express)            | 3000 |
-| **ai-worker**   | AI processing + vector memory | 3001 |
+| Service            | Purpose                               | Port |
+| ------------------ | ------------------------------------- | ---- |
+| **bot-client**     | Discord bot (Discord.js)              | -    |
+| **api-gateway**    | HTTP API (Express)                    | 3000 |
+| **ai-worker**      | AI processing + vector memory         | 3001 |
+| **voice-engine**   | Optional self-hosted STT/TTS (Python) | 8000 |
+| **tzurot-website** | Static site for `tzurot.org` (Astro)  | -    |
 
 ### Required Railway Services
 
@@ -340,6 +341,10 @@ Each service has a **Watch Paths** config (Railway dashboard → service → Set
 | `ai-worker`      | `packages/**`, `services/ai-worker/**`, + same root files                                                                                              |
 | `voice-engine`   | `services/voice-engine/**` only (standalone Python/FastAPI service; no Node-workspace deps; Dockerfile path set explicitly)                            |
 | `tzurot-website` | `services/website/**`, `docs/legal/**`, `docs/guides/**`, `docs/commands.md`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.dockerignore` |
+
+### Long probes on the dev voice-engine
+
+Railway's serverless setting stops the container after 10 minutes without outside HTTP traffic. A process running inside it does not count, and neither does a `curl` to localhost, so a long model download or benchmark dies halfway. Before such a session, ask the owner to switch serverless off for the dev voice-engine in the Railway dashboard, and to switch it on again afterwards.
 
 **Design intent — `packages/**`is deliberately broad.** The three Node services watch _all_ workspace packages rather than enumerating their exact runtime deps. This trades occasional unnecessary redeploys (e.g. a`packages/tooling`change redeploys all three even though none use it at runtime) for **never running stale code**. Erring broad is the correct defensive posture: the alternative — enumerating exact per-service package deps — is fragile and is precisely what caused the bot-client`@tzurot/clients`crash class (a _missing_ dependency reference). Because`packages/**` is broad, **extracting a new workspace package needs no watch-path change\*\* — it's covered automatically.
 

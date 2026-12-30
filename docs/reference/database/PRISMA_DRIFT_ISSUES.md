@@ -275,5 +275,5 @@ When creating new indexes that Prisma can't represent:
 
 - [Prisma PostgreSQL Extensions](https://www.prisma.io/docs/concepts/database-connectors/postgresql#postgresql-extensions)
 - [pgvector GitHub](https://github.com/pgvector/pgvector)
-- [tzurot-db-vector skill](.claude/skills/tzurot-db-vector/SKILL.md) - Database patterns including vector operations
+- [tzurot-db-vector skill](../../../.claude/skills/tzurot-db-vector/SKILL.md) - Database patterns including vector operations
 - `prisma/drift-ignore.json` - Machine-readable drift configuration

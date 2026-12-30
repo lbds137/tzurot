@@ -61,6 +61,8 @@ All guards hard-fail on findings. `guard:workflow-sync` covers ONLY `claude-code
 
 **After editing any hook, run its probe** — `guard:hook-probes` is the backstop, not the loop. Registry: `packages/tooling/src/dev/check-hook-probes-registry.ts`, bidirectional over `.claude/hooks/*.sh` AND `.husky/`. `develop-code-commit-guard.probe.sh` needs local `develop` and `main` branches (`git fetch origin develop:develop` on a fresh clone). A probe for a self-referential guard keeps its trigger pattern in the probe file as fixture data fed on stdin, never in the invoking command line.
 
+While `removed-identifier-sweep.probe.sh` runs, its throwaway worktrees under `/tmp/tmp.*` can hold a branch, and `git switch` fails with "already used by worktree at /tmp/tmp…". Wait for the probe to end and try again. Don't remove the path: it may belong to a live run.
+
 `pnpm ops lines:check` keeps the instruction surfaces (`.claude/rules`
 total — path-scoped ones included, `CURRENT.md`, `.claude/skills`
 bodies) within their LINE and BYTE budgets, and holds `CLAUDE.md` +
