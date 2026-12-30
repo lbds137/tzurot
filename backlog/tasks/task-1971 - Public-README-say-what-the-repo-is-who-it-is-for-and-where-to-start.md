@@ -1,11 +1,10 @@
 ---
 id: TASK-1971
 title: 'Public README: say what the repo is, who it is for, and where to start'
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-27T15:15:25Z'
-updated_date: '2026-12-30T08:29:01Z'
+updated_date: '2026-12-30T10:46:06Z'
 labels:
   - area:docs
   - size:M
