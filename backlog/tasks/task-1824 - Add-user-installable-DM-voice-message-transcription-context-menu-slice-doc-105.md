@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-21T02:49:16Z'
-updated_date: '2026-12-30T05:10:50Z'
+updated_date: '2026-12-30T06:10:19Z'
 labels:
   - area:voice
   - size:M
@@ -61,5 +61,7 @@ Lila's verbatim approved Privacy Policy wording (2026-12-29, picked "Yes, use th
 - Railway `development` `bot-client` deployed cleanly (`cb587008`, `2026-12-30 00:07 EST`).
 - Remaining before close-out: enable Discord User Install on the **dev bot only** (blocked from agent by `agy-command-guard` on `railway variables`; handed safe one-shot dev-only command to owner/Deck), owner dev DM try-out, and explicit owner yes for solo prod release (`develop → main`).
 - Privacy policy review note (PR #3195 round 2 #3): `"Discord sends the bot only that one message; the bot cannot read the rest of the conversation."` is inexact in servers where Tzurot is also guild-installed (verbatim text left untouched; flagged to Deck/owner for optional qualifier e.g. `"in DMs and servers the bot isn't in"`).
-- Follow-up abuse-alert card filed as `TASK-2022` (switches the 60/hr command limit from refuse to flag when it ships).
+- Follow-up abuse-alert card filed as `TASK-2022` (updated 2026-12-30: the installable command keeps its 60/hr refusal for good).
+
+2026-12-30 (dev DM check PASSED — relayed by Deck 00:35 EST): Lila tested `"Transcribe Voice Message"` on the dev bot in a real DM. Fresh transcriptions appeared in the bot log at 00:27, 00:30, and 00:34 local with no failure (the 00:34 run was after Lila ticked age-restricted labels on the test app). Dev DM check AC is met. Production release (`develop → main`) still waits for Lila's explicit yes (Deck asks after 08:00). Age-restricted label decision for the prod app filed as `TASK-2023`.
 <!-- SECTION:NOTES:END -->
