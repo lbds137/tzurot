@@ -21,6 +21,7 @@ const {
   mockClearForwardedOriginByAuthor,
   mockCutQuotesFromMemories,
   mockClearDigestsUsingRows,
+  mockLoggerError,
 } = vi.hoisted(() => ({
   mockFindRowsWithAuthorMetadata: vi.fn(),
   mockLockHistoryRows: vi.fn(),
@@ -29,6 +30,7 @@ const {
   mockClearForwardedOriginByAuthor: vi.fn(),
   mockCutQuotesFromMemories: vi.fn(),
   mockClearDigestsUsingRows: vi.fn(),
+  mockLoggerError: vi.fn(),
 }));
 
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -37,7 +39,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
   );
   return {
     ...actual,
-    createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: mockLoggerError }),
   };
 });
 
@@ -173,6 +175,38 @@ describe('stripAuthorQuotesInTx', () => {
     });
   });
 
+  it('handles quoting-only rows without clearing forwarded origins', async () => {
+    mockFindRowsWithAuthorMetadata.mockResolvedValue({
+      quotingIds: [ROW_1],
+      forwardedIds: [],
+    });
+    const loadedRows = [
+      {
+        id: ROW_1,
+        channelId: 'ch-1',
+        personalityId: PERS_1,
+        personaId: 'persona-1',
+        discordMessageIds: ['d-q1'],
+        quotedReferences: [{ discordMessageId: 'd-a1', storedTexts: ['alice said hi'] }],
+      },
+    ];
+    mockLoadQuotingRowsByAuthor.mockResolvedValue(loadedRows);
+    mockRemoveStoredQuotesByAuthor.mockResolvedValue(1);
+
+    const result = await stripAuthorQuotesInTx(tx, AUTHOR_ID);
+
+    expect(mockLockHistoryRows).toHaveBeenCalledWith(tx, [ROW_1]);
+    expect(mockLoadQuotingRowsByAuthor).toHaveBeenCalledWith(tx, [ROW_1], AUTHOR_ID);
+    expect(mockRemoveStoredQuotesByAuthor).toHaveBeenCalledWith(tx, [ROW_1], AUTHOR_ID);
+    expect(mockClearForwardedOriginByAuthor).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      quotesRemoved: 1,
+      forwardedOriginsCleared: 0,
+      quotingRows: loadedRows,
+      affectedDigestRows: [{ id: ROW_1, personalityId: PERS_1 }],
+    });
+  });
+
   it('propagates pre-commit database errors so the enclosing transaction rolls back', async () => {
     mockFindRowsWithAuthorMetadata.mockResolvedValue({
       quotingIds: [ROW_1],
@@ -203,6 +237,7 @@ describe('cutAuthorQuotesAfterCommit', () => {
   });
 
   it('cuts memories with hooks and clears digests grouped by personalityId', async () => {
+    const ROW_3 = 'a3f1c2d4-0000-4000-8000-000000000003';
     const stripped: StrippedAuthorQuotes = {
       quotesRemoved: 2,
       forwardedOriginsCleared: 0,
@@ -218,6 +253,7 @@ describe('cutAuthorQuotesAfterCommit', () => {
       affectedDigestRows: [
         { id: ROW_1, personalityId: PERS_1 },
         { id: ROW_1, personalityId: PERS_1 },
+        { id: ROW_3, personalityId: PERS_1 },
         { id: ROW_2, personalityId: PERS_2 },
       ],
     };
@@ -231,7 +267,7 @@ describe('cutAuthorQuotesAfterCommit', () => {
     );
     expect(mockClearDigestsUsingRows).toHaveBeenCalledWith(prisma, {
       personalityId: PERS_1,
-      rowIds: [ROW_1],
+      rowIds: [ROW_1, ROW_3],
     });
     expect(mockClearDigestsUsingRows).toHaveBeenCalledWith(prisma, {
       personalityId: PERS_2,
@@ -243,6 +279,21 @@ describe('cutAuthorQuotesAfterCommit', () => {
       lockedSkipped: 0,
       chunkedSkipped: 0,
     });
+  });
+
+  it('skips memory cutting and digest clearing when quotingRows and affectedDigestRows are empty even with hooks', async () => {
+    const stripped: StrippedAuthorQuotes = {
+      quotesRemoved: 0,
+      forwardedOriginsCleared: 0,
+      quotingRows: [],
+      affectedDigestRows: [],
+    };
+
+    const result = await cutAuthorQuotesAfterCommit(prisma, stripped, hooks);
+
+    expect(result).toBeNull();
+    expect(mockCutQuotesFromMemories).not.toHaveBeenCalled();
+    expect(mockClearDigestsUsingRows).not.toHaveBeenCalled();
   });
 
   it('skips memory cutting when hooks are omitted or quotingRows is empty, while still clearing digests', async () => {
@@ -301,5 +352,14 @@ describe('cutAuthorQuotesAfterCommit', () => {
       personalityId: PERS_2,
       rowIds: [ROW_2],
     });
+    expect(mockLoggerError).toHaveBeenCalledTimes(2);
+    expect(mockLoggerError).toHaveBeenCalledWith(
+      expect.anything(),
+      'Failed to cut departing author quotes from memories (non-fatal)'
+    );
+    expect(mockLoggerError).toHaveBeenCalledWith(
+      expect.anything(),
+      'Failed to clear digests after author quote strip (non-fatal)'
+    );
   });
 });
