@@ -667,6 +667,7 @@ CREATE TABLE "user_feedback" (
     "content" VARCHAR(2000) NOT NULL,
     "content_hash" VARCHAR(64) NOT NULL,
     "status" "feedback_status" NOT NULL DEFAULT 'new',
+    "owner_channel_message_id" VARCHAR(30),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "user_feedback_pkey" PRIMARY KEY ("id")
