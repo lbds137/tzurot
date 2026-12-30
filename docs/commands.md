@@ -23,7 +23,7 @@ Complete reference for every `/` command Tzurot exposes in Discord. For a high-l
 
 ## Voice Configuration
 
-TTS + STT provider selection and cloned-voice library lifecycle. Per-character TTS overrides cascade over user defaults; STT is user-scoped (your voice doesn't change per character).
+TTS + STT provider selection and cloned-voice library lifecycle. Per-character TTS overrides cascade over user defaults; STT is user-scoped (your voice doesn't change per character). Right-clicking any voice message → **Apps → Transcribe Voice Message** transcribes it on demand (including in DMs and servers where the bot isn't installed, when added to your Discord account).
 
 | Command  | Subcommands                    | Purpose                                                                                                                                                                                                                                               |
 | -------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
