@@ -32,7 +32,7 @@ describe('findReadmeDrift', () => {
     });
   });
 
-  it('reports missing docs/self-hosting.md and .env.example as findings instead of throwing ENOENT', () => {
+  it('reports missing CONTRIBUTING.md, docs/architecture.md, docs/self-hosting.md, and .env.example as findings instead of throwing ENOENT', () => {
     tempRoot = mkdtempSync(join(tmpdir(), 'check-readme-missing-'));
     mkdirSync(join(tempRoot, 'services/bot-client/src/commands'), { recursive: true });
     mkdirSync(join(tempRoot, 'packages'), { recursive: true });
@@ -40,10 +40,92 @@ describe('findReadmeDrift', () => {
     writeFileSync(join(tempRoot, 'package.json'), JSON.stringify({ engines: {}, scripts: {} }));
 
     const drift = findReadmeDrift(tempRoot);
+    expect(drift.projectStructure).toEqual(['CONTRIBUTING.md is missing']);
+    expect(drift.links).toEqual(['docs/architecture.md is missing']);
     expect(drift.selfHostingGuide).toEqual([
       'docs/self-hosting.md is missing',
       '.env.example is missing',
     ]);
+  });
+
+  it('checks Project Structure, fenced scripts, and links in CONTRIBUTING.md and relative links in docs/architecture.md', () => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'check-readme-contributing-'));
+    mkdirSync(join(tempRoot, 'services/bot-client/src/commands'), { recursive: true });
+    mkdirSync(join(tempRoot, 'packages/common-types'), { recursive: true });
+    mkdirSync(join(tempRoot, 'packages/tooling'), { recursive: true });
+    mkdirSync(join(tempRoot, 'docs'), { recursive: true });
+
+    writeFileSync(
+      join(tempRoot, 'package.json'),
+      JSON.stringify({
+        engines: { node: '>=24.0.0', pnpm: '>=10.0.0' },
+        scripts: { dev: 'echo dev' },
+      }),
+      'utf-8'
+    );
+    writeFileSync(
+      join(tempRoot, 'README.md'),
+      [
+        '# Test',
+        '',
+        '### Prerequisites',
+        '',
+        '- Node.js 24',
+        '- pnpm 10+',
+        '',
+        '### Slash Commands',
+      ].join('\n'),
+      'utf-8'
+    );
+    writeFileSync(
+      join(tempRoot, 'CONTRIBUTING.md'),
+      [
+        '# Contributing',
+        '',
+        '## Project Structure',
+        '',
+        '- **`services/`** — Microservices',
+        '  - `bot-client/` — Discord bot',
+        '- **`packages/`** — Shared code',
+        '  - `common-types/` — Shared types',
+        '',
+        '```bash',
+        'pnpm nonexistent-script',
+        '```',
+        '',
+        'See [Missing](docs/missing-from-contributing.md).',
+      ].join('\n'),
+      'utf-8'
+    );
+    writeFileSync(
+      join(tempRoot, 'docs/architecture.md'),
+      [
+        '# Architecture',
+        '',
+        'Valid link: [Self Hosting](self-hosting.md).',
+        'Broken link: [Missing](reference/does-not-exist.md).',
+      ].join('\n'),
+      'utf-8'
+    );
+    writeFileSync(join(tempRoot, 'docs/self-hosting.md'), '# Self Hosting\n', 'utf-8');
+    writeFileSync(join(tempRoot, '.env.example'), '# Example\n', 'utf-8');
+
+    const drift = findReadmeDrift(tempRoot);
+    expect(drift).toEqual({
+      projectStructure: [
+        "packages/tooling/ exists on disk but is not listed under packages/ in CONTRIBUTING.md's Project Structure",
+      ],
+      prerequisites: [],
+      fencedScripts: [
+        'CONTRIBUTING.md: fenced `pnpm nonexistent-script` has no matching "nonexistent-script" key in package.json scripts',
+      ],
+      slashCommands: [],
+      links: [
+        'CONTRIBUTING.md link target "docs/missing-from-contributing.md" does not resolve to a file or directory',
+        'docs/architecture.md link target "reference/does-not-exist.md" does not resolve to a file or directory',
+      ],
+      selfHostingGuide: [],
+    });
   });
 });
 
