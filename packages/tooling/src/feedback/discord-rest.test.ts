@@ -5,6 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   deleteDiscordMessage,
+  fetchBotUserId,
   fetchChannelMessages,
   type DiscordChannelMessage,
 } from './discord-rest.js';
@@ -102,5 +103,57 @@ describe('Discord REST helpers (SSRF URL encoding + rate limits)', () => {
         sleep,
       })
     ).resolves.toBe('failed');
+  });
+
+  it('fetchBotUserId returns the authenticated bot id, retries 429, and rejects invalid responses', async () => {
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ retry_after: 0.4 }), {
+          status: 429,
+          headers: { 'retry-after': '0.4' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: '999000000000000001' }), { status: 200 })
+      )
+      .mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: '' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ username: 'bot' }), { status: 200 }));
+
+    await expect(
+      fetchBotUserId({
+        discordToken: 'fake-bot-token',
+        fetchImpl: fetchMock as unknown as typeof globalThis.fetch,
+        sleep,
+      })
+    ).resolves.toBe('999000000000000001');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://discord.com/api/v10/users/@me');
+    expect(sleep).toHaveBeenCalledWith(400);
+
+    await expect(
+      fetchBotUserId({
+        discordToken: 'fake-bot-token',
+        fetchImpl: fetchMock as unknown as typeof globalThis.fetch,
+        sleep,
+      })
+    ).rejects.toThrow(/HTTP 401/);
+
+    await expect(
+      fetchBotUserId({
+        discordToken: 'fake-bot-token',
+        fetchImpl: fetchMock as unknown as typeof globalThis.fetch,
+        sleep,
+      })
+    ).rejects.toThrow(/valid bot user id/);
+
+    await expect(
+      fetchBotUserId({
+        discordToken: 'fake-bot-token',
+        fetchImpl: fetchMock as unknown as typeof globalThis.fetch,
+        sleep,
+      })
+    ).rejects.toThrow(/valid bot user id/);
   });
 });
