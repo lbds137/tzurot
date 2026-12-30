@@ -98,6 +98,9 @@ yours to inspect:
 - **Talk to characters**: send a Discord voice message, attach an audio
   file, or quote or forward one, and it gets transcribed and answered like
   text.
+- **Transcribe any voice message**: add Tzurot to your Discord account and
+  right-click a voice message → **Apps → Transcribe Voice Message** (works in
+  DMs, group DMs, and servers).
 - **Hear them back**: characters can reply with speech. `/character voice set`
   enrolls a cloned voice for a character from reference audio; `/voice replies`
   chooses when a character replies with voice (note: the character's creator
