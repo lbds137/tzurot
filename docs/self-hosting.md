@@ -232,7 +232,7 @@ Watch the logs for the gateway health check succeeding and Discord login complet
 - In foreground terminals, press `Ctrl+C` in each terminal. Under `systemd`, run `systemctl stop <unit>`.
 - If you started a service detached via `pnpm start:*`, stop the child `node dist/index.js` process directly by PID (find it with `ps -ef | grep '[d]ist/index.js'` and `kill <pid>`). Killing only the outer `pnpm` wrapper can leave the child `node` process running and listening on its port. Avoid `pkill node` on shared machines.
 
-> **Running the Node services in containers (overview, not tested in the VM proof):** The three Node service Dockerfiles (`services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, and `services/bot-client/Dockerfile`) build from the repository root, with a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`. The optional `services/voice-engine/Dockerfile` builds from `services/voice-engine` (see step 9). Two caveats if you containerize the Node services instead of running them on the host:
+> **Running the Node services in containers (overview):** The three Node service Dockerfiles (`services/api-gateway/Dockerfile`, `services/ai-worker/Dockerfile`, and `services/bot-client/Dockerfile`) build from the repository root, with a volume mount for `AVATAR_STORAGE_PATH` on `api-gateway`. The optional `services/voice-engine/Dockerfile` builds from `services/voice-engine` (see step 9). Two caveats if you containerize the Node services instead of running them on the host:
 >
 > - **Strip inline `# comments` from your env file:** Docker and Podman `--env-file` do not strip inline comments (unlike shell sourcing or dotenv), so `PORT=3001  # ai-worker port` fails validation inside a container.
 > - **Use container/host names instead of `127.0.0.1`:** Inside a container, `127.0.0.1` and `localhost` refer to the container itself. Put all containers on a shared user-defined network (or `--network=host`) and point `DATABASE_URL`, `REDIS_URL`, and `GATEWAY_URL` at those container/host names.
@@ -262,7 +262,7 @@ Set `VOICE_ENGINE_URL=http://127.0.0.1:8000` (and `VOICE_ENGINE_API_KEY` if you 
 2. Mark a channel age-restricted (**Channel Settings** → **Overview** → **Age-Restricted Channel**), or use an existing age-restricted channel. Send your first message to the character there (`@<character-slug> hello`) — this completes the one-time age verification, after which you can chat anywhere (including non-NSFW channels and DMs).
 3. After verifying, you can send `@<character-slug> <message>` in any channel the bot can see (or use `/chat`).
 4. Optional next steps:
-   - Run `/settings apikey set` to add your own OpenRouter / Mistral / ElevenLabs key (BYOK).
+   - Run `/settings apikey set` to add your own OpenRouter / Z.ai coding plan / Mistral / ElevenLabs key (BYOK).
    - Run `/admin settings` (as `BOT_OWNER_ID`) to configure runtime model floors, free-tier quotas, and extraction limits.
    - See [Getting Started](guides/getting-started.md) and the [Command Reference](commands.md) for everyday usage.
 
@@ -277,9 +277,9 @@ Set `VOICE_ENGINE_URL=http://127.0.0.1:8000` (and `VOICE_ENGINE_API_KEY` if you 
 - **Bot connects but ignores normal messages:** Confirm both **Message Content Intent** and **Server Members Intent** are enabled in the Discord Developer Portal.
 - **Bot replies with "Age Verification Required":** First-time age verification happens in an age-restricted (NSFW) channel — `/character create` does not prompt for it. Send one message to the character in an age-restricted channel to verify once; after that, you can chat in regular channels and DMs.
 
-### What the Clean-VM Proof Could Not Cover
+### Known gaps
 
-The Path 1 setup steps were exercised in a clean Linux VM (`pnpm build`, `pnpm ops db:deploy` against an empty database, `api-gateway` and `ai-worker` health checks, `bot-client` reaching the gateway health check and Redis before stopping at offline DNS, and stopping detached child processes). Five steps could **not** be covered in that offline, tokenless VM proof:
+The following five Path 1 steps have not been verified in an automated clean-host run (they require outbound Discord access, credentials, or large first-boot downloads):
 
 1. **`deploy-commands`** (`pnpm --filter @tzurot/bot-client deploy-commands`)
 2. **The real Discord login** (live Discord Gateway authentication)

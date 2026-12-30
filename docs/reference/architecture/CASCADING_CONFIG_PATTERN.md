@@ -261,4 +261,4 @@ See:
 ## Related Documentation
 
 - [Architecture Decisions](./ARCHITECTURE_DECISIONS.md)
-- [Database Schema](../../prisma/schema.prisma)
+- [Database Schema](../../../prisma/schema.prisma)

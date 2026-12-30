@@ -299,6 +299,13 @@
 3. **Fandom universes:** Character-aware memory sharing (e.g., Hazbin Hotel cast)
 4. **Spiritual pantheons:** Omniscient deity behavior with witnessed memories
 
+### Voice providers (2026-05, amended 2026-11-19)
+
+- Bring-your-own-key text to speech: Mistral, with voice cloning from reference audio of at most 30 seconds. Longer references skip to the self-hosted engine.
+- Self-hosted fallback: Pocket TTS in `voice-engine`.
+- Only one self-hosted speech model and one self-hosted transcription model run at a time, to hold the hosting cost down. It is always the best one available. Code for other engines stays, and switching is a configuration change. A per-user choice that needs several models loaded is out.
+- The ElevenLabs decision was made on cost and is closed. Support for external providers is not removed.
+
 ---
 
 ## Key Takeaways
