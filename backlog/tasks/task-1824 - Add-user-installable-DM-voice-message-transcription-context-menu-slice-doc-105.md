@@ -3,10 +3,11 @@ id: TASK-1824
 title: >-
   Add user-installable DM voice message transcription context-menu slice
   (doc-105)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-21T02:49:16Z'
-updated_date: '2026-12-30T00:50:57Z'
+updated_date: '2026-12-30T01:06:05Z'
 labels:
   - area:voice
   - size:M
