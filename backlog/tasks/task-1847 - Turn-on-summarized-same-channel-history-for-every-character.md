@@ -1,11 +1,10 @@
 ---
 id: TASK-1847
 title: Turn on summarized same-channel history for every character
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-22T03:21:18Z'
-updated_date: '2026-12-30T05:20:37Z'
+updated_date: '2026-12-30T06:27:03Z'
 labels:
   - area:ai-worker
   - size:S
@@ -38,4 +37,6 @@ OWNER RULING 2026-12-21 (Lila, AskUserQuestion): "Everyone (Recommended)". She s
 Log check 2026-12-28 (prod ai-worker logs, read-only; the setting itself was not read). A character with no override of its own was still verbatim at 2026-12-22 03:35 UTC and rendered as summarized from 14:06 UTC, so the admin value took effect between those times (inferred). Every logged reply since then rendered as summarized. Five characters have had replies replaced by summaries (up to 19 in one prompt), at least three beyond the first two; zero-count lines are chats with fewer than 10 completed exchanges. No complaint found in the tracker; look again before the change.
 
 The week ends by 2026-12-29 14:06 UTC. Then change HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode (type and value) to summarized, decide the two `?? 'both'` fallbacks with it (ContextStep.applySameChannelRender, ContextAssembler renderMode), and update docs/intent/memory-archive/memory-archive-design.md if it states the default.
+
+Shipped 2026-12-30 in PR #3196 (`fe70518fb`, `claude[bot]` PASS @ `c837ea9b9`, 27/27 CI green, 100% patch coverage). Hardcoded default and both `ai-worker` fallback sites now use `HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode` (`'summarized'`). Folded carried low `#3041 (1)` into `docs/proposals/backlog/recent-days-digest.md` D8. Note: PR #3196 auto-merged to `develop` despite the "Hold merge" PR-body notice (should have been opened as a draft); prod already runs `'summarized'` via `/admin settings`, so prod behavior is unchanged.
 <!-- SECTION:NOTES:END -->
