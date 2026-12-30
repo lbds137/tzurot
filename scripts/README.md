@@ -23,16 +23,16 @@ pnpm ops db:inspect --table memories  # Inspect specific table
 
 ### Active Scripts (Legacy - Being Migrated)
 
-| Directory                      | Purpose                   | Migration Status        |
-| ------------------------------ | ------------------------- | ----------------------- |
-| **[git/](git/)**               | SSH setup, branch sync    | Hooks → Husky           |
-| **[deployment/](deployment/)** | Railway deployment        | → `pnpm ops deploy:*`   |
-| **[migrations/](migrations/)** | Prisma migration helpers  | → `pnpm ops db:*`       |
-| **[data/](data/)**             | Personality import/export | → `pnpm ops data:*`     |
-| **[debug/](debug/)**           | Database debugging        | → `pnpm ops db:inspect` |
-| **[testing/](testing/)**       | Test analysis utilities   | Staying here            |
-| **[analysis/](analysis/)**     | Code pattern analysis     | → ESLint rules          |
-| **[utils/](utils/)**           | General utilities         | Mixed                   |
+| Directory                      | Purpose                   | Migration Status      |
+| ------------------------------ | ------------------------- | --------------------- |
+| **[deployment/](deployment/)** | Railway deployment        | → `pnpm ops deploy:*` |
+| **[migrations/](migrations/)** | Prisma migration helpers  | → `pnpm ops db:*`     |
+| **[data/](data/)**             | Personality import/export | → `pnpm ops data:*`   |
+| **[testing/](testing/)**       | Test analysis utilities   | Staying here          |
+| **[analysis/](analysis/)**     | Code pattern analysis     | → ESLint rules        |
+| **[utils/](utils/)**           | General utilities         | Mixed                 |
+
+> **Note:** Legacy git hook scripts have moved to `.husky/`, and database debugging scripts have moved to `pnpm ops db:inspect`.
 
 ### New Home: `packages/tooling`
 
@@ -60,8 +60,6 @@ Git hooks are now managed by **Husky** (auto-installed on `pnpm install`):
 - `.lintstagedrc.json` - lint-staged config
 - `.secretlintrc.json` - secretlint rules
 - `commitlint.config.cjs` - commit message rules
-
-See `scripts/git/README.md` for details.
 
 ## 📝 Versioning with Changesets
 
@@ -108,7 +106,8 @@ railway login
 
 - **[packages/tooling/](../packages/tooling/)** - The new ops CLI package
 - **[docs/reference/deployment/RAILWAY_OPERATIONS.md](../docs/reference/deployment/RAILWAY_OPERATIONS.md)** - Railway guide
-- **[Root README](../README.md)** — local setup: [Quick Start](../README.md#quick-start) and [Development](../README.md#development) sections
+- **[Self-Hosting Guide](../docs/self-hosting.md)** — full setup from scratch
+- **[Contributing](../CONTRIBUTING.md#development)** — local containers, commands, and test tiers
 
 ## 🎯 Claude Code Skills
 
