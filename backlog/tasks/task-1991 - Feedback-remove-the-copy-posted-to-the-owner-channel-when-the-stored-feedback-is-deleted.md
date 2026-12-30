@@ -3,9 +3,11 @@ id: TASK-1991
 title: >-
   Feedback: remove the copy posted to the owner channel when the stored feedback
   is deleted
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-27T20:30:42Z'
+updated_date: '2026-12-30T06:42:08Z'
 labels:
   - area:bot-client
   - size:M
