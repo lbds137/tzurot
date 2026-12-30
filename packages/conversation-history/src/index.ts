@@ -49,7 +49,6 @@ export { ConversationRetentionService } from './ConversationRetentionService.js'
 export { ConversationSyncService } from './ConversationSyncService.js';
 export { propagateDeletionToFacts } from './memoryDeletionPropagation.js';
 export { type ConversationSyncEditHooks } from './memoryEditPropagation.js';
-export { type QuoteCutResult } from './cutQuotedTextFromMemories.js';
 export {
   stripAuthorQuotesInTx,
   cutAuthorQuotesAfterCommit,

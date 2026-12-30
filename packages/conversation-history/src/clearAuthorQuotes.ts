@@ -124,26 +124,24 @@ export async function cutAuthorQuotesAfterCommit(
     }
   }
 
-  if (stripped.affectedDigestRows.length > 0) {
-    const byPersonality = new Map<string, Set<string>>();
-    for (const row of stripped.affectedDigestRows) {
-      let ids = byPersonality.get(row.personalityId);
-      if (ids === undefined) {
-        ids = new Set<string>();
-        byPersonality.set(row.personalityId, ids);
-      }
-      ids.add(row.id);
+  const byPersonality = new Map<string, Set<string>>();
+  for (const row of stripped.affectedDigestRows) {
+    let ids = byPersonality.get(row.personalityId);
+    if (ids === undefined) {
+      ids = new Set<string>();
+      byPersonality.set(row.personalityId, ids);
     }
+    ids.add(row.id);
+  }
 
-    for (const [personalityId, rowIds] of byPersonality) {
-      try {
-        await clearDigestsUsingRows(prisma, { personalityId, rowIds: [...rowIds] });
-      } catch (err) {
-        logger.error(
-          { err, personalityId, rowCount: rowIds.size },
-          'Failed to clear digests after author quote strip (non-fatal)'
-        );
-      }
+  for (const [personalityId, rowIds] of byPersonality) {
+    try {
+      await clearDigestsUsingRows(prisma, { personalityId, rowIds: [...rowIds] });
+    } catch (err) {
+      logger.error(
+        { err, personalityId, rowCount: rowIds.size },
+        'Failed to clear digests after author quote strip (non-fatal)'
+      );
     }
   }
 
