@@ -79,6 +79,7 @@ describe('ConfigCascadeResolver', () => {
       expect(result.crossChannelMaxMessages).toBe(
         HARDCODED_CONFIG_DEFAULTS.crossChannelMaxMessages
       );
+      expect(result.sameChannelRenderMode).toBe(HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode);
       expect(result.shareLtmAcrossPersonalities).toBe(
         HARDCODED_CONFIG_DEFAULTS.shareLtmAcrossPersonalities
       );
@@ -106,12 +107,12 @@ describe('ConfigCascadeResolver', () => {
 
     it('applies a personality-tier sameChannelRenderMode override with correct source (C8 canary)', async () => {
       mockPrisma.personality.findUnique.mockResolvedValue({
-        configDefaults: { sameChannelRenderMode: 'summarized' },
+        configDefaults: { sameChannelRenderMode: 'both' },
       });
 
       const result = await resolver.resolveOverrides('user-123', 'personality-456');
 
-      expect(result.sameChannelRenderMode).toBe('summarized');
+      expect(result.sameChannelRenderMode).toBe('both');
       expect(result.sources.sameChannelRenderMode).toBe('personality');
       expect(result.sameChannelVerbatimExchanges).toBe(
         HARDCODED_CONFIG_DEFAULTS.sameChannelVerbatimExchanges

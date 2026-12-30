@@ -59,6 +59,7 @@ function makeDeps(overrides: Partial<Record<string, unknown>> = {}): ContextAsse
       getUserIdentitiesByDiscordIds: vi.fn().mockResolvedValue(new Map()),
       getDeniedMessageIdsForLiveCopies: vi.fn().mockResolvedValue([]),
       getStoredTurnMessageIds: vi.fn().mockResolvedValue([]),
+      getUsableAssistantSummariesByTriggerIds: vi.fn().mockResolvedValue(new Map()),
       ...(overrides.dataSource as object),
     } as unknown as ContextDataSource,
     userService: {
@@ -904,7 +905,83 @@ describe('ContextAssembler.assembleCore', () => {
     );
   });
 
-  it('renders both sides of cross-channel history by default (renderMode absent)', async () => {
+  it('defaults cross-channel renderMode to summarized when absent (substitutes summary, falls back to verbatim when none)', async () => {
+    const row = {
+      id: 'cc-def-1',
+      role: MessageRole.User,
+      content: 'user turn',
+      createdAt: new Date('2026-06-01T00:00:00Z'),
+      personaId: 'p1',
+      channelId: 'other-1',
+      guildId: 'g1',
+      discordMessageId: ['d-cc-1'],
+    };
+    const assistantRow = {
+      id: 'cc-def-2',
+      role: MessageRole.Assistant,
+      content: 'assistant turn',
+      personalityId: PERSONALITY.id,
+      createdAt: new Date('2026-06-01T00:01:00Z'),
+      channelId: 'other-1',
+      guildId: 'g1',
+      discordMessageId: ['d-cc-2'],
+    };
+
+    const getSummaries = vi.fn().mockResolvedValue(new Map([['d-cc-1', 'stored summary']]));
+    const depsWithSummary = makeDeps({
+      dataSource: {
+        getCrossChannelHistory: vi
+          .fn()
+          .mockResolvedValue([
+            { channelId: 'other-1', guildId: 'g1', messages: [row, assistantRow] },
+          ]),
+        getUsableAssistantSummariesByTriggerIds: getSummaries,
+      },
+    });
+    const coreWithSummary = await new ContextAssembler(depsWithSummary).assembleCore(
+      makeJobContext(),
+      PERSONALITY,
+      {
+        maxMessages: 30,
+        crossChannelHistoryEnabled: true,
+      } as ResolvedConfigOverrides
+    );
+
+    expect(getSummaries).toHaveBeenCalledWith(PERSONALITY.id, ['d-cc-1']);
+    expect(coreWithSummary.crossChannelHistory?.[0].messages[1]).toMatchObject({
+      content: 'stored summary',
+      renderedAs: 'summary',
+    });
+
+    const getEmptySummaries = vi.fn().mockResolvedValue(new Map());
+    const depsWithoutSummary = makeDeps({
+      dataSource: {
+        getCrossChannelHistory: vi
+          .fn()
+          .mockResolvedValue([
+            { channelId: 'other-1', guildId: 'g1', messages: [row, assistantRow] },
+          ]),
+        getUsableAssistantSummariesByTriggerIds: getEmptySummaries,
+      },
+    });
+    const coreWithoutSummary = await new ContextAssembler(depsWithoutSummary).assembleCore(
+      makeJobContext(),
+      PERSONALITY,
+      {
+        maxMessages: 30,
+        crossChannelHistoryEnabled: true,
+      } as ResolvedConfigOverrides
+    );
+
+    expect(getEmptySummaries).toHaveBeenCalledWith(PERSONALITY.id, ['d-cc-1']);
+    expect(coreWithoutSummary.crossChannelHistory?.[0].messages).toHaveLength(2);
+    expect(coreWithoutSummary.crossChannelHistory?.[0].messages[1]).toMatchObject({
+      content: 'assistant turn',
+    });
+    expect(coreWithoutSummary.crossChannelHistory?.[0].messages[1]?.renderedAs).toBeUndefined();
+  });
+
+  it('renders both sides verbatim without summary lookup when sameChannelRenderMode is explicitly "both"', async () => {
     const row = {
       id: 'cc-both-1',
       role: MessageRole.User,
@@ -919,11 +996,13 @@ describe('ContextAssembler.assembleCore', () => {
       id: 'cc-both-2',
       role: MessageRole.Assistant,
       content: 'assistant turn',
+      personalityId: PERSONALITY.id,
       createdAt: new Date('2026-06-01T00:01:00Z'),
       channelId: 'other-1',
       guildId: 'g1',
       discordMessageId: ['d-cc-2'],
     };
+    const getSummaries = vi.fn().mockResolvedValue(new Map([['d-cc-1', 'should not be used']]));
     const deps = makeDeps({
       dataSource: {
         getCrossChannelHistory: vi
@@ -931,6 +1010,7 @@ describe('ContextAssembler.assembleCore', () => {
           .mockResolvedValue([
             { channelId: 'other-1', guildId: 'g1', messages: [row, assistantRow] },
           ]),
+        getUsableAssistantSummariesByTriggerIds: getSummaries,
       },
     });
     const assembler = new ContextAssembler(deps);
@@ -938,9 +1018,15 @@ describe('ContextAssembler.assembleCore', () => {
     const core = await assembler.assembleCore(makeJobContext(), PERSONALITY, {
       maxMessages: 30,
       crossChannelHistoryEnabled: true,
+      sameChannelRenderMode: 'both',
     } as ResolvedConfigOverrides);
 
+    expect(getSummaries).not.toHaveBeenCalled();
     expect(core.crossChannelHistory?.[0].messages).toHaveLength(2);
+    expect(core.crossChannelHistory?.[0].messages[1]).toMatchObject({
+      content: 'assistant turn',
+    });
+    expect(core.crossChannelHistory?.[0].messages[1]?.renderedAs).toBeUndefined();
   });
 
   it("renders only the user's turns when sameChannelRenderMode is 'user-only'", async () => {
