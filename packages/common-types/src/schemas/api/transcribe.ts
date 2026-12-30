@@ -20,4 +20,8 @@ export const TranscribeRequestSchema = z.object({
   attachments: z.array(TranscribeAttachmentSchema).min(1, 'At least one attachment is required'),
   userId: z.string().min(1).optional(),
   channelId: z.string().min(1).optional(),
+  // Opts a standalone caller (the user-installable context-menu command) into
+  // the per-user free voice-engine rolling quota. Omitted/false leaves channel
+  // auto-transcription and LLM-pipeline jobs exempt.
+  enforceQuota: z.boolean().optional(),
 });

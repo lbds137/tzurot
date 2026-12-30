@@ -252,8 +252,8 @@ export class CommandHandler {
 
   /**
    * Handle a message context-menu invocation. By default the dispatcher defers
-   * EPHEMERAL before the handler runs; `'public'` defers publicly, while
-   * `'modal'` and `'none'` leave the first ack to `execute`.
+   * EPHEMERAL before the handler runs; `'modal'` and `'none'` leave the first
+   * ack to `execute`.
    */
   async handleContextMenuCommand(interaction: MessageContextMenuCommandInteraction): Promise<void> {
     const command = this.contextMenuCommands.get(interaction.commandName);
@@ -274,11 +274,7 @@ export class CommandHandler {
     // synchronous validation reply before deferReply).
     if (command.deferralMode !== 'modal' && command.deferralMode !== 'none') {
       try {
-        if (command.deferralMode === 'public') {
-          await interaction.deferReply();
-        } else {
-          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        }
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       } catch (deferError) {
         // A failed defer leaves nothing to reply to and no invocation ran —
         // log and bail without emitting telemetry, mirroring the chat-input

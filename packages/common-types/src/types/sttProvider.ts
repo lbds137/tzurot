@@ -80,6 +80,30 @@ export const STT_RESOLUTION_SOURCES = ['user-default', 'tts-derived', 'hardcoded
 export type SttResolutionSource = (typeof STT_RESOLUTION_SOURCES)[number];
 
 /**
+ * Why an audio transcription failed. Carried across the BullMQ/Redis job boundary
+ * (where Error instances can't survive serialization) so bot-client can pick the
+ * right user-facing message: a self-hosted STT timeout or an over-the-cap "too long"
+ * read very differently from a generic failure. Set only when `success === false`.
+ *
+ * - `timeout`             — voice-engine STT exceeded its budget (long audio / slow CPU).
+ * - `too_long`            — audio exceeded the hard duration cap (rejected before inference).
+ * - `too_large`           — audio attachment exceeded the download byte cap (rejected before inference).
+ * - `unsupported_format`  — the audio bytes could not be decoded (rejected before inference).
+ * - `unavailable`         — no STT provider produced text (BYOK failed + voice-engine down/empty).
+ * - `rate_limited`        — user exceeded the hourly free voice-engine STT rate limit.
+ * - `other`               — any other failure.
+ */
+export const STT_FAILURE_REASONS = [
+  'timeout',
+  'too_long',
+  'too_large',
+  'unsupported_format',
+  'unavailable',
+  'rate_limited',
+  'other',
+] as const;
+
+/**
  * Display + canonical-URL metadata for each STT provider, kept as a single
  * data table so adding a new provider is one entry — display name and
  * canonical URL stay in sync automatically.

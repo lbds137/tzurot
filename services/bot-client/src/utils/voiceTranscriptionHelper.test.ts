@@ -204,7 +204,7 @@ describe('voiceTranscriptionHelper', () => {
         'temporarily unavailable'
       );
       expect(classifyTranscriptionErrorMessage(new SttRateLimitError())).toBe(
-        "You've hit the hourly limit for free voice transcription. Try again in a little while, or connect your own Mistral or ElevenLabs key with /settings apikey set."
+        "Sorry, you've hit the hourly limit for free voice transcription. Try again in a little while, or connect your own Mistral or ElevenLabs key with /settings apikey set."
       );
       expect(classifyTranscriptionErrorMessage(new Error('unknown'))).toBe(
         "Sorry, I couldn't transcribe that voice message."
@@ -322,6 +322,23 @@ describe('voiceTranscriptionHelper', () => {
 
       expect(voiceTranscriptCache.get).not.toHaveBeenCalled();
       expect(transcribe).toHaveBeenCalledWith([attachment], 'user-1', undefined);
+    });
+
+    it('forwards enforceQuota: true to transcribe when requested', async () => {
+      vi.mocked(transcribe).mockResolvedValueOnce({
+        content: 'quota-enforced',
+        provider: 'voice-engine',
+      });
+
+      await transcribeVoiceAttachments([attachment], {
+        userId: 'user-1',
+        channelId: 'chan-1',
+        enforceQuota: true,
+      });
+
+      expect(transcribe).toHaveBeenCalledWith([attachment], 'user-1', 'chan-1', {
+        enforceQuota: true,
+      });
     });
 
     it('throws when gateway returns empty content', async () => {

@@ -48,7 +48,7 @@ vi.mock('../redis.js', () => ({
     store: vi.fn(),
   },
   voiceEngineSttQuota: {
-    tryConsume: vi.fn().mockResolvedValue({ allowed: true, count: 1, limit: 30 }),
+    tryConsume: vi.fn().mockResolvedValue({ allowed: true, count: 1, limit: 60 }),
   },
 }));
 

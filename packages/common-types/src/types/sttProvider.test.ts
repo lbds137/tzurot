@@ -5,6 +5,7 @@ import {
   sttProviderDisplayName,
   sttProviderInfoUrl,
   STT_PROVIDERS,
+  STT_FAILURE_REASONS,
   type SttProvider,
 } from './sttProvider.js';
 
@@ -35,6 +36,20 @@ describe('SttProvider helpers', () => {
   describe('STT_PROVIDERS', () => {
     it('contains all three canonical values', () => {
       expect([...STT_PROVIDERS].sort()).toEqual(['elevenlabs', 'mistral', 'voice-engine']);
+    });
+  });
+
+  describe('STT_FAILURE_REASONS', () => {
+    it('enumerates all wire-level transcription failure reasons', () => {
+      expect([...STT_FAILURE_REASONS]).toEqual([
+        'timeout',
+        'too_long',
+        'too_large',
+        'unsupported_format',
+        'unavailable',
+        'rate_limited',
+        'other',
+      ]);
     });
   });
 

@@ -112,7 +112,7 @@ export async function processAudioTranscriptionJob(
     throw new Error(`Audio transcription job validation failed: ${validation.error.message}`);
   }
 
-  const { requestId, attachment, context, sourceReferenceNumber } = validation.data;
+  const { requestId, attachment, context, sourceReferenceNumber, enforceQuota } = validation.data;
 
   // Queue-age gate: fail fast with a classified ExpiredJobError if this job
   // sat in the queue long enough that its Discord CDN URL has likely expired.
@@ -145,7 +145,11 @@ export async function processAudioTranscriptionJob(
     // Transcribe the audio with retry logic (3 attempts).
     // Config errors ("No STT provider available") are non-retryable — fast-fail
     // instead of wasting ~30s on guaranteed-identical failures.
-    const quotaContext = { userId: payerIdOf(context), requestId };
+    // Free voice-engine quota is scoped to callers that explicitly opt in
+    // (`enforceQuota: true`, e.g. the user-installable context-menu command);
+    // auto-transcription and LLM-pipeline preprocessing stay exempt.
+    const quotaContext =
+      enforceQuota === true ? { userId: payerIdOf(context), requestId } : undefined;
     const result = await withRetry(
       () => transcribeAudio(attachment, sttOpts, undefined, quotaContext),
       {

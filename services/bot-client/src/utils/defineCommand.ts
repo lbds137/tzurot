@@ -224,7 +224,7 @@ export function defineCommand<T extends CommandDefinition>(definition: T): T {
  * no options, subcommands, autocomplete, or component surfaces of their own —
  * they receive a target message and respond. By default the dispatcher defers
  * the interaction EPHEMERAL before calling `execute`, unless `deferralMode`
- * opts into `'public'`, `'modal'`, or `'none'`.
+ * opts into `'modal'` or `'none'`.
  */
 export interface ContextMenuCommandDefinition {
   /** Context-menu builder (name + type; Discord allows no description). */
@@ -237,11 +237,10 @@ export interface ContextMenuCommandDefinition {
   /**
    * Controls how the dispatcher acknowledges the interaction before `execute`:
    * - `'ephemeral'` (default): deferred with `MessageFlags.Ephemeral`
-   * - `'public'`: deferred publicly
    * - `'modal'`: not deferred; requires `modalPrefix` and `handleModal`
    * - `'none'`: not deferred; `execute` owns the first ack directly
    */
-  deferralMode?: 'ephemeral' | 'public' | 'modal' | 'none';
+  deferralMode?: 'ephemeral' | 'modal' | 'none';
   /** Handles submits of modals whose customId starts with `modalPrefix`. */
   handleModal?: (interaction: ModalSubmitInteraction) => Promise<void>;
   /** customId prefix (first `::` segment) claimed for this command's modal submits. */

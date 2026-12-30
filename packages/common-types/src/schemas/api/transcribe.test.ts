@@ -152,4 +152,31 @@ describe('TranscribeRequestSchema', () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it('preserves enforceQuota when true and leaves it undefined when omitted', () => {
+    const withQuota = TranscribeRequestSchema.safeParse({
+      attachments: [{ url: 'https://cdn.example.com/audio.ogg', contentType: 'audio/ogg' }],
+      enforceQuota: true,
+    });
+    expect(withQuota.success).toBe(true);
+    if (withQuota.success) {
+      expect(withQuota.data.enforceQuota).toBe(true);
+    }
+
+    const withoutQuota = TranscribeRequestSchema.safeParse({
+      attachments: [{ url: 'https://cdn.example.com/audio.ogg', contentType: 'audio/ogg' }],
+    });
+    expect(withoutQuota.success).toBe(true);
+    if (withoutQuota.success) {
+      expect(withoutQuota.data.enforceQuota).toBeUndefined();
+    }
+  });
+
+  it('rejects a non-boolean enforceQuota', () => {
+    const result = TranscribeRequestSchema.safeParse({
+      attachments: [{ url: 'https://cdn.example.com/audio.ogg', contentType: 'audio/ogg' }],
+      enforceQuota: 'true',
+    });
+    expect(result.success).toBe(false);
+  });
 });

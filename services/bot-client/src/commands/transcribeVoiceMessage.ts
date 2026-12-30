@@ -77,6 +77,7 @@ export default defineContextMenuCommand({
         userId: interaction.user.id,
         channelId: interaction.channelId,
         checkCacheFirst: true,
+        enforceQuota: true,
       });
 
       const attribution = formatProviderAttribution(result.provider, result.footerStyle);
@@ -117,7 +118,9 @@ export default defineContextMenuCommand({
         'Error transcribing voice message via context menu'
       );
       await interaction.editReply({
-        content: renderSpec(CATALOG.error.validation(classifyTranscriptionErrorMessage(error))),
+        content: renderSpec(
+          CATALOG.error.gatewayRejection(classifyTranscriptionErrorMessage(error))
+        ),
         allowedMentions: { parse: [] },
       });
     }
