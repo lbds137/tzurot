@@ -110,6 +110,9 @@ vi.mock('../redis.js', () => {
       releaseMessageLock: async () => undefined,
     },
     voiceTranscriptCache: { get: async () => null, store: async () => undefined },
+    voiceEngineSttQuota: {
+      tryConsume: async () => ({ allowed: true, count: 1, limit: 30 }),
+    },
     visionDescriptionCache: {
       get: async () => null,
       getCanonical: async () => null,

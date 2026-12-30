@@ -861,6 +861,14 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/timezone/view.ts | addFields | 1 |
 | services/bot-client/src/commands/settings/timezone/view.ts | id | 1 |
 | services/bot-client/src/commands/settings/timezone/view.ts | setTimestamp | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | author | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | channelId | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | client | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | id | 5 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | setName | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | setType | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | targetMessage | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | user | 2 |
 | services/bot-client/src/commands/viewReasoning.ts | id | 2 |
 | services/bot-client/src/commands/viewReasoning.ts | setName | 1 |
 | services/bot-client/src/commands/viewReasoning.ts | setType | 1 |
@@ -1264,14 +1272,12 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/VerificationMessageCleanup.ts | fetch | 2 |
 | services/bot-client/src/services/VerificationMessageCleanup.ts | messages | 1 |
 | services/bot-client/src/services/VerificationMessageCleanup.ts | type | 1 |
-| services/bot-client/src/services/VoiceTranscriptionService.ts | attachments | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | author | 2 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | channel | 3 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | channelId | 2 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | client | 2 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | createdTimestamp | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | delete | 2 |
-| services/bot-client/src/services/VoiceTranscriptionService.ts | flags | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | id | 12 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | send | 1 |
 | services/bot-client/src/services/VoiceTranscriptionService.ts | user | 2 |
@@ -1820,6 +1826,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/embedShapeDiagnostics.ts | type | 1 |
 | services/bot-client/src/utils/fetchTypingChannel.ts | channels | 1 |
 | services/bot-client/src/utils/fetchTypingChannel.ts | fetch | 1 |
+| services/bot-client/src/utils/fixtures/userInstallableCommand.ts | setName | 1 |
+| services/bot-client/src/utils/fixtures/userInstallableCommand.ts | setType | 1 |
 | services/bot-client/src/utils/foreignInteraction.ts | application | 1 |
 | services/bot-client/src/utils/foreignInteraction.ts | applicationId | 2 |
 | services/bot-client/src/utils/foreignInteraction.ts | client | 1 |
@@ -2147,6 +2155,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/index.ts | addSubcommand | 10 |
 | services/bot-client/src/commands/settings/index.ts | addSubcommandGroup | 4 |
 | services/bot-client/src/commands/settings/index.ts | setAutocomplete | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | ContextMenuCommandBuilder | 1 |
 | services/bot-client/src/commands/viewReasoning.ts | ContextMenuCommandBuilder | 1 |
 | services/bot-client/src/commands/voice/index.ts | SlashCommandBuilder | 1 |
 | services/bot-client/src/commands/voice/index.ts | addStringOption | 3 |
@@ -2165,6 +2174,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/voice/voices/subcommandBuilder.ts | addStringOption | 1 |
 | services/bot-client/src/commands/voice/voices/subcommandBuilder.ts | addSubcommand | 3 |
 | services/bot-client/src/commands/voice/voices/subcommandBuilder.ts | setAutocomplete | 1 |
+| services/bot-client/src/utils/fixtures/userInstallableCommand.ts | ContextMenuCommandBuilder | 1 |
 
 ## components
 
@@ -2300,6 +2310,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/factsDetail.ts | ButtonStyle.Secondary | 3 |
 | services/bot-client/src/commands/persona/view.ts | ButtonStyle.Secondary | 1 |
 | services/bot-client/src/commands/rerollMessage.ts | ApplicationCommandType.Message | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | ApplicationCommandType.Message | 1 |
 | services/bot-client/src/commands/viewReasoning.ts | ApplicationCommandType.Message | 1 |
 | services/bot-client/src/handlers/references/strategies/ReplyReferenceStrategy.ts | MessageReferenceType.Default | 1 |
 | services/bot-client/src/index.ts | RESTEvents.RateLimited | 2 |
@@ -2340,6 +2351,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/truncationGate/buttons.ts | ButtonStyle.Danger | 1 |
 | services/bot-client/src/utils/dashboard/truncationGate/buttons.ts | ButtonStyle.Primary | 2 |
 | services/bot-client/src/utils/dashboard/truncationGate/buttons.ts | ButtonStyle.Secondary | 1 |
+| services/bot-client/src/utils/defineCommand.ts | ApplicationIntegrationType.GuildInstall | 1 |
+| services/bot-client/src/utils/defineCommand.ts | ApplicationIntegrationType.UserInstall | 1 |
+| services/bot-client/src/utils/defineCommand.ts | InteractionContextType.BotDM | 1 |
+| services/bot-client/src/utils/defineCommand.ts | InteractionContextType.Guild | 1 |
+| services/bot-client/src/utils/defineCommand.ts | InteractionContextType.PrivateChannel | 1 |
 | services/bot-client/src/utils/discordChannelTypes.ts | ChannelType.AnnouncementThread | 1 |
 | services/bot-client/src/utils/discordChannelTypes.ts | ChannelType.DM | 1 |
 | services/bot-client/src/utils/discordChannelTypes.ts | ChannelType.GuildNews | 1 |
@@ -2383,6 +2399,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.Section | 1 |
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.TextDisplay | 1 |
 | services/bot-client/src/utils/embedComponents.ts | ComponentType.Thumbnail | 1 |
+| services/bot-client/src/utils/fixtures/userInstallableCommand.ts | ApplicationCommandType.Message | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | ChannelType.DM | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | MessageReferenceType.Forward | 1 |
 | services/bot-client/src/utils/memberJoinDescription.ts | MessageType.UserJoin | 1 |
@@ -2444,6 +2461,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/preset/dashboardButtons.ts | MessageFlags.Ephemeral | 5 |
 | services/bot-client/src/commands/preset/import.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/settings/apikey/modal.ts | MessageFlags.Ephemeral | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/handlers/CommandHandler.ts | MessageFlags.Ephemeral | 5 |
 | services/bot-client/src/handlers/commandDispatch.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/services/character/chimeInTag.ts | MessageFlags.Ephemeral | 1 |
@@ -2595,12 +2613,15 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/apikey/modal.ts | deferReply | 1 |
 | services/bot-client/src/commands/settings/apikey/modal.ts | editReply | 1 |
 | services/bot-client/src/commands/settings/index.ts | respond | 2 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | deferReply | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | editReply | 3 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | reply | 2 |
 | services/bot-client/src/commands/viewReasoning.ts | editReply | 2 |
 | services/bot-client/src/commands/voice/index.ts | respond | 1 |
 | services/bot-client/src/commands/voice/tts/autocomplete.ts | respond | 3 |
 | services/bot-client/src/commands/voice/voices/browse.ts | editReply | 2 |
 | services/bot-client/src/commands/voice/voices/delete.ts | respond | 3 |
-| services/bot-client/src/handlers/CommandHandler.ts | deferReply | 1 |
+| services/bot-client/src/handlers/CommandHandler.ts | deferReply | 2 |
 | services/bot-client/src/handlers/CommandHandler.ts | reply | 4 |
 | services/bot-client/src/handlers/CommandHandler.ts | respond | 3 |
 | services/bot-client/src/handlers/MessageHandler.ts | reply | 1 |
@@ -2795,6 +2816,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/settings/timezone/view.ts | inline | 1 |
 | services/bot-client/src/commands/settings/timezone/view.ts | name | 1 |
 | services/bot-client/src/commands/settings/timezone/view.ts | value | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | AttachmentBuilder | 1 |
 | services/bot-client/src/commands/voice/stt/clear.ts | EmbedBuilder | 2 |
 | services/bot-client/src/commands/voice/stt/set.ts | EmbedBuilder | 1 |
 | services/bot-client/src/commands/voice/stt/set.ts | text | 1 |
@@ -3026,6 +3048,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/preset/import.ts | flags | 1 |
 | services/bot-client/src/commands/settings/apikey/modal.ts | embeds | 1 |
 | services/bot-client/src/commands/settings/apikey/modal.ts | flags | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | allowedMentions | 3 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | content | 5 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | files | 1 |
+| services/bot-client/src/commands/transcribeVoiceMessage.ts | flags | 2 |
 | services/bot-client/src/commands/viewReasoning.ts | content | 2 |
 | services/bot-client/src/commands/voice/voices/browse.ts | components | 2 |
 | services/bot-client/src/commands/voice/voices/browse.ts | content | 1 |
@@ -3215,4 +3241,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3145 entries across 7199 sites.
+Total: 3171 entries across 7242 sites.

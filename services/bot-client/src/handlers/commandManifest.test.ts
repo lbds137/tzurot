@@ -40,6 +40,10 @@ vi.mock('../redis.js', () => ({
     expire: vi.fn(),
     setWithExpiry: vi.fn(),
   },
+  voiceTranscriptCache: {
+    get: vi.fn(),
+    store: vi.fn(),
+  },
 }));
 
 interface ManifestEntry {

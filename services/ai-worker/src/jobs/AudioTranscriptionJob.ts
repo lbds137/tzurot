@@ -17,12 +17,14 @@ import {
 } from '@tzurot/common-types/types/jobs';
 import { type SttDispatch } from '@tzurot/common-types/types/sttProvider';
 import {
+  isSttRateLimitError,
   isTimeoutError,
   isTooLongError,
   isUnsupportedFormatError,
 } from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { filenameShape } from '@tzurot/common-types/utils/logContentPreview';
+import { payerIdOf } from '@tzurot/common-types/utils/payerId';
 import { transcribeAudio } from '../services/multimodal/AudioProcessor.js';
 import { isDeterministicSttRejection } from '../services/multimodal/sttRejection.js';
 import { withRetry, RetryError } from '../utils/retry.js';
@@ -74,6 +76,9 @@ function classifyFailureReason(root: unknown): SttFailureReason {
   if (isUnsupportedFormatError(root)) {
     return 'unsupported_format';
   }
+  if (isSttRateLimitError(root)) {
+    return 'rate_limited';
+  }
   if (root instanceof Error && root.message.startsWith('No STT provider available')) {
     return 'unavailable';
   }
@@ -107,7 +112,7 @@ export async function processAudioTranscriptionJob(
     throw new Error(`Audio transcription job validation failed: ${validation.error.message}`);
   }
 
-  const { requestId, attachment, sourceReferenceNumber } = validation.data;
+  const { requestId, attachment, context, sourceReferenceNumber } = validation.data;
 
   // Queue-age gate: fail fast with a classified ExpiredJobError if this job
   // sat in the queue long enough that its Discord CDN URL has likely expired.
@@ -140,12 +145,16 @@ export async function processAudioTranscriptionJob(
     // Transcribe the audio with retry logic (3 attempts).
     // Config errors ("No STT provider available") are non-retryable — fast-fail
     // instead of wasting ~30s on guaranteed-identical failures.
-    const result = await withRetry(() => transcribeAudio(attachment, sttOpts), {
-      maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,
-      shouldRetry: isRetryableTranscriptionError,
-      logger,
-      operationName: `Audio transcription (.${filenameShape(attachment.name)?.extension ?? 'unknown'})`,
-    });
+    const quotaContext = { userId: payerIdOf(context), requestId };
+    const result = await withRetry(
+      () => transcribeAudio(attachment, sttOpts, undefined, quotaContext),
+      {
+        maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,
+        shouldRetry: isRetryableTranscriptionError,
+        logger,
+        operationName: `Audio transcription (.${filenameShape(attachment.name)?.extension ?? 'unknown'})`,
+      }
+    );
 
     logger.info(
       {

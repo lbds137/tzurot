@@ -167,6 +167,7 @@ export class CommandHandler {
       handleButton: cmdDef.handleButton,
       handleModal: cmdDef.handleModal,
       componentPrefixes: cmdDef.componentPrefixes,
+      userInstallable: cmdDef.userInstallable,
       category,
     };
 
@@ -240,6 +241,7 @@ export class CommandHandler {
       deferralMode: cmdDef.deferralMode,
       handleModal: cmdDef.handleModal,
       modalPrefix: cmdDef.modalPrefix,
+      userInstallable: cmdDef.userInstallable,
       category: deriveCategory(filePath, commandsPath),
     };
     this.registerContextMenuModalPrefix(menuCommand);
@@ -249,10 +251,9 @@ export class CommandHandler {
   }
 
   /**
-   * Handle a message context-menu invocation. The dispatcher owns the ack:
-   * defer EPHEMERAL before the handler runs (context-menu results are
-   * personal inspections, and deferring here keeps the 3-second rule out of
-   * every handler's hands), then the handler replies via editReply.
+   * Handle a message context-menu invocation. By default the dispatcher defers
+   * EPHEMERAL before the handler runs; `'public'` defers publicly, while
+   * `'modal'` and `'none'` leave the first ack to `execute`.
    */
   async handleContextMenuCommand(interaction: MessageContextMenuCommandInteraction): Promise<void> {
     const command = this.contextMenuCommands.get(interaction.commandName);
@@ -269,11 +270,15 @@ export class CommandHandler {
     const startedAt = Date.now();
     const slot: CommandOutcomeSlot = {};
 
-    // A modal-mode command owns the first ack (showModal); a deferred
-    // interaction cannot show a modal, so the dispatcher must not defer it.
-    if (command.deferralMode !== 'modal') {
+    // 'modal' and 'none' commands own the first ack (e.g. showModal or
+    // synchronous validation reply before deferReply).
+    if (command.deferralMode !== 'modal' && command.deferralMode !== 'none') {
       try {
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        if (command.deferralMode === 'public') {
+          await interaction.deferReply();
+        } else {
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        }
       } catch (deferError) {
         // A failed defer leaves nothing to reply to and no invocation ran —
         // log and bail without emitting telemetry, mirroring the chat-input

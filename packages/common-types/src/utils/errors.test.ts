@@ -4,10 +4,14 @@ import {
   isTimeoutError,
   AudioTooLongError,
   isTooLongError,
+  AudioTooLargeError,
+  isTooLargeError,
   UnsupportedAudioFormatError,
   isUnsupportedFormatError,
   SttUnavailableError,
   isSttUnavailableError,
+  SttRateLimitError,
+  isSttRateLimitError,
   normalizeErrorForLogging,
 } from './errors.js';
 
@@ -86,6 +90,40 @@ describe('isTooLongError', () => {
   });
 });
 
+describe('AudioTooLargeError', () => {
+  it('uses the provided detail as the message', () => {
+    const err = new AudioTooLargeError('Attachment exceeds 25 MiB cap');
+    expect(err.name).toBe('AudioTooLargeError');
+    expect(err.message).toBe('Attachment exceeds 25 MiB cap');
+  });
+
+  it('falls back to a default message when no detail is given', () => {
+    const err = new AudioTooLargeError();
+    expect(err.name).toBe('AudioTooLargeError');
+    expect(err.message).toBe('Audio file exceeds the maximum supported size');
+  });
+});
+
+describe('isTooLargeError', () => {
+  it('returns true for our AudioTooLargeError class', () => {
+    expect(isTooLargeError(new AudioTooLargeError())).toBe(true);
+  });
+
+  it('returns true for a native Error tagged with name "AudioTooLargeError"', () => {
+    const err = new Error('too large');
+    err.name = 'AudioTooLargeError';
+    expect(isTooLargeError(err)).toBe(true);
+  });
+
+  it('returns false for sibling typed errors and generic/non-Error values', () => {
+    expect(isTooLargeError(new AudioTooLongError())).toBe(false);
+    expect(isTooLargeError(new TimeoutError(1, 'op'))).toBe(false);
+    expect(isTooLargeError(new Error('boom'))).toBe(false);
+    expect(isTooLargeError(null)).toBe(false);
+    expect(isTooLargeError({ name: 'AudioTooLargeError' })).toBe(false);
+  });
+});
+
 describe('UnsupportedAudioFormatError', () => {
   it('uses the provided detail as the message', () => {
     const err = new UnsupportedAudioFormatError('Audio format not recognised');
@@ -151,6 +189,41 @@ describe('isSttUnavailableError', () => {
     expect(isSttUnavailableError(new Error('boom'))).toBe(false);
     expect(isSttUnavailableError(null)).toBe(false);
     expect(isSttUnavailableError({ name: 'SttUnavailableError' })).toBe(false);
+  });
+});
+
+describe('SttRateLimitError', () => {
+  it('uses the provided detail as the message', () => {
+    const err = new SttRateLimitError('Hourly voice-engine STT cap exceeded');
+    expect(err.name).toBe('SttRateLimitError');
+    expect(err.message).toBe('Hourly voice-engine STT cap exceeded');
+  });
+
+  it('falls back to a default message when no detail is given', () => {
+    const err = new SttRateLimitError();
+    expect(err.name).toBe('SttRateLimitError');
+    expect(err.message).toBe('Hourly limit reached for free voice transcription');
+  });
+});
+
+describe('isSttRateLimitError', () => {
+  it('returns true for our SttRateLimitError class', () => {
+    expect(isSttRateLimitError(new SttRateLimitError())).toBe(true);
+  });
+
+  it('returns true for a native Error tagged with name "SttRateLimitError"', () => {
+    const err = new Error('rate limited');
+    err.name = 'SttRateLimitError';
+    expect(isSttRateLimitError(err)).toBe(true);
+  });
+
+  it('returns false for sibling typed errors and generic/non-Error values', () => {
+    expect(isSttRateLimitError(new SttUnavailableError())).toBe(false);
+    expect(isSttRateLimitError(new AudioTooLargeError())).toBe(false);
+    expect(isSttRateLimitError(new TimeoutError(1, 'op'))).toBe(false);
+    expect(isSttRateLimitError(new Error('boom'))).toBe(false);
+    expect(isSttRateLimitError(null)).toBe(false);
+    expect(isSttRateLimitError({ name: 'SttRateLimitError' })).toBe(false);
   });
 });
 

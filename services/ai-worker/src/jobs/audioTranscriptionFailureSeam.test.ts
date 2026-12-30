@@ -47,6 +47,9 @@ vi.mock('../redis.js', () => ({
     get: mockVoiceTranscriptCacheGet,
     store: vi.fn(),
   },
+  voiceEngineSttQuota: {
+    tryConsume: vi.fn().mockResolvedValue({ allowed: true, count: 1, limit: 30 }),
+  },
 }));
 
 vi.mock('../services/voice/VoiceEngineClient.js', async importOriginal => {

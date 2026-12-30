@@ -80,6 +80,12 @@ export const CACHE_KEY_PREFIXES = {
    * summarizer's cost tripwire. Consumers: `ai-worker` archive-summary worker.
    */
   ARCHIVE_SUMMARY_BUDGET: 'archivesummary:budget:',
+  /**
+   * Per-user rolling request set for free self-hosted voice-engine STT rate
+   * limiting — a ZSET of requestId→ms (BYOK keys and cache hits exempt).
+   * Consumers: `ai-worker/VoiceEngineSttQuota`.
+   */
+  VOICE_ENGINE_STT_QUOTA: 'ratelimit:stt:voice-engine:',
 } as const;
 
 /**

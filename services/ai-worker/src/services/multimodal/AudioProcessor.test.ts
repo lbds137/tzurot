@@ -14,6 +14,7 @@ import {
   TimeoutError,
   AudioTooLongError,
   UnsupportedAudioFormatError,
+  SttRateLimitError,
 } from '@tzurot/common-types/utils/errors';
 import {
   hexToArrayBuffer,
@@ -33,6 +34,9 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 // Create mock functions
 const mockVoiceTranscriptCacheGet = vi.fn().mockResolvedValue(null);
+const mockVoiceEngineSttQuotaTryConsume = vi
+  .fn()
+  .mockResolvedValue({ allowed: true, count: 1, limit: 30 });
 const mockVoiceEngineTranscribe = vi.fn();
 const mockGetHealth = vi.fn().mockResolvedValue({ asr: true, tts: true });
 let mockVoiceEngineClient: {
@@ -49,6 +53,9 @@ vi.mock('../../redis.js', () => ({
   voiceTranscriptCache: {
     get: mockVoiceTranscriptCacheGet,
     store: vi.fn(),
+  },
+  voiceEngineSttQuota: {
+    tryConsume: mockVoiceEngineSttQuotaTryConsume,
   },
 }));
 
@@ -91,6 +98,7 @@ describe('AudioProcessor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockVoiceTranscriptCacheGet.mockResolvedValue(null);
+    mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({ allowed: true, count: 1, limit: 30 });
     mockVoiceEngineClient = null;
     mockVoiceEngineTranscribe.mockReset();
     mockGetHealth.mockReset().mockResolvedValue({ asr: true, tts: true });
@@ -1232,6 +1240,148 @@ describe('AudioProcessor', () => {
         // currently-resolved provider; the latter would lie about a cached
         // entry that originally came from a different provider.
         expect(result.actualProvider).toBeUndefined();
+      });
+    });
+
+    describe('voice-engine STT rate-limit quota', () => {
+      const audioAttachment: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/audio.ogg',
+        originalUrl: 'https://cdn.discordapp.com/audio.ogg',
+        name: 'audio.ogg',
+        contentType: CONTENT_TYPES.AUDIO_OGG,
+        size: 2048,
+      };
+      const quotaCtx = { userId: 'user-42', requestId: 'req-quota-1' };
+
+      beforeEach(() => {
+        (global.fetch as any).mockResolvedValue({
+          ok: true,
+          arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(2048)),
+        });
+      });
+
+      it('allows a free user under the limit and forwards userId + requestId to quota', async () => {
+        mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
+        mockVoiceEngineTranscribe.mockResolvedValue({ text: 'within cap' });
+
+        const result = await transcribeAudio(
+          audioAttachment,
+          { provider: 'voice-engine' },
+          undefined,
+          quotaCtx
+        );
+
+        expect(result.text).toBe('within cap');
+        expect(mockVoiceEngineSttQuotaTryConsume).toHaveBeenCalledWith('user-42', 'req-quota-1');
+      });
+
+      it('throws SttRateLimitError before downloading audio or waking voice-engine when free user is over limit', async () => {
+        mockVoiceEngineSttQuotaTryConsume.mockResolvedValueOnce({
+          allowed: false,
+          count: 30,
+          limit: 30,
+        });
+        mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
+
+        await expect(
+          transcribeAudio(audioAttachment, { provider: 'voice-engine' }, undefined, quotaCtx)
+        ).rejects.toThrow(SttRateLimitError);
+
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(mockWaitForVoiceEngine).not.toHaveBeenCalled();
+        expect(mockVoiceEngineTranscribe).not.toHaveBeenCalled();
+      });
+
+      it('exempts BYOK mistral requests from quota even when quota would deny', async () => {
+        mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({
+          allowed: false,
+          count: 30,
+          limit: 30,
+        });
+        mockMistralSTT.mockResolvedValue({ text: 'mistral ok' });
+
+        const result = await transcribeAudio(
+          audioAttachment,
+          { provider: 'mistral', apiKey: 'test-mistral-key' },
+          undefined,
+          quotaCtx
+        );
+
+        expect(result).toEqual({ text: 'mistral ok', actualProvider: 'mistral' });
+        expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
+      });
+
+      it('exempts BYOK elevenlabs requests from quota even when quota would deny', async () => {
+        mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({
+          allowed: false,
+          count: 30,
+          limit: 30,
+        });
+        mockElevenLabsSTT.mockResolvedValue({ text: 'elevenlabs ok' });
+
+        const result = await transcribeAudio(
+          audioAttachment,
+          { provider: 'elevenlabs', apiKey: 'test-elevenlabs-key' },
+          undefined,
+          quotaCtx
+        );
+
+        expect(result).toEqual({ text: 'elevenlabs ok', actualProvider: 'elevenlabs' });
+        expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
+      });
+
+      it('exempts cache hits from quota without calling tryConsume', async () => {
+        mockVoiceTranscriptCacheGet.mockResolvedValueOnce('cached voice text');
+        mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({
+          allowed: false,
+          count: 30,
+          limit: 30,
+        });
+
+        const result = await transcribeAudio(
+          audioAttachment,
+          { provider: 'voice-engine' },
+          undefined,
+          quotaCtx
+        );
+
+        expect(result.text).toBe('cached voice text');
+        expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
+      });
+
+      it('checks quota before falling back to voice-engine when BYOK fails', async () => {
+        mockElevenLabsSTT.mockRejectedValue(new Error('bad key'));
+        mockVoiceEngineSttQuotaTryConsume.mockResolvedValueOnce({
+          allowed: false,
+          count: 30,
+          limit: 30,
+        });
+        mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
+
+        await expect(
+          transcribeAudio(
+            audioAttachment,
+            { provider: 'elevenlabs', apiKey: 'test-dummy-key' },
+            undefined,
+            quotaCtx
+          )
+        ).rejects.toThrow(SttRateLimitError);
+
+        expect(mockVoiceEngineSttQuotaTryConsume).toHaveBeenCalledWith('user-42', 'req-quota-1');
+        expect(mockWaitForVoiceEngine).not.toHaveBeenCalled();
+        expect(mockVoiceEngineTranscribe).not.toHaveBeenCalled();
+      });
+
+      it('skips quota for system userId', async () => {
+        mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
+        mockVoiceEngineTranscribe.mockResolvedValue({ text: 'system ok' });
+
+        await transcribeAudio(audioAttachment, { provider: 'voice-engine' }, undefined, {
+          userId: 'system',
+          requestId: 'req-sys',
+        });
+
+        expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
       });
     });
   });

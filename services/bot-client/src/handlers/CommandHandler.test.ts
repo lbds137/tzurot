@@ -973,6 +973,49 @@ describe('CommandHandler', () => {
           ).registerPrefix('modal-menu', { data: { name: 'later-slash' } })
         ).toThrow(/already registered to context-menu command 'Modal Menu'/);
       });
+
+      it('does not defer a deferralMode "none" context-menu command', async () => {
+        const execute = vi.fn().mockResolvedValue(undefined);
+        load({
+          data: { name: 'Manual Ack Menu' },
+          execute,
+          deferralMode: 'none',
+        });
+        const interaction = makeContextMenuInteraction('Manual Ack Menu');
+
+        await handler.handleContextMenuCommand(interaction as never);
+
+        expect(interaction.deferReply).not.toHaveBeenCalled();
+        expect(execute).toHaveBeenCalledWith(interaction);
+      });
+
+      it('defers publicly without ephemeral flag for deferralMode "public"', async () => {
+        const execute = vi.fn().mockResolvedValue(undefined);
+        load({
+          data: { name: 'Public Menu' },
+          execute,
+          deferralMode: 'public',
+        });
+        const interaction = makeContextMenuInteraction('Public Menu');
+
+        await handler.handleContextMenuCommand(interaction as never);
+
+        expect(interaction.deferReply).toHaveBeenCalledTimes(1);
+        expect(interaction.deferReply).toHaveBeenCalledWith();
+        expect(execute).toHaveBeenCalledWith(interaction);
+      });
+
+      it('preserves userInstallable when loading a context-menu command', () => {
+        load({
+          data: { name: 'Installable Menu' },
+          execute: vi.fn(),
+          userInstallable: true,
+        });
+
+        expect(handler.getContextMenuCommands().get('Installable Menu')?.userInstallable).toBe(
+          true
+        );
+      });
     });
   });
 });

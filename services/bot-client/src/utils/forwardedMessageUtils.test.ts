@@ -31,7 +31,7 @@ import {
 } from './forwardedMessageUtils.js';
 import { SnapshotFormatter } from '../handlers/references/SnapshotFormatter.js';
 import { stripBotFooters } from '@tzurot/common-types/utils/discord';
-import { formatProviderAttribution } from '../services/VoiceTranscriptionService.js';
+import { formatProviderAttribution } from './voiceTranscriptionHelper.js';
 
 /**
  * Create a mock Discord message for testing

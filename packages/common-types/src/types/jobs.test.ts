@@ -652,6 +652,21 @@ describe('BullMQ Job Contract Tests', () => {
         expect(result.data.failureReason).toBe('too_large');
       }
     });
+
+    it('should validate a failed result with failureReason "rate_limited"', () => {
+      const failedResult: AudioTranscriptionResult = {
+        requestId: 'req-audio-rate-limited',
+        success: false,
+        error: 'Hourly limit reached for free voice transcription',
+        failureReason: 'rate_limited',
+      };
+
+      const result = audioTranscriptionResultSchema.safeParse(failedResult);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.failureReason).toBe('rate_limited');
+      }
+    });
   });
 
   describe('Schema Validation - LLM Generation Job', () => {
