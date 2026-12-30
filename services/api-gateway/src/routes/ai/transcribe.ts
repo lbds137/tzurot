@@ -5,8 +5,13 @@
 
 import { type Request, type Response, type RequestHandler } from 'express';
 import { randomUUID } from 'crypto';
-import { JobStatus, JobType, JOB_PREFIXES } from '@tzurot/common-types/constants/queue';
-import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
+import {
+  JobStatus,
+  JobType,
+  JOB_PREFIXES,
+  QUEUE_CONFIG,
+} from '@tzurot/common-types/constants/queue';
+import { INTERVALS, TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { TranscribeRequestSchema } from '@tzurot/common-types/schemas/api/transcribe';
 import { FooterStyleSchema } from '@tzurot/common-types/schemas/api/configOverrides';
 import {
@@ -116,6 +121,10 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
     // Throws error if validation fails (caught by asyncHandler)
     const job = await addValidatedJob(aiQueue, JobType.AudioTranscription, jobData, {
       jobId: `${JOB_PREFIXES.AUDIO_TRANSCRIPTION}${requestId}`,
+      removeOnComplete: {
+        age: INTERVALS.VOICE_TRANSCRIPT_TTL,
+        count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT,
+      },
     });
 
     logger.info({ jobId: job.id, durationMs: Date.now() - startTime }, 'Created transcribe job');
@@ -167,6 +176,15 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
             error instanceof Error ? error.message : 'Transcription failed or timed out'
           )
         );
+      } finally {
+        await job
+          .remove()
+          .catch(err =>
+            logger.debug(
+              { err, jobId: job.id },
+              'Failed to remove completed standalone transcribe job'
+            )
+          );
       }
     }
 

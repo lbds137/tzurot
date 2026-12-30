@@ -96,6 +96,9 @@ export interface Command {
    * Use this for sub-features with different prefixes (e.g., 'admin-settings').
    */
   componentPrefixes?: string[];
+
+  /** Whether this command is deployed as user-installable on global scope. */
+  userInstallable?: boolean;
 }
 
 /**

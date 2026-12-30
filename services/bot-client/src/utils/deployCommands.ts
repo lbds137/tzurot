@@ -13,6 +13,7 @@ import { getConfig } from '@tzurot/common-types/config/config';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { discordRestOptions } from '@tzurot/common-types/utils/discordInstanceOrigin';
 import { getCommandFiles } from './commandFileUtils.js';
+import { applyUserInstallable } from './defineCommand.js';
 import {
   hashCommandBody,
   deployedCommandsKey,
@@ -46,7 +47,7 @@ export type DeployCommandsOutcome =
  *
  * @returns Command data JSON or null if invalid
  */
-async function loadCommandFile(filePath: string): Promise<unknown> {
+async function loadCommandFile(filePath: string, isGlobal: boolean): Promise<unknown> {
   const importedModule = (await import(filePath)) as Record<string, unknown>;
 
   const command = importedModule.default as Partial<Command> | undefined;
@@ -61,8 +62,23 @@ async function loadCommandFile(filePath: string): Promise<unknown> {
     return null;
   }
 
+  if (command.userInstallable === true && isGlobal) {
+    applyUserInstallable(command.data);
+  }
+
   logger.info({ commandName: command.data.name }, 'Loaded command');
-  return (command.data as CommandJson).toJSON();
+  const json = (command.data as CommandJson).toJSON();
+
+  // Guild command endpoints reject global-only user-install fields (`integration_types`,
+  // `contexts`), so strip them on guild-scoped deploys without mutating the builder output.
+  if (!isGlobal && typeof json === 'object' && json !== null) {
+    const guildSafe = { ...(json as Record<string, unknown>) };
+    delete guildSafe.integration_types;
+    delete guildSafe.contexts;
+    return guildSafe;
+  }
+
+  return json;
 }
 
 function resolveScope(global: boolean, guildId: string | undefined): DeployScope {
@@ -192,12 +208,14 @@ export async function deployCommands(
     const __dirname = dirname(__filename);
     const commandsPath = join(__dirname, '../commands');
 
+    const scope = resolveScope(global, guildId);
+
     const commandFiles = getCommandFiles(commandsPath);
     logger.info({ discoveredFiles: commandFiles.length }, 'Loading command files');
 
     const commands: unknown[] = [];
     for (const filePath of commandFiles) {
-      const commandData = await loadCommandFile(filePath);
+      const commandData = await loadCommandFile(filePath, scope.global);
       if (commandData !== null) {
         commands.push(commandData);
       }
@@ -215,8 +233,6 @@ export async function deployCommands(
       );
       return 'skipped-empty-command-set';
     }
-
-    const scope = resolveScope(global, guildId);
 
     // Only computed when a store is supplied: hashing/keying is pure and
     // cheap, but there is no key to read or write without one.

@@ -5,8 +5,10 @@ import { JobStatus } from '@tzurot/common-types/constants/queue';
 import {
   TimeoutError,
   AudioTooLongError,
+  AudioTooLargeError,
   UnsupportedAudioFormatError,
   SttUnavailableError,
+  SttRateLimitError,
 } from '@tzurot/common-types/utils/errors';
 
 // Mock the ServiceClient factory + the service-secret accessor so the helpers
@@ -530,6 +532,26 @@ describe('raw-fetch helpers (allow-listed)', () => {
     );
   });
 
+  it('transcribe reconstructs an AudioTooLargeError from failureReason=too_large', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        jobId: 'jt-toolarge',
+        status: JobStatus.Completed,
+        result: {
+          success: false,
+          content: '',
+          failureReason: 'too_large',
+          error: 'Attachment exceeds download byte cap',
+        },
+      }),
+    } as Response);
+
+    await expect(transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1')).rejects.toThrow(
+      AudioTooLargeError
+    );
+  });
+
   it('transcribe reconstructs an UnsupportedAudioFormatError from failureReason=unsupported_format', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
@@ -565,6 +587,26 @@ describe('raw-fetch helpers (allow-listed)', () => {
 
     await expect(transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1')).rejects.toThrow(
       SttUnavailableError
+    );
+  });
+
+  it('transcribe reconstructs an SttRateLimitError from failureReason=rate_limited', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        jobId: 'jt-rate-limited',
+        status: JobStatus.Completed,
+        result: {
+          success: false,
+          content: '',
+          failureReason: 'rate_limited',
+          error: 'Hourly limit reached for free voice transcription',
+        },
+      }),
+    } as Response);
+
+    await expect(transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1')).rejects.toThrow(
+      SttRateLimitError
     );
   });
 

@@ -22,16 +22,18 @@
  * ```
  */
 
-import type {
-  ContextMenuCommandBuilder,
-  MessageContextMenuCommandInteraction,
-  ModalSubmitInteraction,
-  AutocompleteInteraction,
-  StringSelectMenuInteraction,
-  ButtonInteraction,
-  SlashCommandBuilder,
-  SlashCommandSubcommandsOnlyBuilder,
-  SlashCommandOptionsOnlyBuilder,
+import {
+  ApplicationIntegrationType,
+  InteractionContextType,
+  type ContextMenuCommandBuilder,
+  type MessageContextMenuCommandInteraction,
+  type ModalSubmitInteraction,
+  type AutocompleteInteraction,
+  type StringSelectMenuInteraction,
+  type ButtonInteraction,
+  type SlashCommandBuilder,
+  type SlashCommandSubcommandsOnlyBuilder,
+  type SlashCommandOptionsOnlyBuilder,
 } from 'discord.js';
 import type { DeferralMode, SafeCommandContext } from './commandContext/index.js';
 
@@ -132,6 +134,13 @@ export interface CommandDefinition {
    * Use this for sub-features with different prefixes.
    */
   componentPrefixes?: string[];
+
+  /**
+   * Opt-in to Discord user-installable deployment (global scope only):
+   * enables both GuildInstall + UserInstall integration types and Guild +
+   * BotDM + PrivateChannel interaction contexts.
+   */
+  userInstallable?: boolean;
 }
 
 /**
@@ -148,7 +157,51 @@ export const VALID_COMMAND_KEYS: readonly (keyof CommandDefinition)[] = [
   'handleModal',
   'handleSelectMenu',
   'componentPrefixes',
+  'userInstallable',
 ] as const;
+
+interface InstallableCommandBuilder {
+  setIntegrationTypes: (...types: ApplicationIntegrationType[]) => unknown;
+  setContexts: (...contexts: InteractionContextType[]) => unknown;
+}
+
+function isInstallableCommandBuilder(data: unknown): data is InstallableCommandBuilder {
+  if (typeof data !== 'object' || data === null) {
+    return false;
+  }
+  const record = data as Record<string, unknown>;
+  return (
+    typeof record.setIntegrationTypes === 'function' && typeof record.setContexts === 'function'
+  );
+}
+
+/**
+ * Configure a Discord command builder for both guild-installed and
+ * user-installed deployment across Guild, BotDM, and PrivateChannel contexts.
+ */
+export function applyUserInstallable<T>(data: T): T {
+  if (isInstallableCommandBuilder(data)) {
+    data.setIntegrationTypes(
+      ApplicationIntegrationType.GuildInstall,
+      ApplicationIntegrationType.UserInstall
+    );
+    data.setContexts(
+      InteractionContextType.Guild,
+      InteractionContextType.BotDM,
+      InteractionContextType.PrivateChannel
+    );
+  }
+  return data;
+}
+
+function finalizeCommandDefinition<T extends { data: unknown; userInstallable?: boolean }>(
+  definition: T
+): T {
+  if (definition.userInstallable === true) {
+    applyUserInstallable(definition.data);
+  }
+  return definition;
+}
 
 /**
  * Define a command with type-safe properties.
@@ -161,7 +214,7 @@ export const VALID_COMMAND_KEYS: readonly (keyof CommandDefinition)[] = [
  * @returns The same object, typed as CommandDefinition
  */
 export function defineCommand<T extends CommandDefinition>(definition: T): T {
-  return definition;
+  return finalizeCommandDefinition(definition);
 }
 
 /**
@@ -169,29 +222,36 @@ export function defineCommand<T extends CommandDefinition>(definition: T): T {
  *
  * Deliberately minimal next to CommandDefinition: context-menu commands have
  * no options, subcommands, autocomplete, or component surfaces of their own —
- * they receive a target message and respond. The dispatcher defers the
- * interaction EPHEMERAL before calling `execute`, so handlers start from an
- * already-acked state and reply via `editReply`/`followUp`.
+ * they receive a target message and respond. By default the dispatcher defers
+ * the interaction EPHEMERAL before calling `execute`, unless `deferralMode`
+ * opts into `'public'`, `'modal'`, or `'none'`.
  */
 export interface ContextMenuCommandDefinition {
   /** Context-menu builder (name + type; Discord allows no description). */
   data: ContextMenuCommandBuilder;
   /**
-   * Runs with the interaction already deferred ephemeral by the dispatcher —
-   * unless `deferralMode` is `'modal'`, in which case the interaction is NOT
-   * deferred and `execute` owns the first ack (typically `showModal`).
+   * Runs with the interaction deferred per `deferralMode` (ephemeral by
+   * default), or un-deferred when `deferralMode` is `'modal'` or `'none'`.
    */
   execute: (interaction: MessageContextMenuCommandInteraction) => Promise<void>;
   /**
-   * `'modal'` opts out of the dispatcher's ephemeral defer so `execute` can
-   * open a modal (a deferred interaction cannot show one). Requires
-   * `modalPrefix` and `handleModal`.
+   * Controls how the dispatcher acknowledges the interaction before `execute`:
+   * - `'ephemeral'` (default): deferred with `MessageFlags.Ephemeral`
+   * - `'public'`: deferred publicly
+   * - `'modal'`: not deferred; requires `modalPrefix` and `handleModal`
+   * - `'none'`: not deferred; `execute` owns the first ack directly
    */
-  deferralMode?: 'modal';
+  deferralMode?: 'ephemeral' | 'public' | 'modal' | 'none';
   /** Handles submits of modals whose customId starts with `modalPrefix`. */
   handleModal?: (interaction: ModalSubmitInteraction) => Promise<void>;
   /** customId prefix (first `::` segment) claimed for this command's modal submits. */
   modalPrefix?: string;
+  /**
+   * Opt-in to Discord user-installable deployment (global scope only):
+   * enables both GuildInstall + UserInstall integration types and Guild +
+   * BotDM + PrivateChannel interaction contexts.
+   */
+  userInstallable?: boolean;
 }
 
 /**
@@ -205,6 +265,7 @@ export const VALID_CONTEXT_MENU_COMMAND_KEYS: readonly (keyof ContextMenuCommand
   'deferralMode',
   'handleModal',
   'modalPrefix',
+  'userInstallable',
 ] as const;
 
 /**
@@ -212,5 +273,5 @@ export const VALID_CONTEXT_MENU_COMMAND_KEYS: readonly (keyof ContextMenuCommand
  * properties fail to compile instead of being silently ignored at load time.
  */
 export function defineContextMenuCommand<T extends ContextMenuCommandDefinition>(definition: T): T {
-  return definition;
+  return finalizeCommandDefinition(definition);
 }

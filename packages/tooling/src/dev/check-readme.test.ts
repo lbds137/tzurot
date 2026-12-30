@@ -96,6 +96,7 @@ describe('listContextMenuNames', () => {
       'Edit Response',
       'Inspect Message',
       'Reroll',
+      'Transcribe Voice Message',
       'View Reasoning',
     ]);
   });

@@ -172,7 +172,7 @@ Tzurot is fully managed via Discord slash commands. For the complete reference (
 - **`/character`** — Create, edit, browse, import/export AI characters; chat with them; manage per-character config + voice cloning enrollment; the **Edit Character** message context menu opens a reply's character for editing
 - **`/chat`** + **`/chime-in`** + **`/random`** — Chat one-on-one with a character (the **Edit Response** message context menu rewrites one of its replies, history and memory included; **Reroll** regenerates the latest one in place); have a character (or every character carrying a tag) chime in on the recent conversation (also via the **Chime In** message context menu on a character's reply); chat with a random character or have one read the room
 - **`/persona`** — User personas, defaults, per-character overrides
-- **`/voice`** — TTS/STT provider config, cloned-voice library, per-character resolved-state dashboard (`/voice view`)
+- **`/voice`** — TTS/STT provider config, cloned-voice library, per-character resolved-state dashboard (`/voice view`); the **Transcribe Voice Message** message context menu transcribes any voice message on demand (including in DMs when user-installed)
 - **`/preset`** + **`/channel`** — Custom LLM presets, channel auto-response activation
 - **`/models`** — Browse and inspect available AI models (capabilities, context window, pricing)
 - **`/memory`** + **`/history`** — Long-term memory browse/search/prune, conversation history management, privacy modes (Fresh, Off the record, Incognito)
