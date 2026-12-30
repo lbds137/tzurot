@@ -235,7 +235,7 @@ describe('transcribeVoiceMessage context-menu command', () => {
     expect(interaction.deferReply).toHaveBeenCalledWith();
     expect(interaction.followUp).not.toHaveBeenCalled();
 
-    // Seam assertion: billed to interaction.user.id, NOT target.author.id
+    // Seam assertion: billed to interaction.user.id (NOT target.author.id) with enforceQuota opted in
     expect(transcribe).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({
@@ -245,7 +245,8 @@ describe('transcribeVoiceMessage context-menu command', () => {
         }),
       ]),
       'invoker-77',
-      'private-dm-55'
+      'private-dm-55',
+      { enforceQuota: true }
     );
 
     expect(interaction.editReply).toHaveBeenCalledTimes(1);
@@ -380,7 +381,7 @@ describe('transcribeVoiceMessage context-menu command', () => {
       name: 'SttRateLimitError',
       error: new SttRateLimitError(),
       expected:
-        "❌ You've hit the hourly limit for free voice transcription. Try again in a little while, or connect your own Mistral or ElevenLabs key with /settings apikey set.",
+        "❌ Sorry, you've hit the hourly limit for free voice transcription. Try again in a little while, or connect your own Mistral or ElevenLabs key with /settings apikey set.",
     },
     {
       name: 'AudioTooLargeError',

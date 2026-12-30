@@ -90,6 +90,31 @@ describe('BullMQ Job Contract Tests', () => {
       const result = audioTranscriptionJobDataSchema.safeParse(invalidJob);
       expect(result.success).toBe(false);
     });
+
+    it('should preserve enforceQuota when true and leave it undefined when omitted', () => {
+      const baseJob: AudioTranscriptionJobData = {
+        requestId: REQUEST_IDS.audioTranscription,
+        jobType: JobType.AudioTranscription,
+        responseDestination: DISCORD_DESTINATION,
+        attachment: AUDIO_ATTACHMENT,
+        context: { ...MINIMAL_CONTEXT, channelId: 'channel-123' },
+      };
+
+      const withoutQuota = audioTranscriptionJobDataSchema.safeParse(baseJob);
+      expect(withoutQuota.success).toBe(true);
+      if (withoutQuota.success) {
+        expect(withoutQuota.data.enforceQuota).toBeUndefined();
+      }
+
+      const withQuota = audioTranscriptionJobDataSchema.safeParse({
+        ...baseJob,
+        enforceQuota: true,
+      });
+      expect(withQuota.success).toBe(true);
+      if (withQuota.success) {
+        expect(withQuota.data.enforceQuota).toBe(true);
+      }
+    });
   });
 
   describe('Schema Validation - Fact Extraction Job', () => {

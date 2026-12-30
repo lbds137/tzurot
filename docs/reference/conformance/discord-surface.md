@@ -1851,11 +1851,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/forwardedMessageUtils.ts | isDMBased | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | isTextBased | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | messageId | 2 |
-| services/bot-client/src/utils/forwardedMessageUtils.ts | messageSnapshots | 8 |
+| services/bot-client/src/utils/forwardedMessageUtils.ts | messageSnapshots | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | messages | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | name | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | permissionsFor | 1 |
-| services/bot-client/src/utils/forwardedMessageUtils.ts | reference | 2 |
+| services/bot-client/src/utils/forwardedMessageUtils.ts | reference | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | some | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | tag | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | type | 2 |
@@ -2621,7 +2621,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/voice/tts/autocomplete.ts | respond | 3 |
 | services/bot-client/src/commands/voice/voices/browse.ts | editReply | 2 |
 | services/bot-client/src/commands/voice/voices/delete.ts | respond | 3 |
-| services/bot-client/src/handlers/CommandHandler.ts | deferReply | 2 |
+| services/bot-client/src/handlers/CommandHandler.ts | deferReply | 1 |
 | services/bot-client/src/handlers/CommandHandler.ts | reply | 4 |
 | services/bot-client/src/handlers/CommandHandler.ts | respond | 3 |
 | services/bot-client/src/handlers/MessageHandler.ts | reply | 1 |
@@ -3241,4 +3241,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3171 entries across 7242 sites.
+Total: 3171 entries across 7233 sites.

@@ -41,6 +41,15 @@ import { stripBotFooters } from '@tzurot/common-types/utils/discord';
 const logger = createLogger('forwardedMessageUtils');
 
 /**
+ * Minimal structural message shape required by the forwarded-message detection
+ * and snapshot-access helpers.
+ */
+export interface ForwardedMessageLike {
+  reference?: Message['reference'];
+  messageSnapshots?: Message['messageSnapshots'];
+}
+
+/**
  * Check if a message is a forwarded message.
  *
  * This is the canonical check - use this everywhere instead of inline checks.
@@ -55,7 +64,7 @@ const logger = createLogger('forwardedMessageUtils');
  * @param message - Discord message to check
  * @returns true if the message is a forwarded message
  */
-export function isForwardedMessage(message: Message | null | undefined): boolean {
+export function isForwardedMessage(message: ForwardedMessageLike | null | undefined): boolean {
   if (!message) {
     return false;
   }
@@ -86,7 +95,7 @@ export function isForwardedMessage(message: Message | null | undefined): boolean
  * @param message - Discord message to check
  * @returns true if the message has forwarded snapshots
  */
-export function hasForwardedSnapshots(message: Message | null | undefined): boolean {
+export function hasForwardedSnapshots(message: ForwardedMessageLike | null | undefined): boolean {
   if (!message) {
     return false;
   }
@@ -120,7 +129,9 @@ export function getFirstSnapshot(message: Message): MessageSnapshot | undefined 
  * @param message - Discord message (should be a forwarded message)
  * @returns Collection of snapshots, or undefined if none available
  */
-export function getSnapshots(message: Message): Collection<string, MessageSnapshot> | undefined {
+export function getSnapshots(
+  message: ForwardedMessageLike
+): Collection<string, MessageSnapshot> | undefined {
   if (!hasForwardedSnapshots(message)) {
     return undefined;
   }

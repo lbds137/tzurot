@@ -38,7 +38,7 @@ import { turnModeSchema, type TurnMode } from './schemas/message.js';
 import { COALESCING } from '../constants/message.js';
 import { JobType, JobStatus } from '../constants/queue.js';
 import { DiscordSnowflakeSchema, RetentionNoticeKindSchema } from '../schemas/api/internal.js';
-import type { SttProvider } from './sttProvider.js';
+import { type SttProvider, STT_FAILURE_REASONS } from './sttProvider.js';
 import type { FooterStyle } from '../constants/footerVocabulary.js';
 
 /**
@@ -177,6 +177,12 @@ export interface AudioTranscriptionJobData extends BaseJobData {
   context: PreprocessingJobContext;
   /** If from a referenced message, the reference number (1-indexed) */
   sourceReferenceNumber?: number;
+  /**
+   * When true, enforce the per-user free voice-engine rolling quota (used by
+   * the user-installable context-menu entry point). Omitted/false leaves
+   * auto-transcription and LLM-pipeline jobs exempt.
+   */
+  enforceQuota?: boolean;
 }
 
 /**
@@ -267,30 +273,7 @@ export type AnyJobData =
   | TtsRegenerateJobData
   | VoiceCleanupJobData;
 
-/**
- * Why an audio transcription failed. Carried across the BullMQ/Redis job boundary
- * (where Error instances can't survive serialization) so bot-client can pick the
- * right user-facing message: a self-hosted STT timeout or an over-the-cap "too long"
- * read very differently from a generic failure. Set only when `success === false`.
- *
- * - `timeout`             — voice-engine STT exceeded its budget (long audio / slow CPU).
- * - `too_long`            — audio exceeded the hard duration cap (rejected before inference).
- * - `too_large`           — audio attachment exceeded the download byte cap (rejected before inference).
- * - `unsupported_format`  — the audio bytes could not be decoded (rejected before inference).
- * - `unavailable`         — no STT provider produced text (BYOK failed + voice-engine down/empty).
- * - `rate_limited`        — user exceeded the hourly free voice-engine STT rate limit.
- * - `other`               — any other failure.
- */
-const STT_FAILURE_REASONS = [
-  'timeout',
-  'too_long',
-  'too_large',
-  'unsupported_format',
-  'unavailable',
-  'rate_limited',
-  'other',
-] as const;
-
+/** Wire-level audio transcription failure reason — see {@link STT_FAILURE_REASONS}. */
 export type SttFailureReason = (typeof STT_FAILURE_REASONS)[number];
 
 /**
@@ -580,6 +563,7 @@ export const audioTranscriptionJobDataSchema = baseJobDataSchema.extend({
   attachment: attachmentMetadataSchema,
   context: preprocessingJobContextSchema,
   sourceReferenceNumber: z.number().optional(),
+  enforceQuota: z.boolean().optional(),
 });
 
 /**

@@ -36,7 +36,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 const mockVoiceTranscriptCacheGet = vi.fn().mockResolvedValue(null);
 const mockVoiceEngineSttQuotaTryConsume = vi
   .fn()
-  .mockResolvedValue({ allowed: true, count: 1, limit: 30 });
+  .mockResolvedValue({ allowed: true, count: 1, limit: 60 });
 const mockVoiceEngineTranscribe = vi.fn();
 const mockGetHealth = vi.fn().mockResolvedValue({ asr: true, tts: true });
 let mockVoiceEngineClient: {
@@ -98,7 +98,7 @@ describe('AudioProcessor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockVoiceTranscriptCacheGet.mockResolvedValue(null);
-    mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({ allowed: true, count: 1, limit: 30 });
+    mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({ allowed: true, count: 1, limit: 60 });
     mockVoiceEngineClient = null;
     mockVoiceEngineTranscribe.mockReset();
     mockGetHealth.mockReset().mockResolvedValue({ asr: true, tts: true });
@@ -1278,8 +1278,8 @@ describe('AudioProcessor', () => {
       it('throws SttRateLimitError before downloading audio or waking voice-engine when free user is over limit', async () => {
         mockVoiceEngineSttQuotaTryConsume.mockResolvedValueOnce({
           allowed: false,
-          count: 30,
-          limit: 30,
+          count: 60,
+          limit: 60,
         });
         mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
 
@@ -1295,8 +1295,8 @@ describe('AudioProcessor', () => {
       it('exempts BYOK mistral requests from quota even when quota would deny', async () => {
         mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({
           allowed: false,
-          count: 30,
-          limit: 30,
+          count: 60,
+          limit: 60,
         });
         mockMistralSTT.mockResolvedValue({ text: 'mistral ok' });
 
@@ -1314,8 +1314,8 @@ describe('AudioProcessor', () => {
       it('exempts BYOK elevenlabs requests from quota even when quota would deny', async () => {
         mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({
           allowed: false,
-          count: 30,
-          limit: 30,
+          count: 60,
+          limit: 60,
         });
         mockElevenLabsSTT.mockResolvedValue({ text: 'elevenlabs ok' });
 
@@ -1334,8 +1334,8 @@ describe('AudioProcessor', () => {
         mockVoiceTranscriptCacheGet.mockResolvedValueOnce('cached voice text');
         mockVoiceEngineSttQuotaTryConsume.mockResolvedValue({
           allowed: false,
-          count: 30,
-          limit: 30,
+          count: 60,
+          limit: 60,
         });
 
         const result = await transcribeAudio(
@@ -1353,8 +1353,8 @@ describe('AudioProcessor', () => {
         mockElevenLabsSTT.mockRejectedValue(new Error('bad key'));
         mockVoiceEngineSttQuotaTryConsume.mockResolvedValueOnce({
           allowed: false,
-          count: 30,
-          limit: 30,
+          count: 60,
+          limit: 60,
         });
         mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
 
