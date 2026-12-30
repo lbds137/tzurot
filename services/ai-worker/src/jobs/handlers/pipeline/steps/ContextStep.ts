@@ -481,7 +481,7 @@ export class ContextStep implements IPipelineStep {
    * participant extraction, and BOTH chat-log renderers (XML and real-message)
    * read one history.
    *
-   * Degrades to the input array when the mode resolves to 'both' (the default),
+   * Degrades to the input array when the mode resolves to 'both',
    * when 'summarized' has no data source to fetch stored summaries from (unit
    * tests, direct dispatch), or when the lookup fails — see
    * `renderSameChannelHistory`. 'user-only' fetches nothing, so it renders with
@@ -492,7 +492,8 @@ export class ContextStep implements IPipelineStep {
     configOverrides: GenerationContext['configOverrides'],
     responderPersonalityId: string | undefined
   ): Promise<PromptHistorySource> {
-    const mode = configOverrides?.sameChannelRenderMode ?? 'both';
+    const mode =
+      configOverrides?.sameChannelRenderMode ?? HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode;
     const dataSource = this.dataSource;
     if (mode === 'both' || (mode === 'summarized' && dataSource === undefined)) {
       return historyEntries;
