@@ -354,7 +354,7 @@ function registerMetaGuards(cli: CAC): void {
     });
 
   cli
-    .command('guard:readme', 'Fail when README.md drifts from the repo it describes')
+    .command('guard:readme', 'Fail when README.md and related public docs drift from the repo')
     .example('ops guard:readme')
     .action(async () => {
       const { checkReadme } = await import('../dev/check-readme.js');

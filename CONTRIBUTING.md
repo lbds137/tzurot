@@ -6,8 +6,7 @@ If you only want to run your own instance of the bot, start with the [Self-Hosti
 
 ## Prerequisites
 
-- **Node.js 24** (`package.json` `engines.node` is the source of truth; the dependency-cruiser gate rejects Node 25)
-- **pnpm 10+** (`corepack enable` activates the pinned version)
+- **Node.js and pnpm:** see [Prerequisites in README.md](README.md#prerequisites) and `package.json` `engines` (the dependency-cruiser gate rejects Node 25; `corepack enable` activates the pinned pnpm version)
 - **PostgreSQL 15+ with `pgvector`** and **Redis 7+** (for running the services and integration/component tests)
 
 Install dependencies:

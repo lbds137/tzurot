@@ -131,7 +131,9 @@ export function findReadmeDrift(rootDir: string): ReadmeDrift {
 
   const contributingPath = join(rootDir, CONTRIBUTING_PATH);
   const projectStructureFindings: string[] = [];
-  const fencedScriptFindings = checkFencedScripts(readme, pkg.scripts ?? {});
+  const fencedScriptFindings = checkFencedScripts(readme, pkg.scripts ?? {}).map(
+    finding => `${README_PATH}: ${finding}`
+  );
   const linkFindings = checkLinks(readme, relPath => existsSync(join(rootDir, relPath)));
 
   if (!existsSync(contributingPath)) {
@@ -193,14 +195,18 @@ export function checkReadme(): void {
   ];
 
   if (allFindings.length === 0) {
-    console.log(`✓ ${README_PATH} agrees with the repo it describes.`);
+    console.log(
+      `✓ ${README_PATH}, ${CONTRIBUTING_PATH}, ${ARCHITECTURE_PATH}, and ${SELF_HOSTING_PATH} agree with the repo.`
+    );
     return;
   }
 
-  console.error(`❌ ${README_PATH} has drifted:`);
+  console.error(
+    `❌ Public docs have drifted (${README_PATH} / ${CONTRIBUTING_PATH} / ${ARCHITECTURE_PATH} / ${SELF_HOSTING_PATH}):`
+  );
   for (const finding of allFindings) {
     console.error(`   ${finding}`);
   }
-  console.error('\n   Fix the README (or the underlying repo state) in the same change.');
+  console.error('\n   Fix the drifted doc (or the underlying repo state) in the same change.');
   process.exitCode = 1;
 }
