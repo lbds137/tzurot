@@ -145,6 +145,7 @@ const SUMMARY = {
   characterIds: ['x1'],
   reHomedCharacterIds: ['shared-1'],
   clearedChannelIds: ['ch-cleared-1'],
+  feedbackMessageIds: ['830000000000000099'],
   auditLogId: null,
 };
 
@@ -275,6 +276,7 @@ describe('Account Deletion Routes', () => {
       expect(payload.summary.characterIds).toBeUndefined();
       expect(payload.summary.reHomedCharacterIds).toBeUndefined();
       expect(payload.summary.clearedChannelIds).toBeUndefined();
+      expect(payload.summary.feedbackMessageIds).toBeUndefined();
       expect(payload.summary.providerVoicesIncomplete).toBe(false);
       expect(payload.summary).not.toHaveProperty('providerVoicesCleanup');
     });

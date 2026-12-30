@@ -51,6 +51,47 @@ describe('recordPurgeSuccess', () => {
       select: { id: true },
     });
   });
+
+  it('persists non-empty feedbackMessageIds alongside characterSlugs and omits empty arrays', async () => {
+    const { tx, create } = makeTx();
+
+    await recordPurgeSuccess(tx, {
+      targetDiscordId: '900000000000000001',
+      runContext: 'run-fb',
+      deletionCounts: { characters: 0 },
+      offDbPending: {
+        characterSlugs: [],
+        feedbackMessageIds: ['830000000000000011', '830000000000000022'],
+      },
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        offDbPending: {
+          characterSlugs: [],
+          feedbackMessageIds: ['830000000000000011', '830000000000000022'],
+        },
+      }),
+      select: { id: true },
+    });
+
+    await recordPurgeSuccess(tx, {
+      targetDiscordId: '900000000000000002',
+      runContext: 'run-fb-empty',
+      deletionCounts: { characters: 0 },
+      offDbPending: {
+        characterSlugs: [],
+        feedbackMessageIds: [],
+      },
+    });
+
+    expect(create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        offDbPending: { characterSlugs: [] },
+      }),
+      select: { id: true },
+    });
+  });
 });
 
 describe('recordPurgeFailure', () => {
@@ -115,15 +156,31 @@ describe('findPendingOffDbRows', () => {
     expect(findMany.mock.calls[0][0].take).toBe(50);
   });
 
-  it('extracts the slugs from the stored JSON', async () => {
+  it('extracts slugs and feedbackMessageIds from stored JSON (backward-compatible when feedbackMessageIds is absent)', async () => {
     const { prisma } = makePrisma([
       { id: 'a1', targetDiscordId: '900000000000000001', offDbPending: { characterSlugs: ['x'] } },
+      {
+        id: 'a2',
+        targetDiscordId: '900000000000000002',
+        offDbPending: { characterSlugs: [], feedbackMessageIds: ['830000000000000011'] },
+      },
     ]);
 
     const rows = await findPendingOffDbRows(prisma, 50);
 
     expect(rows).toEqual([
-      { id: 'a1', targetDiscordId: '900000000000000001', characterSlugs: ['x'] },
+      {
+        id: 'a1',
+        targetDiscordId: '900000000000000001',
+        characterSlugs: ['x'],
+        feedbackMessageIds: [],
+      },
+      {
+        id: 'a2',
+        targetDiscordId: '900000000000000002',
+        characterSlugs: [],
+        feedbackMessageIds: ['830000000000000011'],
+      },
     ]);
   });
 

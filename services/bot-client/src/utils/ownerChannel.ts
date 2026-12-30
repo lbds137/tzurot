@@ -23,29 +23,60 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 
 const logger = createLogger('owner-channel');
 
-export async function postOwnerChannelEmbed(
+type OwnerChannelSendResult = { sent: true; messageId: string | null } | { sent: false };
+
+async function sendOwnerChannelEmbed(
   client: Client,
   embed: EmbedBuilder,
   files?: AttachmentBuilder[]
-): Promise<boolean> {
+): Promise<OwnerChannelSendResult> {
   const channelId = getConfig().FEEDBACK_CHANNEL_ID;
   if (channelId === undefined) {
-    return false;
+    return { sent: false };
   }
   try {
     const channel = await client.channels.fetch(channelId);
     if (channel === null || !channel.isTextBased() || !('send' in channel)) {
       logger.warn({ channelId }, 'FEEDBACK_CHANNEL_ID is not a sendable text channel');
-      return false;
+      return { sent: false };
     }
-    await channel.send({
+    const message: unknown = await channel.send({
       embeds: [embed],
       allowedMentions: { parse: [] },
       ...(files !== undefined && { files }),
     });
-    return true;
+    const messageId =
+      message !== null &&
+      typeof message === 'object' &&
+      'id' in message &&
+      typeof message.id === 'string'
+        ? message.id
+        : null;
+    return { sent: true, messageId };
   } catch (error) {
     logger.warn({ err: error, channelId }, 'Failed to post embed to owner channel');
-    return false;
+    return { sent: false };
   }
+}
+
+export async function postOwnerChannelEmbed(
+  client: Client,
+  embed: EmbedBuilder,
+  files?: AttachmentBuilder[]
+): Promise<boolean> {
+  const result = await sendOwnerChannelEmbed(client, embed, files);
+  return result.sent;
+}
+
+/**
+ * Post an embed to the owner channel and return the created Discord message ID,
+ * or null if the channel is unconfigured, the send failed, or no ID was returned.
+ */
+export async function postOwnerChannelEmbedWithId(
+  client: Client,
+  embed: EmbedBuilder,
+  files?: AttachmentBuilder[]
+): Promise<string | null> {
+  const result = await sendOwnerChannelEmbed(client, embed, files);
+  return result.sent ? result.messageId : null;
 }

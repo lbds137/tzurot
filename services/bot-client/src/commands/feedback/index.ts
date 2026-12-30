@@ -19,9 +19,9 @@ import type {
   DeferredCommandContext,
   SafeCommandContext,
 } from '../../utils/commandContext/types.js';
-import { clientsFor } from '../../utils/gatewayClients.js';
+import { clientsFor, getServiceClient } from '../../utils/gatewayClients.js';
 import { sanitizeErrorForDiscord } from '../../utils/errorSanitization.js';
-import { postOwnerChannelEmbed } from '../../utils/ownerChannel.js';
+import { postOwnerChannelEmbedWithId } from '../../utils/ownerChannel.js';
 
 const logger = createLogger('feedback-command');
 
@@ -43,7 +43,25 @@ async function postToOwnerChannel(
     .setDescription(escapeMarkdown(content))
     .setFooter({ text: `feedback:${feedbackId}` })
     .setTimestamp();
-  await postOwnerChannelEmbed(client, embed);
+  const messageId = await postOwnerChannelEmbedWithId(client, embed);
+  if (messageId === null) {
+    return;
+  }
+  try {
+    const result = await getServiceClient().recordFeedbackOwnerMessage(feedbackId, { messageId });
+    if (!result.ok) {
+      logger.warn({ feedbackId, messageId }, 'Failed to record feedback owner-channel message id');
+    }
+  } catch (error) {
+    logger.warn(
+      {
+        feedbackId,
+        messageId,
+        errorName: error instanceof Error ? error.name : 'unknown',
+      },
+      'Failed to record feedback owner-channel message id'
+    );
+  }
 }
 
 async function execute(context: SafeCommandContext): Promise<void> {

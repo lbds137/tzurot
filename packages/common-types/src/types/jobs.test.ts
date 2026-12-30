@@ -29,6 +29,7 @@ import {
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
   ownerAlertJobDataSchema,
+  ownerChannelDeleteJobDataSchema,
   archiveSummaryJobDataSchema,
   type ArchiveSummaryJobData,
   buildArchiveSummaryJobData,
@@ -1694,6 +1695,46 @@ describe('BullMQ Job Contract Tests', () => {
     });
   });
 
+  describe('ownerChannelDeleteJobDataSchema', () => {
+    const validPayload = {
+      requestId: 'req-owner-del-1',
+      jobType: JobType.OwnerChannelDelete,
+      responseDestination: { type: 'api' as const },
+      messageIds: ['830000000000000001', '830000000000000002'],
+    };
+
+    it('accepts a valid owner-channel delete batch and resolves via anyJobDataSchema', () => {
+      const parsed = ownerChannelDeleteJobDataSchema.safeParse(validPayload);
+      expect(parsed.success).toBe(true);
+      expect(anyJobDataSchema.safeParse(validPayload).success).toBe(true);
+    });
+
+    it('rejects an empty messageIds list', () => {
+      expect(
+        ownerChannelDeleteJobDataSchema.safeParse({ ...validPayload, messageIds: [] }).success
+      ).toBe(false);
+    });
+
+    it('rejects more than 500 messageIds in a single job', () => {
+      const messageIds = Array.from(
+        { length: 501 },
+        (_, i) => `83000000000000${String(i).padStart(4, '0')}`
+      );
+      expect(
+        ownerChannelDeleteJobDataSchema.safeParse({ ...validPayload, messageIds }).success
+      ).toBe(false);
+    });
+
+    it('rejects non-snowflake message IDs', () => {
+      expect(
+        ownerChannelDeleteJobDataSchema.safeParse({
+          ...validPayload,
+          messageIds: ['not-a-snowflake'],
+        }).success
+      ).toBe(false);
+    });
+  });
+
   describe('Job Schema Coverage Enforcement', () => {
     /**
      * ENFORCEMENT: Every JobType enum value MUST have a corresponding Zod schema.
@@ -1714,6 +1755,7 @@ describe('BullMQ Job Contract Tests', () => {
       [JobType.RetentionNotifyDm]: retentionNotifyDmJobDataSchema,
       [JobType.CatalogDriftAlert]: catalogDriftAlertJobDataSchema,
       [JobType.OwnerAlert]: ownerAlertJobDataSchema,
+      [JobType.OwnerChannelDelete]: ownerChannelDeleteJobDataSchema,
       [JobType.ArchiveSummary]: archiveSummaryJobDataSchema,
       [JobType.TtsRegenerate]: ttsRegenerateJobDataSchema,
       [JobType.VoiceCleanup]: voiceCleanupJobDataSchema,

@@ -28,14 +28,15 @@ import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma'
 /**
  * What the reconciliation sweep still has to retry.
  *
- * Avatar slugs ONLY. The other off-DB effects self-heal: Redis session keys
- * TTL-expire and the user/personality caches expire (~1h) or are re-broadcast
- * by any later invalidation. A deleted character's avatar file has no such
- * fallback — left behind, it stays publicly downloadable forever — so it is the
- * single off-DB step worth persisting a retry for.
+ * Avatar slugs and owner-channel feedback message IDs. The other off-DB
+ * effects self-heal: Redis session keys TTL-expire and caches expire (~1h) or
+ * are re-broadcast by any later invalidation. Deleted avatars and posted
+ * owner-channel feedback copies have no such fallback, so they are persisted
+ * for retry.
  */
 export interface OffDbPending {
   characterSlugs: string[];
+  feedbackMessageIds?: string[];
 }
 
 export interface PurgeAuditInsert {
@@ -52,6 +53,7 @@ export interface PendingOffDbRow {
   id: string;
   targetDiscordId: string;
   characterSlugs: string[];
+  feedbackMessageIds: string[];
 }
 
 /**
@@ -71,7 +73,13 @@ export async function recordPurgeSuccess(
       deletionCounts: entry.deletionCounts,
       dbOutcome: 'success',
       offDbReconciled: 'pending',
-      offDbPending: { characterSlugs: entry.offDbPending.characterSlugs },
+      offDbPending: {
+        characterSlugs: entry.offDbPending.characterSlugs,
+        ...(entry.offDbPending.feedbackMessageIds !== undefined &&
+        entry.offDbPending.feedbackMessageIds.length > 0
+          ? { feedbackMessageIds: entry.offDbPending.feedbackMessageIds }
+          : {}),
+      },
     },
     select: { id: true },
   });
@@ -152,7 +160,8 @@ export async function findPendingOffDbRows(
   return rows.map(row => ({
     id: row.id,
     targetDiscordId: row.targetDiscordId,
-    characterSlugs: extractSlugs(row.offDbPending),
+    characterSlugs: extractStringArray(row.offDbPending, 'characterSlugs'),
+    feedbackMessageIds: extractStringArray(row.offDbPending, 'feedbackMessageIds'),
   }));
 }
 
@@ -162,18 +171,18 @@ export async function countPendingOffDbRows(prisma: PrismaClient): Promise<numbe
 }
 
 /**
- * Read `characterSlugs` out of the stored JSON defensively. The column is
+ * Read a string-array field out of the stored JSON defensively. The column is
  * `Json?`, so the type system cannot vouch for its shape — a row written by an
- * older revision (or hand-edited) must degrade to "nothing to retry" rather
- * than crash the sweep for every other row behind it.
+ * older revision (or hand-edited) degrades to an empty array rather than
+ * crashing the sweep for every other row behind it.
  */
-function extractSlugs(pending: Prisma.JsonValue | null): string[] {
+function extractStringArray(pending: Prisma.JsonValue | null, key: string): string[] {
   if (pending === null || typeof pending !== 'object' || Array.isArray(pending)) {
     return [];
   }
-  const slugs = (pending as Record<string, unknown>).characterSlugs;
-  if (!Array.isArray(slugs)) {
+  const values = (pending as Record<string, unknown>)[key];
+  if (!Array.isArray(values)) {
     return [];
   }
-  return slugs.filter((slug): slug is string => typeof slug === 'string');
+  return values.filter((value): value is string => typeof value === 'string');
 }

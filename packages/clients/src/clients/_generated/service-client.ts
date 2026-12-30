@@ -409,6 +409,19 @@ export class ServiceClient {
     });
   }
 
+  async ackPresetChangeNotices(input: z.input<typeof ROUTE_MANIFEST.ackPresetChangeNotices.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.ackPresetChangeNotices.output>>> {
+    const fullPath = '/api/internal/preset-change-notices/ack';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.ackPresetChangeNotices.output,
+      timeoutMs: ROUTE_MANIFEST.ackPresetChangeNotices.timeoutMs,
+    });
+  }
+
   async startExportSmoke(input: z.input<typeof ROUTE_MANIFEST.startExportSmoke.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.startExportSmoke.output>>> {
     const fullPath = '/api/internal/export-smoke/start';
     return callGateway({
@@ -436,16 +449,29 @@ export class ServiceClient {
     });
   }
 
-  async ackPresetChangeNotices(input: z.input<typeof ROUTE_MANIFEST.ackPresetChangeNotices.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.ackPresetChangeNotices.output>>> {
-    const fullPath = '/api/internal/preset-change-notices/ack';
+  async recordFeedbackOwnerMessage(feedbackId: string, input: z.input<typeof ROUTE_MANIFEST.recordFeedbackOwnerMessage.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.recordFeedbackOwnerMessage.output>>> {
+    const fullPath = `/api/internal/feedback/${encodeURIComponent(feedbackId)}/owner-message`;
     return callGateway({
       baseUrl: this.baseUrl,
       serviceSecret: this.serviceSecret,
       method: 'POST',
       path: fullPath,
       body: input,
-      outputSchema: ROUTE_MANIFEST.ackPresetChangeNotices.output,
-      timeoutMs: ROUTE_MANIFEST.ackPresetChangeNotices.timeoutMs,
+      outputSchema: ROUTE_MANIFEST.recordFeedbackOwnerMessage.output,
+      timeoutMs: ROUTE_MANIFEST.recordFeedbackOwnerMessage.timeoutMs,
+    });
+  }
+
+  async deleteFeedbackOwnerMessages(input: z.input<typeof ROUTE_MANIFEST.deleteFeedbackOwnerMessages.input>): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.deleteFeedbackOwnerMessages.output>>> {
+    const fullPath = '/api/internal/feedback/delete-owner-messages';
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'POST',
+      path: fullPath,
+      body: input,
+      outputSchema: ROUTE_MANIFEST.deleteFeedbackOwnerMessages.output,
+      timeoutMs: ROUTE_MANIFEST.deleteFeedbackOwnerMessages.timeoutMs,
     });
   }
 

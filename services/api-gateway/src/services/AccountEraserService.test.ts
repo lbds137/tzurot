@@ -95,6 +95,7 @@ function makeSummary(overrides: Partial<AccountDeletionSummary> = {}): AccountDe
     characterIds: ['x1', 'x2'],
     reHomedCharacterIds: [],
     clearedChannelIds: [],
+    feedbackMessageIds: [],
     auditLogId: null,
     ...overrides,
   };
@@ -105,15 +106,18 @@ function makeDeps({
   withUserCacheInvalidation = true,
   withChannelActivationInvalidation = true,
   withAiQueue = true,
+  withOwnerChannelDeleteQueue = true,
 }: {
   withRedis?: boolean;
   withUserCacheInvalidation?: boolean;
   withChannelActivationInvalidation?: boolean;
   withAiQueue?: boolean;
+  withOwnerChannelDeleteQueue?: boolean;
 } = {}) {
   const invalidatePersonality = vi.fn().mockResolvedValue(undefined);
   const invalidateChannel = vi.fn().mockResolvedValue(undefined);
   const queueAdd = vi.fn().mockResolvedValue({ id: 'job-1' });
+  const ownerChannelDeleteAdd = vi.fn().mockResolvedValue({ id: 'job-del-1' });
   const deps = {
     prisma: {} as PrismaClient,
     redis: withRedis ? ({} as Redis) : undefined,
@@ -125,8 +129,11 @@ function makeDeps({
       ? ({ invalidateChannel } as never)
       : undefined,
     aiQueue: withAiQueue ? ({ add: queueAdd } as never) : undefined,
+    ownerChannelDeleteQueue: withOwnerChannelDeleteQueue
+      ? ({ add: ownerChannelDeleteAdd } as never)
+      : undefined,
   };
-  return { deps, invalidatePersonality, invalidateChannel, queueAdd };
+  return { deps, invalidatePersonality, invalidateChannel, queueAdd, ownerChannelDeleteAdd };
 }
 
 describe('AccountEraserService.erase', () => {
@@ -552,6 +559,49 @@ describe('AccountEraserService.erase', () => {
 
       expect(result).toMatchObject({ providerVoicesCleanup: 'incomplete' });
       expect(mockSettleOffDb).toHaveBeenCalledWith(deps.prisma, 'audit-1', 'done');
+    });
+  });
+
+  describe('owner-channel feedback deletion enqueue', () => {
+    it('enqueues owner-channel delete jobs for collected feedbackMessageIds', async () => {
+      mockDeleteAccount.mockResolvedValue(
+        makeSummary({
+          characterSlugs: [],
+          feedbackMessageIds: ['830000000000000011', '830000000000000022'],
+        })
+      );
+      const { deps, ownerChannelDeleteAdd } = makeDeps();
+
+      await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'self-serve',
+      });
+
+      expect(ownerChannelDeleteAdd).toHaveBeenCalledTimes(1);
+      expect(ownerChannelDeleteAdd.mock.calls[0]?.[1]).toMatchObject({
+        messageIds: ['830000000000000011', '830000000000000022'],
+      });
+    });
+
+    it('never throws or blocks erase when ownerChannelDeleteQueue is missing or rejects', async () => {
+      mockDeleteAccount.mockResolvedValue(
+        makeSummary({
+          characterSlugs: [],
+          feedbackMessageIds: ['830000000000000011'],
+          auditLogId: 'audit-fb-1',
+        })
+      );
+      const { deps } = makeDeps({ withOwnerChannelDeleteQueue: false });
+
+      const result = await new AccountEraserService(deps).erase({
+        userId: 'u1',
+        discordUserId: 'd1',
+        mode: 'retention',
+      });
+
+      expect(result).not.toBeNull();
+      expect(mockSettleOffDb).toHaveBeenCalledWith(deps.prisma, 'audit-fb-1', 'failed');
     });
   });
 });

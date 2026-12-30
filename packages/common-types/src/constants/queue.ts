@@ -132,6 +132,13 @@ export const CATALOG_DRIFT_ALERT_QUEUE_NAME = 'catalog-drift-alert';
 export const OWNER_ALERT_QUEUE_NAME = 'owner-alert';
 
 /**
+ * Queue for deleting owner-channel feedback posts when the backing
+ * user_feedback rows are deleted (90-day retention sweep or account deletion).
+ * Produced by api-gateway, consumed by bot-client.
+ */
+export const OWNER_CHANNEL_DELETE_QUEUE_NAME = 'owner-channel-delete';
+
+/**
  * Job ID prefixes for different job types
  */
 export const JOB_PREFIXES = {
@@ -147,6 +154,8 @@ export const JOB_PREFIXES = {
   TTS_REGENERATE: 'tts-regenerate-',
   /** Prefix for voice-cleanup jobs (delete stored voice copies of replaced or removed slugs) */
   VOICE_CLEANUP: 'voice-cleanup-',
+  /** Prefix for owner-channel message deletion jobs (delete posted feedback copies) */
+  OWNER_CHANNEL_DELETE: 'owner-channel-delete-',
 } as const;
 
 /**
@@ -382,4 +391,6 @@ export enum JobType {
   TtsRegenerate = 'tts-regenerate',
   /** Delete stored voice copies of replaced, removed or deleted character slugs (consumed by ai-worker) */
   VoiceCleanup = 'voice-cleanup',
+  /** Delete owner-channel feedback messages whose backing user_feedback rows were removed (consumed by bot-client) */
+  OwnerChannelDelete = 'owner-channel-delete',
 }

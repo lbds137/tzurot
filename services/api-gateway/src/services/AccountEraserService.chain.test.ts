@@ -44,6 +44,7 @@ function summaryFixture() {
     keptCharacterNames: [],
     charactersReHomed: 0,
     clearedChannelIds: [],
+    feedbackMessageIds: [],
     auditLogId: null,
   };
 }

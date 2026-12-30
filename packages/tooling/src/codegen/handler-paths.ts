@@ -56,6 +56,7 @@ const USER_PERSONA_CRUD = '../user/persona/crud.js';
 const USER_PERSONA_OVERRIDE = '../user/persona/override.js';
 const ADMIN_BROADCAST = '../admin/broadcast.js';
 const INTERNAL_CONVERSATION_SYNC = '../internal/conversationSync.js';
+const INTERNAL_FEEDBACK_OWNER_MESSAGES = '../internal/feedbackOwnerMessages.js';
 const INTERNAL_RELEASE_BROADCAST = '../internal/releaseBroadcast.js';
 const INTERNAL_RETENTION_NOTIFY = '../internal/retentionNotify.js';
 const INTERNAL_RETENTION_RUN = '../internal/retentionRun.js';
@@ -175,6 +176,8 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   getExportSmokeStatus: '../internal/exportSmoke.js',
   ackPresetChangeNotices: '../internal/presetChangeNoticeAck.js',
   ackModeEndedNotices: '../internal/modeEndedAck.js',
+  recordFeedbackOwnerMessage: INTERNAL_FEEDBACK_OWNER_MESSAGES,
+  deleteFeedbackOwnerMessages: INTERNAL_FEEDBACK_OWNER_MESSAGES,
 
   // User LLM config
   createUserLlmConfig: USER_LLM_CONFIG,

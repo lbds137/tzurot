@@ -26,6 +26,7 @@ import {
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
   ownerAlertJobDataSchema,
+  ownerChannelDeleteJobDataSchema,
   archiveSummaryJobDataSchema,
   ttsRegenerateJobDataSchema,
   voiceCleanupJobDataSchema,
@@ -50,6 +51,7 @@ const SCHEMA_MAP: Record<JobType, ZodSchema> = {
   [JobType.RetentionNotifyDm]: retentionNotifyDmJobDataSchema,
   [JobType.CatalogDriftAlert]: catalogDriftAlertJobDataSchema,
   [JobType.OwnerAlert]: ownerAlertJobDataSchema,
+  [JobType.OwnerChannelDelete]: ownerChannelDeleteJobDataSchema,
   // ai-worker enqueues archive-summary jobs directly (ArchiveSummaryTrigger),
   // not through this api-gateway helper — registered here anyway because the
   // map is typed Record<JobType, ZodSchema>, so every job type needs an entry.

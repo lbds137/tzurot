@@ -118,6 +118,7 @@ import {
   releaseBroadcastQueue,
   retentionNotifyQueue,
   catalogDriftAlertQueue,
+  ownerChannelDeleteQueue,
   factExtractionQueue,
   queueEvents,
   closeQueue,
@@ -461,6 +462,7 @@ function registerRoutes(
     aiQueue,
     releaseBroadcastQueue,
     retentionNotifyQueue,
+    ownerChannelDeleteQueue,
     factExtractionQueue,
     queueEvents,
   };

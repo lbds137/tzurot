@@ -100,6 +100,20 @@
       ]
     },
     {
+      "id": "api-gateway:bot-client:owner-channel-delete",
+      "kind": "bullmq-job",
+      "producer": "api-gateway",
+      "consumer": "bot-client",
+      "schemaRef": "ownerChannelDeleteJobDataSchema",
+      "mechanism": "bullmq-contract",
+      "requiredTiers": [
+        "contract"
+      ],
+      "actualTiers": [
+        "contract"
+      ]
+    },
+    {
       "id": "api-gateway:bot-client:release-broadcast-dm",
       "kind": "bullmq-job",
       "producer": "api-gateway",
@@ -679,6 +693,20 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "POST /account/delete",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
+      "id": "client:api-gateway:deleteFeedbackOwnerMessages",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /feedback/delete-owner-messages",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"
@@ -1995,6 +2023,20 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "POST /telemetry/command-event",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
+      "id": "client:api-gateway:recordFeedbackOwnerMessage",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "POST /feedback/:feedbackId/owner-message",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"

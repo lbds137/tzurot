@@ -33,7 +33,7 @@ describe('generateCoverageTopology', () => {
     expect(routeSurfaces.every(s => s.consumer === 'api-gateway')).toBe(true);
   });
 
-  it('enumerates the nine payload-bearing BullMQ jobs (bullmq-contract)', () => {
+  it('enumerates the ten payload-bearing BullMQ jobs (bullmq-contract)', () => {
     const jobSurfaces = topology.surfaces.filter(s => s.kind === 'bullmq-job');
     // Build expected ids from the enum so a JobType value rename is caught.
     const expected = [
@@ -43,6 +43,7 @@ describe('generateCoverageTopology', () => {
       `api-gateway:bot-client:${JobType.ReleaseBroadcastDm}`,
       `api-gateway:bot-client:${JobType.RetentionNotifyDm}`,
       `api-gateway:bot-client:${JobType.CatalogDriftAlert}`,
+      `api-gateway:bot-client:${JobType.OwnerChannelDelete}`,
       `api-gateway:ai-worker:${JobType.TtsRegenerate}`,
       `api-gateway:ai-worker:${JobType.VoiceCleanup}`,
       `ai-worker:bot-client:${JobType.OwnerAlert}`,
@@ -126,7 +127,8 @@ describe('generateCoverageTopology', () => {
           'catalogDriftAlertJobDataSchema.safeParse(x);\n' +
           'ownerAlertJobDataSchema.safeParse(x);\n' +
           'ttsRegenerateJobDataSchema.safeParse(x);\n' +
-          'voiceCleanupJobDataSchema.safeParse(x);\n'
+          'voiceCleanupJobDataSchema.safeParse(x);\n' +
+          'ownerChannelDeleteJobDataSchema.safeParse(x);\n'
       );
       mkdirSync(dirname(producerPath), { recursive: true });
       // The broadcast surface keys off ITS OWN producer test — keep it REAL in
@@ -236,6 +238,29 @@ describe('generateCoverageTopology', () => {
       writeFileSync(
         voiceCleanupProducerPath,
         "import { enqueueVoiceCleanup } from './voiceCleanupQueue.js';\nenqueueVoiceCleanup();\n"
+      );
+
+      // The owner-channel-delete surface keys off its own producer test.
+      const ownerChannelDeleteProducerPath = join(
+        tmpRoot,
+        'services/api-gateway/src/utils/OwnerChannelDeleteContract.producer.test.ts'
+      );
+      mkdirSync(dirname(ownerChannelDeleteProducerPath), { recursive: true });
+      const ownerChannelDeleteSurface = (root: string) =>
+        bullmqJobs(root).find(s => s.schemaRef === 'ownerChannelDeleteJobDataSchema');
+      writeFileSync(
+        ownerChannelDeleteProducerPath,
+        "import { enqueueOwnerChannelDelete } from './ownerChannelDeleteQueue.js';\nenqueueOwnerChannelDelete();\n"
+      );
+      clearFileImportCache();
+      expect(ownerChannelDeleteSurface(tmpRoot)?.actualTiers).toHaveLength(1);
+      clearFileImportCache();
+      writeFileSync(ownerChannelDeleteProducerPath, "import { x } from './somethingElse.js';\n");
+      expect(ownerChannelDeleteSurface(tmpRoot)?.actualTiers).toHaveLength(0);
+      clearFileImportCache();
+      writeFileSync(
+        ownerChannelDeleteProducerPath,
+        "import { enqueueOwnerChannelDelete } from './ownerChannelDeleteQueue.js';\nenqueueOwnerChannelDelete();\n"
       );
 
       // The owner-alert surface likewise gaps on its OWN circular producer.
