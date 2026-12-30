@@ -1637,15 +1637,21 @@ model ReleaseDeliveryLog {
 /// User-submitted feedback (abuse-gated at the gateway). The owner triages via
 /// status; a silent post to the private owner channel mirrors each row.
 model UserFeedback {
-  id          String         @id @db.Uuid
-  userId      String         @map("user_id") @db.Uuid
-  content     String         @db.VarChar(2000)
+  id                    String         @id @db.Uuid
+  userId                String         @map("user_id") @db.Uuid
+  content               String         @db.VarChar(2000)
   /// sha-256 hex of normalized content — near-dup rejection compares against
   /// the user's recent rows.
-  contentHash String         @map("content_hash") @db.VarChar(64)
-  status      FeedbackStatus @default(new)
-  createdAt   DateTime       @default(now()) @map("created_at")
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentHash           String         @map("content_hash") @db.VarChar(64)
+  status                FeedbackStatus @default(new)
+  /// Discord message ID of the silent embed posted to the private owner channel
+  /// (`FEEDBACK_CHANNEL_ID`). Null when the channel was unconfigured at submit
+  /// time, the channel post failed, or the row predates TASK-1991 (backfilled
+  /// once by `pnpm ops feedback:cleanup-posts`). Deferred-set: written by
+  /// bot-client after the owner-channel send succeeds, never at intake.
+  ownerChannelMessageId String?        @map("owner_channel_message_id") @db.VarChar(30)
+  createdAt             DateTime       @default(now()) @map("created_at")
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Schema-wide convention: every userId FK is indexed (cascade deletes are
   // implicit queries).
