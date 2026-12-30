@@ -60,6 +60,28 @@ export function isTooLongError(error: unknown): error is AudioTooLongError {
 }
 
 /**
+ * Audio attachment exceeded the maximum download byte cap (rejected before
+ * transcription).
+ *
+ * Distinct from {@link AudioTooLongError}: too-large is a byte-size ceiling at
+ * download time, whereas too-long is a decoded audio duration ceiling.
+ * bot-client maps this to a "file is too large" user message; the STT job
+ * carries it across the job boundary as `failureReason: 'too_large'` (Error
+ * instances don't survive BullMQ/Redis serialization).
+ */
+export class AudioTooLargeError extends Error {
+  constructor(detail?: string) {
+    super(detail ?? 'Audio file exceeds the maximum supported size');
+    this.name = 'AudioTooLargeError';
+  }
+}
+
+/** Check whether an error is an {@link AudioTooLargeError} (name-based, survives bundling). */
+export function isTooLargeError(error: unknown): error is AudioTooLargeError {
+  return error instanceof Error && error.name === 'AudioTooLargeError';
+}
+
+/**
  * Audio bytes could not be decoded — the codec/container isn't one the self-hosted
  * STT decoder recognises.
  *
@@ -103,6 +125,28 @@ export class SttUnavailableError extends Error {
 /** Check whether an error is an {@link SttUnavailableError} (name-based, survives bundling). */
 export function isSttUnavailableError(error: unknown): error is SttUnavailableError {
   return error instanceof Error && error.name === 'SttUnavailableError';
+}
+
+/**
+ * User exceeded the rolling hourly rate limit for free self-hosted
+ * voice-engine STT (BYOK keys and cache hits are exempt).
+ *
+ * Deterministic rejection BEFORE audio download / inference — job-level
+ * retries fast-fail rather than burning attempts on a rate-limited user.
+ * Carried across the BullMQ/Redis job boundary as
+ * `failureReason: 'rate_limited'` (Error instances don't survive
+ * serialization); bot-client maps it to an actionable hourly-limit message.
+ */
+export class SttRateLimitError extends Error {
+  constructor(detail?: string) {
+    super(detail ?? 'Hourly limit reached for free voice transcription');
+    this.name = 'SttRateLimitError';
+  }
+}
+
+/** Check whether an error is an {@link SttRateLimitError} (name-based, survives bundling). */
+export function isSttRateLimitError(error: unknown): error is SttRateLimitError {
+  return error instanceof Error && error.name === 'SttRateLimitError';
 }
 
 /**

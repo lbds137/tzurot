@@ -17,6 +17,7 @@ import { RateLimitCache } from './services/RateLimitCache.js';
 import { CreditExhaustionCache } from './services/CreditExhaustionCache.js';
 import { KeyInvalidCache } from './services/KeyInvalidCache.js';
 import { VisionFallbackQuota } from './services/VisionFallbackQuota.js';
+import { VoiceEngineSttQuota } from './services/VoiceEngineSttQuota.js';
 import { FreeTierRequestQuota, ZAI_FREE_TIER_KEYS } from './services/FreeTierRequestQuota.js';
 import { ZaiPlanMeter } from './services/ZaiPlanMeter.js';
 import { ZaiFreeTierAdmission } from './services/ZaiFreeTierAdmission.js';
@@ -63,6 +64,11 @@ export const keyInvalidCache = new KeyInvalidCache(redis);
 // system-key free-vision fallbacks (bounds the broad-fallback freeloading surface).
 // eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: shared Redis client; multiple instances would each maintain a separate per-user counter and undercount the shared cap.
 export const visionFallbackQuota = new VisionFallbackQuota(redis);
+
+// Export singleton VoiceEngineSttQuota instance — per-user rolling hourly cap
+// on free self-hosted voice-engine STT (BYOK keys and cache hits exempt).
+// eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: shared Redis client; multiple instances would maintain separate views of the per-user voice-engine STT rate limit.
+export const voiceEngineSttQuota = new VoiceEngineSttQuota(redis);
 
 // Export singleton FreeTierRequestQuota — rolling-window fair share for the
 // shared system OpenRouter free-tier key (guests + credit-exhausted-BYOK

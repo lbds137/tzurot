@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   AudioTooLongError,
   UnsupportedAudioFormatError,
+  SttRateLimitError,
   TimeoutError,
 } from '@tzurot/common-types/utils/errors';
 import { isDeterministicSttRejection } from './sttRejection.js';
@@ -14,6 +15,10 @@ describe('isDeterministicSttRejection', () => {
 
   it('is true for UnsupportedAudioFormatError', () => {
     expect(isDeterministicSttRejection(new UnsupportedAudioFormatError('bad format'))).toBe(true);
+  });
+
+  it('is true for SttRateLimitError', () => {
+    expect(isDeterministicSttRejection(new SttRateLimitError())).toBe(true);
   });
 
   it('is false for TimeoutError', () => {

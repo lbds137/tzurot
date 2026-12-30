@@ -44,6 +44,10 @@ import {
   MistralSttTimeoutError,
 } from '../voice/MistralSttClient.js';
 import { transcodeWebmToOgg } from '../voice/audioNormalizer.js';
+import {
+  enforceVoiceEngineSttQuota,
+  type VoiceEngineSttQuotaContext,
+} from '../VoiceEngineSttQuota.js';
 import { resolveVoiceAudioLabel, withAudioExtension } from './voiceContainerSniff.js';
 
 const logger = createLogger('AudioProcessor');
@@ -377,6 +381,17 @@ export interface TranscribeAudioResult {
   actualProvider?: SttProvider;
 }
 
+export type { VoiceEngineSttQuotaContext };
+
+async function assertVoiceEngineSttQuota(quotaContext?: VoiceEngineSttQuotaContext): Promise<void> {
+  if (quotaContext === undefined) {
+    return;
+  }
+  // Dynamic import matches lookupCachedTranscript for vi.mock() compatibility.
+  const { voiceEngineSttQuota } = await import('../../redis.js');
+  await enforceVoiceEngineSttQuota(voiceEngineSttQuota, quotaContext);
+}
+
 /**
  * Look up a previously-transcribed result in Redis. Returns null on cache
  * miss, missing originalUrl, or any Redis error (logged + swallowed so
@@ -536,7 +551,8 @@ async function prepareVoiceAudioForStt(
 export async function transcribeAudio(
   attachment: AttachmentMetadata,
   opts: SttDispatch,
-  prefetched?: ArrayBuffer
+  prefetched?: ArrayBuffer,
+  quotaContext?: VoiceEngineSttQuotaContext
 ): Promise<TranscribeAudioResult> {
   const cached = await lookupCachedTranscript(attachment);
   if (cached !== null) {
@@ -546,6 +562,14 @@ export async function transcribeAudio(
     // transcript would be the exact misattribution this fix is designed to
     // prevent.
     return { text: cached };
+  }
+
+  // Free voice-engine requests fail fast before downloading audio or waking
+  // serverless voice-engine. BYOK requests stay exempt unless they fail and
+  // fall back to voice-engine below.
+  const willTryByok = opts.provider !== STT_FALLBACK_LABEL && opts.apiKey !== undefined;
+  if (!willTryByok) {
+    await assertVoiceEngineSttQuota(quotaContext);
   }
 
   // Fetch audio once (unless the caller already did) — shared by all
@@ -560,6 +584,12 @@ export async function transcribeAudio(
   const byokResult = await tryBYOKTranscription(prepared.attachment, prepared.audioBuffer, opts);
   if (byokResult !== null) {
     return byokResult;
+  }
+
+  // BYOK fallback to free voice-engine still consults the quota so a dummy
+  // key cannot bypass the hourly cap.
+  if (willTryByok) {
+    await assertVoiceEngineSttQuota(quotaContext);
   }
 
   // Fallback / `provider === 'voice-engine'` — try voice-engine.

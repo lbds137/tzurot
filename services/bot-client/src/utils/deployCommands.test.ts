@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { Routes } from 'discord.js';
 import validCommandFixture, { TO_JSON_SENTINEL } from './fixtures/validCommand.js';
 import * as noDefaultExportFixture from './fixtures/noDefaultExport.js';
+import userInstallableFixture from './fixtures/userInstallableCommand.js';
 import { deployedCommandsKey, type DeployedCommandsStore } from './commandRegistrationGate.js';
 
 const { mockPut, mockSetToken, mockRestCtor, mockLogger, mockGetConfig } = vi.hoisted(() => ({
@@ -63,6 +64,9 @@ import { getCommandFiles } from './commandFileUtils.js';
 const VALID_FIXTURE_PATH = fileURLToPath(new URL('./fixtures/validCommand.ts', import.meta.url));
 const NO_DEFAULT_FIXTURE_PATH = fileURLToPath(
   new URL('./fixtures/noDefaultExport.ts', import.meta.url)
+);
+const USER_INSTALLABLE_FIXTURE_PATH = fileURLToPath(
+  new URL('./fixtures/userInstallableCommand.ts', import.meta.url)
 );
 
 /** What `validCommand`'s `toJSON()` produces — the only shape that may deploy. */
@@ -333,6 +337,51 @@ describe('deployCommands', () => {
       const guildKey = store.set.mock.calls[0][0] as string;
 
       expect(globalKey).not.toBe(guildKey);
+    });
+  });
+
+  describe('userInstallable scope handling', () => {
+    it('includes integration_types and contexts on global deploy for userInstallable commands', async () => {
+      expect(userInstallableFixture.userInstallable).toBe(true);
+      vi.mocked(getCommandFiles).mockReturnValue([USER_INSTALLABLE_FIXTURE_PATH]);
+
+      await deployCommands(true);
+
+      expect(putBody()).toEqual([
+        {
+          name: 'Fixture User Install',
+          type: 3,
+          integration_types: [0, 1],
+          contexts: [0, 1, 2],
+        },
+      ]);
+    });
+
+    it('strips integration_types and contexts on guild deploy for userInstallable commands', async () => {
+      vi.mocked(getCommandFiles).mockReturnValue([USER_INSTALLABLE_FIXTURE_PATH]);
+
+      await deployCommands(false);
+
+      const body = putBody() as Record<string, unknown>[];
+      expect(body).toEqual([
+        {
+          name: 'Fixture User Install',
+          type: 3,
+        },
+      ]);
+      expect('integration_types' in body[0]).toBe(false);
+      expect('contexts' in body[0]).toBe(false);
+    });
+
+    it('leaves default commands without userInstallable unchanged on global and guild deploys', async () => {
+      vi.mocked(getCommandFiles).mockReturnValue([VALID_FIXTURE_PATH]);
+
+      await deployCommands(true);
+      expect(putBody()).toEqual([EXPECTED_VALID_JSON]);
+
+      mockPut.mockClear();
+      await deployCommands(false);
+      expect(putBody()).toEqual([EXPECTED_VALID_JSON]);
     });
   });
 });

@@ -9,7 +9,8 @@ import { handleAiTranscribe } from './transcribe.js';
 import type { Queue, QueueEvents, Job } from 'bullmq';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import { ConfigCascadeResolver } from '@tzurot/config-resolver';
-import { JobStatus } from '@tzurot/common-types/constants/queue';
+import { JobStatus, QUEUE_CONFIG } from '@tzurot/common-types/constants/queue';
+import { INTERVALS } from '@tzurot/common-types/constants/timing';
 import { stubRouteResolvers } from '../../test/shared-route-test-utils.js';
 
 // Create mock BullMQ queue
@@ -207,6 +208,7 @@ describe('POST /api/internal/ai/transcribe', () => {
           attachmentUrl: audioAttachments[0].url,
           attachmentName: audioAttachments[0].name,
         }),
+        remove: vi.fn().mockResolvedValue(undefined),
       } as unknown as Job;
       aiQueue.add.mockResolvedValue(job);
       return job;
@@ -423,6 +425,59 @@ describe('POST /api/internal/ai/transcribe', () => {
       expect(prisma.user.findFirst).not.toHaveBeenCalled();
       expect(prisma.adminSettings.findUnique).not.toHaveBeenCalled();
       expect(prisma.channelSettings.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('passes removeOnComplete bounded by VOICE_TRANSCRIPT_TTL and COMPLETED_HISTORY_LIMIT on aiQueue.add', async () => {
+      buildJob();
+
+      await request(app).post('/transcribe').send({ attachments: audioAttachments });
+
+      expect(aiQueue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(Object),
+        expect.objectContaining({
+          removeOnComplete: {
+            age: INTERVALS.VOICE_TRANSCRIPT_TTL,
+            count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT,
+          },
+        })
+      );
+      expect(INTERVALS.VOICE_TRANSCRIPT_TTL).toBe(3600);
+    });
+
+    it('calls job.remove() after ?wait=true completes successfully', async () => {
+      const job = buildJob();
+
+      const response = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333' });
+
+      expect(response.status).toBe(200);
+      expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('calls job.remove() after ?wait=true fails', async () => {
+      const job = buildJob();
+      vi.mocked(job.waitUntilFinished).mockRejectedValueOnce(new Error('timed out'));
+
+      const response = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333' });
+
+      expect(response.status).toBe(500);
+      expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('swallows job.remove() rejection without failing the HTTP response', async () => {
+      const job = buildJob();
+      vi.mocked(job.remove).mockRejectedValueOnce(new Error('already removed'));
+
+      const response = await request(app)
+        .post('/transcribe?wait=true')
+        .send({ attachments: audioAttachments, userId: '111222333' });
+
+      expect(response.status).toBe(200);
+      expect(job.remove).toHaveBeenCalledTimes(1);
     });
   });
 });

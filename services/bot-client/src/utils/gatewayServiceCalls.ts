@@ -32,18 +32,13 @@ import {
   type TtsRegenerateResponse,
 } from '@tzurot/common-types/schemas/api/tts-regenerate';
 import { type SttProvider } from '@tzurot/common-types/types/sttProvider';
-import {
-  TimeoutError,
-  AudioTooLongError,
-  UnsupportedAudioFormatError,
-  SttUnavailableError,
-} from '@tzurot/common-types/utils/errors';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { TTLCache } from '@tzurot/common-types/utils/TTLCache';
 import type { LoadedPersonality, MessageContext, TranscribeResponse } from '../types.js';
 import { getValidatedServiceSecret } from '../startup.js';
 import { getServiceClient } from './gatewayClients.js';
 import { isConnectionFailure, withGatewayRetry } from './gatewayRetry.js';
+import { buildTranscribeFailureError } from './transcribeFailureError.js';
 
 const logger = createLogger('gatewayServiceCalls');
 
@@ -509,30 +504,11 @@ async function transcribeOnce(
     throw new Error(`Transcription job ${data.jobId} status: ${data.status}`);
   }
 
-  // A failed transcription RESOLVES the job (success:false) rather than rejecting, so
-  // it arrives here as a Completed status with empty content + a structured
-  // failureReason. Reconstruct a typed error from that reason — Error instances can't
-  // survive the BullMQ/Redis job boundary, so failureReason is the wire carrier — so
-  // VoiceTranscriptionService can show "taking too long" / "too long" / "couldn't read
-  // that audio format" instead of the generic "couldn't transcribe".
-  const failureReason = data.result?.failureReason;
-  if (failureReason === 'timeout') {
-    // VOICE_ENGINE_API is the timeout that actually fires upstream (the ai-worker's
-    // per-call STT budget); STT_GATEWAY is the bot's own wall. Use the upstream value
-    // so TimeoutError.timeoutMs is accurate if it's ever read for diagnostics.
-    throw new TimeoutError(TIMEOUTS.VOICE_ENGINE_API, 'voice transcription');
-  }
-  if (failureReason === 'too_long') {
-    throw new AudioTooLongError(data.result?.error);
-  }
-  if (failureReason === 'unsupported_format') {
-    throw new UnsupportedAudioFormatError(data.result?.error);
-  }
-  if (failureReason === 'unavailable') {
-    // The per-provider retries within the cascade already ran server-side
-    // (job-level retries deliberately fast-fail this shape) — surface a
-    // retry-aware message, not the generic one.
-    throw new SttUnavailableError(data.result?.error);
+  // A failed transcription RESOLVES the job (success:false) with a structured
+  // failureReason — reconstruct a typed error so callers map distinct copy.
+  const failureError = buildTranscribeFailureError(data.result?.failureReason, data.result?.error);
+  if (failureError !== null) {
+    throw failureError;
   }
 
   if (

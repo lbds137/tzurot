@@ -5,37 +5,21 @@
  * Sends transcription to Discord and stores in Redis for personality processing.
  */
 
-import type { Message, MessageFlagsBitField, MessageMentionOptions } from 'discord.js';
-import { transcribe } from '../utils/gatewayServiceCalls.js';
+import type { Message, MessageMentionOptions } from 'discord.js';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
-import {
-  FOOTER_TRANSCRIPT_PREFIX,
-  type FooterStyle,
-} from '@tzurot/common-types/constants/footerVocabulary';
-import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
-import {
-  sttProviderDisplayName,
-  sttProviderInfoUrl,
-  type SttProvider,
-} from '@tzurot/common-types/types/sttProvider';
 import { splitMessage } from '@tzurot/common-types/utils/discord';
-import {
-  isSttUnavailableError,
-  isTimeoutError,
-  isTooLongError,
-  isUnsupportedFormatError,
-} from '@tzurot/common-types/utils/errors';
-import { attachmentUrlShape } from '@tzurot/common-types/utils/logContentPreview';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { voiceTranscriptCache } from '../redis.js';
-import {
-  hasForwardedSnapshots,
-  getSnapshots,
-  hasVoiceAttachments,
-} from '../utils/forwardedMessageUtils.js';
-import { hasVoiceMessageFlag, isVoiceAttachment } from '../utils/voiceAttachment.js';
+import { hasVoiceAttachments } from '../utils/forwardedMessageUtils.js';
 import { sendTypingIndicator } from '../utils/typingErrorClassifier.js';
-import { classifyBotAudio } from '../utils/botAudioClassifier.js';
+import {
+  classifyOwnBotVoiceAudio,
+  classifyTranscriptionErrorMessage,
+  formatProviderAttribution,
+  resolveVoiceTranscriptionAttachments,
+  transcribeVoiceAttachments,
+  type TranscriptionAttachment,
+} from '../utils/voiceTranscriptionHelper.js';
 import { VoiceTranscriptOrdering } from './VoiceTranscriptOrdering.js';
 
 const logger = createLogger('VoiceTranscriptionService');
@@ -54,29 +38,6 @@ const TYPING_INDICATOR_INTERVAL_MS = 8000;
  * threshold (~24s).
  */
 const TRANSCRIPTION_TAKING_LONGER_MS = 20_000;
-
-/**
- * Map a transcription failure to its user-facing reply. Each typed error
- * carries a distinct user action: timeout → try again in a moment (cold
- * start), too-long → send shorter audio, unsupported format → resend in a
- * supported format, unavailable → retries already ran, wait and retry.
- * Everything else stays generic.
- */
-function classifyTranscriptionErrorMessage(error: unknown): string {
-  if (isTimeoutError(error)) {
-    return 'Sorry, transcription is taking too long — the voice service may be starting up. Please try again in a moment.';
-  }
-  if (isTooLongError(error)) {
-    return 'Sorry, that voice message is too long to transcribe. Please try sending a shorter one.';
-  }
-  if (isUnsupportedFormatError(error)) {
-    return "Sorry, I couldn't read that audio format. Please try again with a WAV, MP3, OGG, or FLAC file.";
-  }
-  if (isSttUnavailableError(error)) {
-    return 'Sorry, the voice service is temporarily unavailable — it was retried several times without luck. Please try again shortly.';
-  }
-  return "Sorry, I couldn't transcribe that voice message.";
-}
 
 /**
  * The one-shot "taking longer" notice lifecycle (mirrors JobTracker's
@@ -204,34 +165,6 @@ function startTranscriptionIndicators(message: Message): () => Promise<void> {
   };
 }
 
-/**
- * Uses Discord `-#` subtext so the line renders small+muted under the transcript.
- *
- * Mirrors the LLM model footer's `[name](<url>)` clickable-link shape from
- * `buildFooterLines` in `@tzurot/common-types/constants/footerLines` — readers
- * can click through to the upstream model card to learn what produced the text.
- *
- * Gated on the user's `footerStyle` preference (resolved server-side and
- * piggybacked on the transcribe response). `undefined` preserves the legacy
- * behavior of always showing the footer when a provider is known — keeps
- * old api-gateway versions from silently dropping the footer during a
- * deploy-window mismatch.
- */
-export function formatProviderAttribution(
-  provider: SttProvider | undefined,
-  footerStyle: FooterStyle | undefined
-): string | null {
-  if (provider === undefined) {
-    return null;
-  }
-  if (footerStyle === 'off') {
-    return null;
-  }
-  const name = sttProviderDisplayName(provider);
-  const url = sttProviderInfoUrl(provider);
-  return `-# ${FOOTER_TRANSCRIPT_PREFIX} [${name}](<${url}>)`;
-}
-
 /** Inlines attribution on the last chunk; spills to a follow-up reply when inlining would exceed Discord's per-message length limit. */
 async function sendTranscriptChunks(
   message: Message,
@@ -258,85 +191,6 @@ async function sendTranscriptChunks(
       await message.reply({ content: withAttribution, allowedMentions });
     }
   }
-}
-
-/** Attachment info for transcription */
-interface TranscriptionAttachment {
-  url: string;
-  // Canonical cache-key field — matches `AttachmentMetadata.originalUrl` used by ai-worker's `lookupCachedTranscript`. Equals `url` at construction time (no bot-client pipeline transforms).
-  originalUrl: string;
-  contentType: string;
-  name: string;
-  size: number;
-  isVoiceMessage: boolean;
-  duration: number | undefined;
-  waveform: string | undefined;
-}
-
-/**
- * Extract audio attachments from a message snapshot
- * @internal
- */
-function extractAudioFromSnapshot(snapshot: {
-  attachments?: ReadonlyMap<
-    string,
-    {
-      url: string;
-      contentType: string | null;
-      name: string;
-      size: number;
-      duration: number | null;
-      waveform?: string | null;
-    }
-  > | null;
-  readonly flags?: Readonly<MessageFlagsBitField> | null;
-}): TranscriptionAttachment[] {
-  if (!snapshot.attachments || snapshot.attachments.size === 0) {
-    return [];
-  }
-
-  const context = { messageIsVoice: hasVoiceMessageFlag(snapshot) };
-
-  return Array.from(snapshot.attachments.values())
-    .filter(attachment => isVoiceAttachment(attachment, context))
-    .map(attachment => ({
-      url: attachment.url,
-      originalUrl: attachment.url,
-      contentType:
-        attachment.contentType !== null &&
-        attachment.contentType !== undefined &&
-        attachment.contentType.length > 0
-          ? attachment.contentType
-          : CONTENT_TYPES.BINARY,
-      name: attachment.name,
-      size: attachment.size,
-      // Always true here (these attachments already passed the isVoiceAttachment
-      // filter above) — routed through the shared predicate so no duration-only
-      // copy of the heuristic survives to drift.
-      isVoiceMessage: isVoiceAttachment(attachment, context),
-      duration: attachment.duration ?? undefined,
-      waveform: attachment.waveform ?? undefined,
-    }));
-}
-
-/**
- * Extract audio attachments from forwarded message snapshots
- * @internal
- */
-function extractAudioFromForwardedSnapshots(message: Message): TranscriptionAttachment[] {
-  const snapshots = getSnapshots(message);
-  if (snapshots === undefined) {
-    return [];
-  }
-
-  for (const snapshot of snapshots.values()) {
-    const snapshotAttachments = extractAudioFromSnapshot(snapshot);
-    if (snapshotAttachments.length > 0) {
-      return snapshotAttachments; // Return first snapshot with audio
-    }
-  }
-
-  return [];
 }
 
 /**
@@ -397,7 +251,7 @@ export class VoiceTranscriptionService {
     // paths). Doing this BEFORE the typing indicator + gateway call lets us
     // bail out early when the audio is our own bot's TTS output (encoded in
     // the filename) — no STT cost, no fake typing indicator, no wait.
-    const attachments = this.resolveTranscriptionAttachments(message);
+    const attachments = resolveVoiceTranscriptionAttachments(message);
 
     // Bot-authored audio short-circuit. Discord's MessageSnapshot strips
     // author metadata from forwards (see botAudioClassifier.ts), so the only
@@ -406,7 +260,7 @@ export class VoiceTranscriptionService {
     // check itself is synchronous (regex per attachment) — the async cache
     // write only fires on the matched branch, keeping the unmatched
     // path microtask-equivalent to the pre-fix behavior.
-    const ownAuthoredSlugs = this.classifyAsOwnBotAudio(message, attachments);
+    const ownAuthoredSlugs = classifyOwnBotVoiceAudio(attachments, message.client.user?.id);
     if (ownAuthoredSlugs !== null) {
       return this.handleOwnBotAudio(attachments, ownAuthoredSlugs, hasMention, isReply);
     }
@@ -415,16 +269,17 @@ export class VoiceTranscriptionService {
     const stopIndicators = startTranscriptionIndicators(message);
     try {
       // Send transcribe job to api-gateway (include userId for BYOK key resolution
-      // and channelId for footerStyle cascade resolution)
-      const response = await transcribe(attachments, message.author.id, message.channelId);
+      // and channelId for footerStyle cascade resolution) and cache the result
+      // before Discord replies. `checkCacheFirst` is intentionally omitted here
+      // to preserve existing auto-transcription behavior.
+      const response = await transcribeVoiceAttachments(attachments, {
+        userId: message.author.id,
+        channelId: message.channelId,
+      });
 
       // Stop typing and clear any taking-longer notice before buffering for
       // delivery so a fast later clip never emits a duplicate notice while waiting.
       await stopIndicators();
-
-      if (!response?.content) {
-        throw new Error('No transcript returned from transcription service');
-      }
 
       // Chunk the transcript (respecting 2000 char Discord limit)
       const chunks = splitMessage(response.content);
@@ -433,19 +288,6 @@ export class VoiceTranscriptionService {
         { chars: response.content.length, chunks: chunks.length },
         'Transcription complete'
       );
-
-      // Cache BEFORE Discord replies (default TTL via voiceTranscriptCache).
-      // Pass `originalUrl` — same field ai-worker reads in `lookupCachedTranscript`;
-      // the cache strips the volatile CDN signature query so store and lookup
-      // derive the same key regardless of which signed URL each side holds.
-      const voiceAttachment = attachments[0]; // We know there's at least one
-      if (voiceAttachment !== undefined && voiceAttachment !== null) {
-        await voiceTranscriptCache.store(voiceAttachment.originalUrl, response.content);
-        logger.debug(
-          { urlShape: attachmentUrlShape(voiceAttachment.url) },
-          'Cached transcript for attachment'
-        );
-      }
 
       // Hold back posting only (never transcribing or caching) until no earlier
       // voice message in this channel is still pending, or the bounded wait expires.
@@ -497,59 +339,6 @@ export class VoiceTranscriptionService {
       this.ordering.release(slot);
       await stopIndicators();
     }
-  }
-
-  /**
-   * Resolve the audio attachments that should drive transcription, checking
-   * direct attachments first and falling back to forwarded-message snapshots.
-   * Returns an empty array when neither path has audio.
-   */
-  private resolveTranscriptionAttachments(message: Message): TranscriptionAttachment[] {
-    const direct = extractAudioFromSnapshot({
-      attachments: message.attachments,
-      flags: message.flags,
-    });
-    if (direct.length > 0) {
-      return direct;
-    }
-    if (!hasForwardedSnapshots(message)) {
-      return [];
-    }
-    const forwarded = extractAudioFromForwardedSnapshots(message);
-    if (forwarded.length > 0) {
-      logger.debug('Found audio in forwarded message snapshot');
-    }
-    return forwarded;
-  }
-
-  /**
-   * Synchronous classifier: returns the personality slugs when ALL
-   * attachments came from this bot's own TTS output, or null otherwise.
-   *
-   * Mixed-authorship handling: only matches when ALL attachments are
-   * bot-authored. A mixed batch (rare in practice — voice messages are
-   * typically single-attachment) returns null so the normal STT path
-   * preserves the human-authored audio's transcription.
-   */
-  private classifyAsOwnBotAudio(
-    message: Message,
-    attachments: TranscriptionAttachment[]
-  ): string[] | null {
-    const clientId = message.client.user?.id;
-    if (clientId === undefined || attachments.length === 0) {
-      return null;
-    }
-    const slugs: string[] = [];
-    for (const attachment of attachments) {
-      const classification = classifyBotAudio(attachment.name, clientId);
-      if (!classification.isOwnBotAudio) {
-        return null;
-      }
-      if (classification.personalitySlug !== undefined) {
-        slugs.push(classification.personalitySlug);
-      }
-    }
-    return slugs;
   }
 
   /**

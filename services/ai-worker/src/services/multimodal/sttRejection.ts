@@ -7,13 +7,18 @@
  * decoded — is recognised the same way everywhere. A retry re-sends the same
  * bytes to the same decision, so these two classes never benefit from one.
  */
-import { isTooLongError, isUnsupportedFormatError } from '@tzurot/common-types/utils/errors';
+import {
+  isSttRateLimitError,
+  isTooLongError,
+  isUnsupportedFormatError,
+} from '@tzurot/common-types/utils/errors';
 
 /**
- * True when `error` is a deterministic STT rejection: {@link AudioTooLongError}
- * or {@link UnsupportedAudioFormatError}. Callers pass the raw error as thrown —
- * this does not unwrap a `RetryError` or any other wrapper.
+ * True when `error` is a deterministic STT rejection: {@link AudioTooLongError},
+ * {@link UnsupportedAudioFormatError}, or {@link SttRateLimitError}. Callers
+ * pass the raw error as thrown — this does not unwrap a `RetryError` or any
+ * other wrapper.
  */
 export function isDeterministicSttRejection(error: unknown): boolean {
-  return isTooLongError(error) || isUnsupportedFormatError(error);
+  return isTooLongError(error) || isUnsupportedFormatError(error) || isSttRateLimitError(error);
 }

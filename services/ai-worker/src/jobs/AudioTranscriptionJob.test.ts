@@ -12,6 +12,7 @@ import {
   TimeoutError,
   AudioTooLongError,
   UnsupportedAudioFormatError,
+  SttRateLimitError,
 } from '@tzurot/common-types/utils/errors';
 
 // Mock transcribeAudio and withRetry
@@ -204,6 +205,41 @@ describe('AudioTranscriptionJob', () => {
       expect(
         shouldRetry(new AttachmentTooLargeError(MAX_ATTACHMENT_BYTES + 1, MAX_ATTACHMENT_BYTES))
       ).toBe(false);
+      expect(shouldRetry(new SttRateLimitError())).toBe(false);
+    });
+
+    it('fails fast on SttRateLimitError without retrying (1 attempt) with failureReason="rate_limited"', async () => {
+      const { withRetry: realWithRetry } =
+        await vi.importActual<typeof import('../utils/retry.js')>('../utils/retry.js');
+      mockWithRetry.mockImplementationOnce(realWithRetry);
+      mockTranscribeAudio.mockRejectedValueOnce(new SttRateLimitError());
+
+      const jobData: AudioTranscriptionJobData = {
+        requestId: 'test-req-rate-limited',
+        jobType: JobType.AudioTranscription,
+        attachment: {
+          url: 'https://cdn.discordapp.com/voice.ogg',
+          name: 'voice.ogg',
+          contentType: CONTENT_TYPES.AUDIO_OGG,
+          size: 2048,
+        },
+        context: { userId: 'user-123', channelId: 'channel-456' },
+        responseDestination: { type: 'discord', channelId: 'channel-456' },
+      };
+      const job = { id: 'audio-rate-limited', data: jobData } as Job<AudioTranscriptionJobData>;
+
+      vi.useFakeTimers();
+      try {
+        const promise = processAudioTranscriptionJob(job, { provider: 'voice-engine' });
+        await vi.runAllTimersAsync();
+        const result = await promise;
+
+        expect(result.success).toBe(false);
+        expect(result.failureReason).toBe('rate_limited');
+        expect(mockTranscribeAudio).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('fails fast on AttachmentTooLargeError without retrying (1 attempt)', async () => {
@@ -653,14 +689,17 @@ describe('AudioTranscriptionJob', () => {
       const sttOpts = { provider: 'elevenlabs' as const, apiKey: testApiKey };
       await processAudioTranscriptionJob(job, sttOpts);
 
-      // Verify withRetry was called with a function that passes the key
+      // Verify withRetry was called with a function that passes the key and quota context
       expect(mockWithRetry).toHaveBeenCalledTimes(1);
       const retryFn = mockWithRetry.mock.calls[0][0];
       await retryFn();
-      expect(mockTranscribeAudio).toHaveBeenCalledWith(jobData.attachment, sttOpts);
+      expect(mockTranscribeAudio).toHaveBeenCalledWith(jobData.attachment, sttOpts, undefined, {
+        userId: 'user-123',
+        requestId: 'test-req-audio-key',
+      });
     });
 
-    it('passes the resolved STT options through to transcribeAudio', async () => {
+    it('passes the resolved STT options and payer quota context through to transcribeAudio', async () => {
       const jobData: AudioTranscriptionJobData = {
         requestId: 'test-req-audio-nokey',
         jobType: JobType.AudioTranscription,
@@ -673,6 +712,7 @@ describe('AudioTranscriptionJob', () => {
         },
         context: {
           userId: 'user-123',
+          payerUserId: 'payer-999',
           channelId: 'channel-456',
         },
         responseDestination: {
@@ -689,11 +729,14 @@ describe('AudioTranscriptionJob', () => {
       const sttOpts = { provider: 'voice-engine' as const };
       await processAudioTranscriptionJob(job, sttOpts);
 
-      // Verify withRetry was called with a function that forwards the opts unchanged
+      // Verify withRetry was called with a function that forwards opts + payer quota context
       expect(mockWithRetry).toHaveBeenCalledTimes(1);
       const retryFn = mockWithRetry.mock.calls[0][0];
       await retryFn();
-      expect(mockTranscribeAudio).toHaveBeenCalledWith(jobData.attachment, sttOpts);
+      expect(mockTranscribeAudio).toHaveBeenCalledWith(jobData.attachment, sttOpts, undefined, {
+        userId: 'payer-999',
+        requestId: 'test-req-audio-nokey',
+      });
     });
 
     describe('queue-age gate', () => {

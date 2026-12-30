@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3145,
-    "sites": 7199
+    "entries": 3171,
+    "sites": 7242
   },
   "entries": [
     {
@@ -5088,6 +5088,54 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "author",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "channelId",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "client",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "id",
+      "count": 5
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "setName",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "setType",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "targetMessage",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "user",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/commands/viewReasoning.ts",
       "symbol": "id",
       "count": 2
@@ -7507,12 +7555,6 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/VoiceTranscriptionService.ts",
-      "symbol": "attachments",
-      "count": 1
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/VoiceTranscriptionService.ts",
       "symbol": "author",
       "count": 2
     },
@@ -7545,12 +7587,6 @@
       "file": "services/bot-client/src/services/VoiceTranscriptionService.ts",
       "symbol": "delete",
       "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/VoiceTranscriptionService.ts",
-      "symbol": "flags",
-      "count": 1
     },
     {
       "category": "client-methods",
@@ -10842,6 +10878,18 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/utils/fixtures/userInstallableCommand.ts",
+      "symbol": "setName",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/fixtures/userInstallableCommand.ts",
+      "symbol": "setType",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/utils/foreignInteraction.ts",
       "symbol": "application",
       "count": 1
@@ -12774,6 +12822,12 @@
     },
     {
       "category": "command-options",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "ContextMenuCommandBuilder",
+      "count": 1
+    },
+    {
+      "category": "command-options",
       "file": "services/bot-client/src/commands/viewReasoning.ts",
       "symbol": "ContextMenuCommandBuilder",
       "count": 1
@@ -12878,6 +12932,12 @@
       "category": "command-options",
       "file": "services/bot-client/src/commands/voice/voices/subcommandBuilder.ts",
       "symbol": "setAutocomplete",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/utils/fixtures/userInstallableCommand.ts",
+      "symbol": "ContextMenuCommandBuilder",
       "count": 1
     },
     {
@@ -13632,6 +13692,12 @@
     },
     {
       "category": "discord-enums",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "ApplicationCommandType.Message",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
       "file": "services/bot-client/src/commands/viewReasoning.ts",
       "symbol": "ApplicationCommandType.Message",
       "count": 1
@@ -13868,6 +13934,36 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/utils/dashboard/truncationGate/buttons.ts",
       "symbol": "ButtonStyle.Secondary",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/defineCommand.ts",
+      "symbol": "ApplicationIntegrationType.GuildInstall",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/defineCommand.ts",
+      "symbol": "ApplicationIntegrationType.UserInstall",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/defineCommand.ts",
+      "symbol": "InteractionContextType.BotDM",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/defineCommand.ts",
+      "symbol": "InteractionContextType.Guild",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/defineCommand.ts",
+      "symbol": "InteractionContextType.PrivateChannel",
       "count": 1
     },
     {
@@ -14126,6 +14222,12 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/utils/embedComponents.ts",
       "symbol": "ComponentType.Thumbnail",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/utils/fixtures/userInstallableCommand.ts",
+      "symbol": "ApplicationCommandType.Message",
       "count": 1
     },
     {
@@ -14463,6 +14565,12 @@
       "file": "services/bot-client/src/commands/settings/apikey/modal.ts",
       "symbol": "MessageFlags.Ephemeral",
       "count": 1
+    },
+    {
+      "category": "flags",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "MessageFlags.Ephemeral",
+      "count": 2
     },
     {
       "category": "flags",
@@ -15312,6 +15420,24 @@
     },
     {
       "category": "interaction-acks",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "deferReply",
+      "count": 1
+    },
+    {
+      "category": "interaction-acks",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "editReply",
+      "count": 3
+    },
+    {
+      "category": "interaction-acks",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "reply",
+      "count": 2
+    },
+    {
+      "category": "interaction-acks",
       "file": "services/bot-client/src/commands/viewReasoning.ts",
       "symbol": "editReply",
       "count": 2
@@ -15344,7 +15470,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/handlers/CommandHandler.ts",
       "symbol": "deferReply",
-      "count": 1
+      "count": 2
     },
     {
       "category": "interaction-acks",
@@ -16478,6 +16604,12 @@
       "category": "message-builders",
       "file": "services/bot-client/src/commands/settings/timezone/view.ts",
       "symbol": "value",
+      "count": 1
+    },
+    {
+      "category": "message-builders",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "AttachmentBuilder",
       "count": 1
     },
     {
@@ -17835,6 +17967,30 @@
       "file": "services/bot-client/src/commands/settings/apikey/modal.ts",
       "symbol": "flags",
       "count": 1
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "allowedMentions",
+      "count": 3
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "content",
+      "count": 5
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "files",
+      "count": 1
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
+      "symbol": "flags",
+      "count": 2
     },
     {
       "category": "message-options",

@@ -2877,6 +2877,22 @@
       }
     },
     {
+      "name": "Transcribe Voice Message",
+      "data": {
+        "name": "Transcribe Voice Message",
+        "type": 3,
+        "contexts": [
+          0,
+          1,
+          2
+        ],
+        "integration_types": [
+          0,
+          1
+        ]
+      }
+    },
+    {
       "name": "View Reasoning",
       "data": {
         "name": "View Reasoning",
