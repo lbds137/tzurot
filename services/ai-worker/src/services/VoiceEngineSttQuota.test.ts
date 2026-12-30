@@ -167,13 +167,13 @@ describe('VoiceEngineSttQuota', () => {
     expect((await quota.tryConsume('user-b', 'req-3')).allowed).toBe(true);
   });
 
-  it('uses the default 60-minute / 30-request window when options are omitted', async () => {
+  it('uses the default 60-minute / 60-request window when options are omitted', async () => {
     expect(VOICE_ENGINE_STT_WINDOW_MINUTES).toBe(60);
-    expect(VOICE_ENGINE_STT_MAX_PER_WINDOW).toBe(30);
+    expect(VOICE_ENGINE_STT_MAX_PER_WINDOW).toBe(60);
 
     const quota = new VoiceEngineSttQuota(fakeRedis as unknown as Redis, undefined, () => nowMs);
     const verdict = await quota.tryConsume('user-1', 'req-1');
-    expect(verdict).toEqual({ allowed: true, count: 1, limit: 30 });
+    expect(verdict).toEqual({ allowed: true, count: 1, limit: 60 });
   });
 
   it('fails open when Redis throws an error', async () => {
@@ -190,7 +190,7 @@ describe('VoiceEngineSttQuota', () => {
 
   it('enforceVoiceEngineSttQuota skips undefined/empty/system userId and throws SttRateLimitError on deny', async () => {
     const mockQuota = {
-      tryConsume: vi.fn().mockResolvedValue({ allowed: false, count: 30, limit: 30 }),
+      tryConsume: vi.fn().mockResolvedValue({ allowed: false, count: 60, limit: 60 }),
     };
 
     await enforceVoiceEngineSttQuota(mockQuota, undefined);

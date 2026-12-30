@@ -117,12 +117,11 @@ export function resolveVoiceTranscriptionAttachments(
     return direct;
   }
 
-  const msg = message as Message;
-  if (!hasForwardedSnapshots(msg)) {
+  if (!hasForwardedSnapshots(message)) {
     return [];
   }
 
-  const snapshots = getSnapshots(msg);
+  const snapshots = getSnapshots(message);
   if (snapshots === undefined) {
     return [];
   }
@@ -185,7 +184,7 @@ export function classifyTranscriptionErrorMessage(error: unknown): string {
     return 'Sorry, the voice service is temporarily unavailable — it was retried several times without luck. Please try again shortly.';
   }
   if (isSttRateLimitError(error)) {
-    return "You've hit the hourly limit for free voice transcription. Try again in a little while, or connect your own Mistral or ElevenLabs key with /settings apikey set.";
+    return "Sorry, you've hit the hourly limit for free voice transcription. Try again in a little while, or connect your own Mistral or ElevenLabs key with /settings apikey set.";
   }
   return "Sorry, I couldn't transcribe that voice message.";
 }
@@ -238,6 +237,7 @@ export interface TranscribeVoiceAttachmentsOptions {
   userId: string;
   channelId?: string;
   checkCacheFirst?: boolean;
+  enforceQuota?: boolean;
 }
 
 export interface TranscribeVoiceAttachmentsResult {
@@ -269,7 +269,10 @@ export async function transcribeVoiceAttachments(
     }
   }
 
-  const response = await transcribe(attachments, options.userId, options.channelId);
+  const response =
+    options.enforceQuota === true
+      ? await transcribe(attachments, options.userId, options.channelId, { enforceQuota: true })
+      : await transcribe(attachments, options.userId, options.channelId);
 
   if (!response?.content) {
     throw new Error('No transcript returned from transcription service');

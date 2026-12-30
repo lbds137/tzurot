@@ -92,7 +92,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
       return sendZodError(res, parseResult.error);
     }
 
-    const { attachments, userId, channelId } = parseResult.data;
+    const { attachments, userId, channelId, enforceQuota } = parseResult.data;
     const requestId = randomUUID();
 
     if (attachments.length === 0) {
@@ -115,6 +115,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
       responseDestination: {
         type: 'api' as const,
       },
+      ...(enforceQuota === true && { enforceQuota: true }),
     };
 
     // Add job to queue with automatic validation

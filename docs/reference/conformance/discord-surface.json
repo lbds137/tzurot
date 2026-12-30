@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3171,
-    "sites": 7242
+    "sites": 7233
   },
   "entries": [
     {
@@ -11030,7 +11030,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/forwardedMessageUtils.ts",
       "symbol": "messageSnapshots",
-      "count": 8
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -11054,7 +11054,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/forwardedMessageUtils.ts",
       "symbol": "reference",
-      "count": 2
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -15470,7 +15470,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/handlers/CommandHandler.ts",
       "symbol": "deferReply",
-      "count": 2
+      "count": 1
     },
     {
       "category": "interaction-acks",

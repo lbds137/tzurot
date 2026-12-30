@@ -192,6 +192,35 @@ describe('POST /api/internal/ai/transcribe', () => {
     );
   });
 
+  it('forwards enforceQuota: true into jobData and omits it when absent or false', async () => {
+    const audio = [{ url: 'https://example.com/audio.ogg', contentType: 'audio/ogg' }];
+    aiQueue.add.mockResolvedValue({ id: 'audio-req-quota' } as Job);
+
+    await request(app)
+      .post('/transcribe')
+      .send({ attachments: audio, userId: '123456789', enforceQuota: true });
+
+    expect(aiQueue.add).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ enforceQuota: true }),
+      expect.any(Object)
+    );
+
+    aiQueue.add.mockClear();
+    await request(app).post('/transcribe').send({ attachments: audio, userId: '123456789' });
+
+    const omittedJobData = aiQueue.add.mock.calls[0][1] as Record<string, unknown>;
+    expect(omittedJobData).not.toHaveProperty('enforceQuota');
+
+    aiQueue.add.mockClear();
+    await request(app)
+      .post('/transcribe')
+      .send({ attachments: audio, userId: '123456789', enforceQuota: false });
+
+    const falseJobData = aiQueue.add.mock.calls[0][1] as Record<string, unknown>;
+    expect(falseJobData).not.toHaveProperty('enforceQuota');
+  });
+
   describe('?wait=true → footerStyle resolution', () => {
     const audioAttachments = [
       { url: 'https://example.com/audio.ogg', contentType: 'audio/ogg', name: 'audio.ogg' },

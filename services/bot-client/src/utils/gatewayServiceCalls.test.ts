@@ -492,6 +492,36 @@ describe('raw-fetch helpers (allow-listed)', () => {
 
     const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
     expect(body.channelId).toBe('chan-42');
+    expect(body).not.toHaveProperty('enforceQuota');
+  });
+
+  it('transcribe sends enforceQuota: true in the JSON body when opted in and omits it otherwise', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        jobId: 'jt-quota',
+        status: JobStatus.Completed,
+        result: { content: 'hello quota', provider: 'voice-engine' },
+      }),
+    } as Response);
+
+    await transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1', 'chan-42', {
+      enforceQuota: true,
+    });
+    const optedInBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(optedInBody.enforceQuota).toBe(true);
+
+    await transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1', 'chan-42', {
+      enforceQuota: false,
+    });
+    const optedOutBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(optedOutBody).not.toHaveProperty('enforceQuota');
   });
 
   it('transcribe reconstructs a TimeoutError from failureReason=timeout', async () => {

@@ -689,17 +689,19 @@ describe('AudioTranscriptionJob', () => {
       const sttOpts = { provider: 'elevenlabs' as const, apiKey: testApiKey };
       await processAudioTranscriptionJob(job, sttOpts);
 
-      // Verify withRetry was called with a function that passes the key and quota context
+      // Verify withRetry was called with a function that passes the key and omits quota context by default
       expect(mockWithRetry).toHaveBeenCalledTimes(1);
       const retryFn = mockWithRetry.mock.calls[0][0];
       await retryFn();
-      expect(mockTranscribeAudio).toHaveBeenCalledWith(jobData.attachment, sttOpts, undefined, {
-        userId: 'user-123',
-        requestId: 'test-req-audio-key',
-      });
+      expect(mockTranscribeAudio).toHaveBeenCalledWith(
+        jobData.attachment,
+        sttOpts,
+        undefined,
+        undefined
+      );
     });
 
-    it('passes the resolved STT options and payer quota context through to transcribeAudio', async () => {
+    it('passes the resolved STT options and payer quota context when enforceQuota is true', async () => {
       const jobData: AudioTranscriptionJobData = {
         requestId: 'test-req-audio-nokey',
         jobType: JobType.AudioTranscription,
@@ -719,6 +721,7 @@ describe('AudioTranscriptionJob', () => {
           type: 'discord',
           channelId: 'channel-456',
         },
+        enforceQuota: true,
       };
 
       const job = {
@@ -737,6 +740,55 @@ describe('AudioTranscriptionJob', () => {
         userId: 'payer-999',
         requestId: 'test-req-audio-nokey',
       });
+    });
+
+    it('omits quotaContext (passes undefined) when enforceQuota is false or omitted', async () => {
+      const baseJobData: AudioTranscriptionJobData = {
+        requestId: 'test-req-audio-exempt',
+        jobType: JobType.AudioTranscription,
+        attachment: {
+          url: 'https://example.com/audio.ogg',
+          name: 'audio.ogg',
+          contentType: CONTENT_TYPES.AUDIO_OGG,
+          size: 2048,
+          duration: 10,
+        },
+        context: {
+          userId: 'user-123',
+          channelId: 'channel-456',
+        },
+        responseDestination: {
+          type: 'discord',
+          channelId: 'channel-456',
+        },
+      };
+      const sttOpts = { provider: 'voice-engine' as const };
+
+      await processAudioTranscriptionJob(
+        { id: 'audio-exempt-omitted', data: baseJobData } as Job<AudioTranscriptionJobData>,
+        sttOpts
+      );
+      expect(mockTranscribeAudio).toHaveBeenLastCalledWith(
+        baseJobData.attachment,
+        sttOpts,
+        undefined,
+        undefined
+      );
+
+      mockTranscribeAudio.mockClear();
+      await processAudioTranscriptionJob(
+        {
+          id: 'audio-exempt-false',
+          data: { ...baseJobData, enforceQuota: false },
+        } as Job<AudioTranscriptionJobData>,
+        sttOpts
+      );
+      expect(mockTranscribeAudio).toHaveBeenLastCalledWith(
+        baseJobData.attachment,
+        sttOpts,
+        undefined,
+        undefined
+      );
     });
 
     describe('queue-age gate', () => {
