@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2026-12-21T02:49:16Z'
-updated_date: '2026-12-30T01:06:05Z'
+updated_date: '2026-12-30T05:10:50Z'
 labels:
   - area:voice
   - size:M
@@ -55,4 +55,11 @@ RULINGS (Lila, 12-20): (1) yes + Privacy Policy line; (2) yes, per-user Redis ra
 
 Lila's verbatim approved Privacy Policy wording (2026-12-29, picked "Yes, use this text (Recommended)" — use word for word; if finished code makes any clause untrue, report the clause to Deck instead of changing text):
 > **User-installed voice transcription.** If you add Tzurot to your Discord account and use "Transcribe Voice Message" on someone's voice message (in a DM, group DM, or server), Discord sends the bot only that one message; the bot cannot read the rest of the conversation. The audio goes to our own voice engine, or to Mistral or ElevenLabs if you set up your own key with them. The transcript is posted in that conversation, where the others in it can see it, unless Discord limits it to you. We never save it to the database or write it to logs; a temporary copy is kept for up to an hour so the same clip isn't transcribed twice.
+
+2026-12-30 (PR #3195 merged @ `a0889c331`, commit `e0422d5c4` passed 26/26 CI + `claude[bot]` PASS):
+- Shipped `"Transcribe Voice Message"` (`ApplicationCommandType.Message`, `userInstallable: true`, `deferralMode: 'none'`, initial response only via `editReply`, `transcript.txt` overflow attachment, `allowedMentions: { parse: [] }`, `enforceQuota: true` scoped to the context-menu command only at 60/60min rolling window — auto-transcription and LLM-pipeline stay unlimited; folded `#2986 (a)`).
+- Railway `development` `bot-client` deployed cleanly (`cb587008`, `2026-12-30 00:07 EST`).
+- Remaining before close-out: enable Discord User Install on the **dev bot only** (blocked from agent by `agy-command-guard` on `railway variables`; handed safe one-shot dev-only command to owner/Deck), owner dev DM try-out, and explicit owner yes for solo prod release (`develop → main`).
+- Privacy policy review note (PR #3195 round 2 #3): `"Discord sends the bot only that one message; the bot cannot read the rest of the conversation."` is inexact in servers where Tzurot is also guild-installed (verbatim text left untouched; flagged to Deck/owner for optional qualifier e.g. `"in DMs and servers the bot isn't in"`).
+- Follow-up abuse-alert card filed as `TASK-2022` (switches the 60/hr command limit from refuse to flag when it ships).
 <!-- SECTION:NOTES:END -->
