@@ -23,6 +23,7 @@ export interface DiscordEmbedLike {
 export interface DiscordChannelMessage {
   id: string;
   timestamp: string;
+  author?: { id?: string } | null;
   embeds?: DiscordEmbedLike[];
 }
 
@@ -56,12 +57,13 @@ async function parseRetryAfterMs(response: Response): Promise<number> {
   return DEFAULT_RATE_LIMIT_MS;
 }
 
-async function fetchPageWithRetry(
+async function fetchJsonWithRetry<T>(
   url: string,
   discordToken: string,
+  actionDescription: string,
   fetchImpl: typeof globalThis.fetch,
   sleep: (ms: number) => Promise<void>
-): Promise<DiscordChannelMessage[]> {
+): Promise<T> {
   for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
     const response = await fetchImpl(url, {
       method: 'GET',
@@ -69,19 +71,41 @@ async function fetchPageWithRetry(
     });
     if (response.status === 429) {
       if (attempt === MAX_RATE_LIMIT_RETRIES) {
-        throw new Error('Discord API rate limit exceeded while fetching channel messages');
+        throw new Error(`Discord API rate limit exceeded while ${actionDescription}`);
       }
       await sleep(await parseRetryAfterMs(response));
       continue;
     }
     if (!response.ok) {
-      throw new Error(
-        `Discord API returned HTTP ${response.status} while fetching channel messages`
-      );
+      throw new Error(`Discord API returned HTTP ${response.status} while ${actionDescription}`);
     }
-    return (await response.json()) as DiscordChannelMessage[];
+    return (await response.json()) as T;
   }
-  throw new Error('Discord API rate limit exceeded while fetching channel messages');
+  throw new Error(`Discord API rate limit exceeded while ${actionDescription}`);
+}
+
+/**
+ * Resolve the authenticated bot's own Discord user ID via `GET /users/@me`.
+ * Used to restrict cleanup strictly to messages authored by this env's bot.
+ */
+export async function fetchBotUserId(params: {
+  discordToken: string;
+  fetchImpl?: typeof globalThis.fetch;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<string> {
+  const fetchImpl = params.fetchImpl ?? globalThis.fetch;
+  const sleep = params.sleep ?? defaultSleep;
+  const body = await fetchJsonWithRetry<{ id?: unknown }>(
+    `${DISCORD_API_BASE}/users/@me`,
+    params.discordToken,
+    'fetching bot user id',
+    fetchImpl,
+    sleep
+  );
+  if (typeof body.id !== 'string' || body.id.length === 0) {
+    throw new Error('Discord API /users/@me response did not include a valid bot user id');
+  }
+  return body.id;
 }
 
 /**
@@ -103,7 +127,13 @@ export async function fetchChannelMessages(params: {
     const url =
       before === undefined ? basePath : `${basePath}&before=${encodeURIComponent(before)}`;
 
-    const page = await fetchPageWithRetry(url, params.discordToken, fetchImpl, sleep);
+    const page = await fetchJsonWithRetry<DiscordChannelMessage[]>(
+      url,
+      params.discordToken,
+      'fetching channel messages',
+      fetchImpl,
+      sleep
+    );
     messages.push(...page);
     if (page.length < FETCH_PAGE_SIZE) {
       break;
