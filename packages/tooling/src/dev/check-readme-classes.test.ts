@@ -200,22 +200,35 @@ describe('checkProjectStructure', () => {
     );
   });
 
-  it('flags a directory on disk that is missing from the README tree', () => {
+  it('flags a directory on disk that is missing from the Project Structure tree', () => {
     const findings = checkProjectStructure(
       PROJECT_STRUCTURE,
       [...ON_DISK_SERVICES, 'new-service'],
       ON_DISK_PACKAGES
     );
     expect(findings).toEqual([
-      "services/new-service/ exists on disk but is not listed under services/ in the README's Project Structure",
+      "services/new-service/ exists on disk but is not listed under services/ in CONTRIBUTING.md's Project Structure",
     ]);
   });
 
-  it('flags a README entry with no matching on-disk directory', () => {
+  it('flags a Project Structure entry with no matching on-disk directory', () => {
     const withoutBotClient = ON_DISK_SERVICES.filter(name => name !== 'bot-client');
     const findings = checkProjectStructure(PROJECT_STRUCTURE, withoutBotClient, ON_DISK_PACKAGES);
     expect(findings).toEqual([
-      "README's Project Structure lists services/bot-client/ but that directory does not exist",
+      "CONTRIBUTING.md's Project Structure lists services/bot-client/ but that directory does not exist",
+    ]);
+  });
+
+  it('uses a custom document label in findings when provided', () => {
+    const withoutBotClient = ON_DISK_SERVICES.filter(name => name !== 'bot-client');
+    const findings = checkProjectStructure(
+      PROJECT_STRUCTURE,
+      withoutBotClient,
+      ON_DISK_PACKAGES,
+      'docs/layout.md'
+    );
+    expect(findings).toEqual([
+      "docs/layout.md's Project Structure lists services/bot-client/ but that directory does not exist",
     ]);
   });
 });
@@ -606,7 +619,7 @@ describe('parseProjectStructureTree: nested-path sub-bullet', () => {
   it('surfaces the on-disk-but-not-listed finding rather than a bogus name, end to end', () => {
     const findings = checkProjectStructure(nestedFixture, [], ['real-package']);
     expect(findings).toEqual([
-      "packages/real-package/ exists on disk but is not listed under packages/ in the README's Project Structure",
+      "packages/real-package/ exists on disk but is not listed under packages/ in CONTRIBUTING.md's Project Structure",
     ]);
   });
 });
