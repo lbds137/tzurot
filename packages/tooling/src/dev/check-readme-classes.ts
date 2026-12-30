@@ -117,12 +117,12 @@ export function extractSection(readme: string, headingLine: string): string {
 const TOP_BULLET = /^-\s+\*\*`([a-z-]+)\/`\*\*/;
 const SUB_BULLET = /^\s+-\s+`([^`/]+)\/`/;
 
-/** The `services/` and `packages/` sub-bullet names named in the README tree. */
-export function parseProjectStructureTree(readme: string): {
+/** The `services/` and `packages/` sub-bullet names named in the `## Project Structure` tree (default `CONTRIBUTING.md`). */
+export function parseProjectStructureTree(doc: string): {
   services: string[];
   packages: string[];
 } {
-  const section = extractSection(readme, '## Project Structure');
+  const section = extractSection(doc, '## Project Structure');
   const result: { services: string[]; packages: string[] } = { services: [], packages: [] };
   let current: 'services' | 'packages' | null = null;
   for (const line of section.split('\n')) {
@@ -144,29 +144,30 @@ export function parseProjectStructureTree(readme: string): {
   return result;
 }
 
-/** Bidirectional diff between the README tree and the on-disk directories. */
+/** Bidirectional diff between a document's `## Project Structure` tree (default `CONTRIBUTING.md`) and the on-disk directories. */
 export function checkProjectStructure(
-  readme: string,
+  doc: string,
   onDiskServices: string[],
-  onDiskPackages: string[]
+  onDiskPackages: string[],
+  label = 'CONTRIBUTING.md'
 ): string[] {
-  const tree = parseProjectStructureTree(readme);
+  const tree = parseProjectStructureTree(doc);
   const findings: string[] = [];
-  for (const [label, named, onDisk] of [
+  for (const [parent, named, onDisk] of [
     ['services', tree.services, onDiskServices],
     ['packages', tree.packages, onDiskPackages],
   ] as const) {
     for (const name of named) {
       if (!onDisk.includes(name)) {
         findings.push(
-          `README's Project Structure lists ${label}/${name}/ but that directory does not exist`
+          `${label}'s Project Structure lists ${parent}/${name}/ but that directory does not exist`
         );
       }
     }
     for (const name of onDisk) {
       if (!named.includes(name)) {
         findings.push(
-          `${label}/${name}/ exists on disk but is not listed under ${label}/ in the README's Project Structure`
+          `${parent}/${name}/ exists on disk but is not listed under ${parent}/ in ${label}'s Project Structure`
         );
       }
     }

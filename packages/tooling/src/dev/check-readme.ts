@@ -1,17 +1,23 @@
 /**
- * Guard: root README.md stays in sync with the repo it describes.
+ * Guard: root README.md, CONTRIBUTING.md, docs/architecture.md, and
+ * docs/self-hosting.md stay in sync with the repo they describe.
  *
- * Five things must agree: the Project Structure tree lists exactly the
- * `services/` and `packages/` directories on disk; the Prerequisites
- * versions match `package.json` `engines`; every fenced `pnpm <script>`
- * names a real root script; the Slash Commands section mentions every
- * shipped slash command and message context-menu command; and every
- * relative link (and bare `#anchor`) resolves.
- *
- * The command-list class (4) has no allowlist — see check-readme-classes.ts.
+ * Checks:
+ * 1. CONTRIBUTING.md's Project Structure tree lists exactly the `services/`
+ *    and `packages/` directories on disk.
+ * 2. README.md's Prerequisites versions match `package.json` `engines`.
+ * 3. Every fenced `pnpm <script>` in README.md and CONTRIBUTING.md names a
+ *    real root script.
+ * 4. README.md's Slash Commands section mentions every shipped slash command
+ *    and message context-menu command (no allowlist — see
+ *    check-readme-classes.ts).
+ * 5. Every relative link (and bare `#anchor`) in README.md, CONTRIBUTING.md,
+ *    and docs/architecture.md resolves.
+ * 6. docs/self-hosting.md agrees with root/workspace scripts, `.env.example`,
+ *    and relative links (see check-self-hosting-guide.ts).
  *
  * This is a binary sync-check (like guard:ops-doc and guard:commands-doc),
- * NOT an audit-class tool: no threshold, no WHY.md, no --summary. The five
+ * NOT an audit-class tool: no threshold, no WHY.md, no --summary. The pure
  * check functions live in check-readme-classes.ts, kept separate purely for
  * the per-file line budget; this module owns the filesystem facts and the
  * CLI shell.
@@ -29,6 +35,8 @@ import {
 import { checkSelfHostingGuide, extractEnvExampleKeys } from './check-self-hosting-guide.js';
 
 const README_PATH = 'README.md';
+const CONTRIBUTING_PATH = 'CONTRIBUTING.md';
+const ARCHITECTURE_PATH = 'docs/architecture.md';
 const SELF_HOSTING_PATH = 'docs/self-hosting.md';
 const ENV_EXAMPLE_PATH = '.env.example';
 const COMMANDS_DIR = 'services/bot-client/src/commands';
@@ -121,20 +129,54 @@ export function findReadmeDrift(rootDir: string): ReadmeDrift {
     );
   }
 
+  const contributingPath = join(rootDir, CONTRIBUTING_PATH);
+  const projectStructureFindings: string[] = [];
+  const fencedScriptFindings = checkFencedScripts(readme, pkg.scripts ?? {});
+  const linkFindings = checkLinks(readme, relPath => existsSync(join(rootDir, relPath)));
+
+  if (!existsSync(contributingPath)) {
+    projectStructureFindings.push(`${CONTRIBUTING_PATH} is missing`);
+  } else {
+    const contributing = readFileSync(contributingPath, 'utf-8');
+    projectStructureFindings.push(
+      ...checkProjectStructure(
+        contributing,
+        listDirs(rootDir, 'services'),
+        listDirs(rootDir, 'packages'),
+        CONTRIBUTING_PATH
+      )
+    );
+    for (const finding of checkFencedScripts(contributing, pkg.scripts ?? {})) {
+      fencedScriptFindings.push(`${CONTRIBUTING_PATH}: ${finding}`);
+    }
+    linkFindings.push(
+      ...checkLinks(contributing, relPath => existsSync(join(rootDir, relPath)), CONTRIBUTING_PATH)
+    );
+  }
+
+  const architecturePath = join(rootDir, ARCHITECTURE_PATH);
+  if (!existsSync(architecturePath)) {
+    linkFindings.push(`${ARCHITECTURE_PATH} is missing`);
+  } else {
+    linkFindings.push(
+      ...checkLinks(
+        readFileSync(architecturePath, 'utf-8'),
+        relPath => existsSync(join(rootDir, 'docs', relPath)),
+        ARCHITECTURE_PATH
+      )
+    );
+  }
+
   return {
-    projectStructure: checkProjectStructure(
-      readme,
-      listDirs(rootDir, 'services'),
-      listDirs(rootDir, 'packages')
-    ),
+    projectStructure: projectStructureFindings,
     prerequisites: checkPrerequisites(readme, pkg.engines ?? {}),
-    fencedScripts: checkFencedScripts(readme, pkg.scripts ?? {}),
+    fencedScripts: fencedScriptFindings,
     slashCommands: checkSlashCommands(
       readme,
       listCommandModules(rootDir),
       listContextMenuNames(rootDir)
     ),
-    links: checkLinks(readme, relPath => existsSync(join(rootDir, relPath))),
+    links: linkFindings,
     selfHostingGuide: selfHostingFindings,
   };
 }

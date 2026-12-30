@@ -219,6 +219,8 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
   'dev/check-readme.test.ts': {
     reads: [
       'README.md',
+      'CONTRIBUTING.md',
+      'docs/architecture.md',
       'docs/self-hosting.md',
       '.env.example',
       'package.json',
@@ -227,7 +229,7 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
     ],
     why:
       'also lists packages/ and services/ (inventory test) and existence-checks arbitrary ' +
-      'README and self-hosting guide link targets, which no root here can cover',
+      'README, CONTRIBUTING, architecture, and self-hosting guide link targets, which no root here can cover',
   },
   'dev/check-test-taxonomy.test.ts': { exempt: EXEMPT.tmpOnly },
   'dev/check-test-taxonomy.ts': { exempt: EXEMPT.source },
