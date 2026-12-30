@@ -25,8 +25,10 @@ import {
 import {
   defaultSleep,
   deleteDiscordMessage,
+  fetchBotUserId,
   fetchChannelMessages,
   resolveDiscordCredentials,
+  type DiscordChannelMessage,
   type DiscordEmbedLike,
 } from './discord-rest.js';
 
@@ -70,6 +72,7 @@ export interface FeedbackPostsCleanupDeps {
 export interface FeedbackPostsCleanupResult {
   dryRun: boolean;
   messagesScanned: number;
+  skippedOtherAuthors: number;
   feedbackEmbedsMatched: number;
   unmatchedFeedbackTitledEmbeds: number;
   toBackfill: number;
@@ -125,10 +128,68 @@ function compareSnowflakesDesc(a: string, b: string): number {
 }
 
 /**
+ * Extract feedback matches strictly from messages authored by `botUserId`.
+ * Messages from other authors (including missing `author.id`) are counted in
+ * `skippedOtherAuthors` and ignored completely.
+ */
+function extractOwnMatchedPosts(
+  messages: readonly DiscordChannelMessage[],
+  botUserId: string
+): {
+  matched: MatchedFeedbackPost[];
+  unmatchedFeedbackTitledEmbeds: number;
+  skippedOtherAuthors: number;
+} {
+  const matched: MatchedFeedbackPost[] = [];
+  let unmatchedFeedbackTitledEmbeds = 0;
+  let skippedOtherAuthors = 0;
+  for (const message of messages) {
+    if (message.author?.id !== botUserId) {
+      skippedOtherAuthors += 1;
+      continue;
+    }
+    const feedbackId = extractFeedbackIdFromEmbeds(message.embeds);
+    if (feedbackId !== null) {
+      matched.push({ feedbackId, messageId: message.id, timestamp: message.timestamp });
+    } else if (hasUnmatchedFeedbackTitle(message.embeds)) {
+      unmatchedFeedbackTitledEmbeds += 1;
+    }
+  }
+  return { matched, unmatchedFeedbackTitledEmbeds, skippedOtherAuthors };
+}
+
+function classifyLivePostGroup(
+  group: readonly MatchedFeedbackPost[],
+  ownerChannelMessageId: string | null,
+  result: FeedbackPostClassification
+): void {
+  const sorted = [...group].sort((a, b) => compareSnowflakesDesc(a.messageId, b.messageId));
+  if (ownerChannelMessageId === null) {
+    const newest = sorted[0];
+    if (newest !== undefined) {
+      result.toBackfill.push(newest);
+    }
+    if (sorted.length > 1) {
+      result.duplicateLivePosts.push(...sorted.slice(1));
+    }
+    return;
+  }
+
+  const primary = sorted.find(post => post.messageId === ownerChannelMessageId) ?? sorted[0];
+  if (primary !== undefined) {
+    result.alreadyLinked.push(primary);
+  }
+  result.duplicateLivePosts.push(...sorted.filter(post => post !== primary));
+}
+
+/**
  * Classify matched feedback posts against existing DB rows.
- * For multiple posts sharing a live `feedbackId`, the newest snowflake is
- * considered the primary link target and older copies are reported as
- * `duplicateLivePosts` (never silently deleted).
+ * For multiple posts sharing a live `feedbackId`:
+ *   - If `ownerChannelMessageId` is already set and matches a post in the
+ *     group, that stored post stays primary (`alreadyLinked`) and all other
+ *     copies are reported as `duplicateLivePosts`.
+ *   - Otherwise, the newest snowflake is primary and older copies are
+ *     reported as `duplicateLivePosts` (never silently deleted).
  */
 export function classifyFeedbackPosts(
   posts: readonly MatchedFeedbackPost[],
@@ -147,33 +208,23 @@ export function classifyFeedbackPosts(
     }
   }
 
-  const toBackfill: MatchedFeedbackPost[] = [];
-  const alreadyLinked: MatchedFeedbackPost[] = [];
-  const orphansToDelete: MatchedFeedbackPost[] = [];
-  const duplicateLivePosts: MatchedFeedbackPost[] = [];
+  const result: FeedbackPostClassification = {
+    toBackfill: [],
+    alreadyLinked: [],
+    orphansToDelete: [],
+    duplicateLivePosts: [],
+  };
 
   for (const [feedbackId, group] of postsByFeedbackId.entries()) {
     const existing = rowsById.get(feedbackId);
     if (existing === undefined) {
-      orphansToDelete.push(...group);
+      result.orphansToDelete.push(...group);
       continue;
     }
-
-    const sorted = [...group].sort((a, b) => compareSnowflakesDesc(a.messageId, b.messageId));
-    const newest = sorted[0];
-    if (newest !== undefined) {
-      if (existing.ownerChannelMessageId === null) {
-        toBackfill.push(newest);
-      } else {
-        alreadyLinked.push(newest);
-      }
-    }
-    if (sorted.length > 1) {
-      duplicateLivePosts.push(...sorted.slice(1));
-    }
+    classifyLivePostGroup(group, existing.ownerChannelMessageId, result);
   }
 
-  return { toBackfill, alreadyLinked, orphansToDelete, duplicateLivePosts };
+  return result;
 }
 
 async function loadExistingFeedbackRows(
@@ -201,6 +252,7 @@ function printSummary(
   const modeLabel = result.dryRun ? 'DRY RUN (no changes written)' : 'APPLY';
   console.log(chalk.bold(`\nFeedback owner-channel posts cleanup — ${modeLabel}`));
   console.log(`  Messages scanned:              ${result.messagesScanned}`);
+  console.log(`  Skipped (other authors):       ${result.skippedOtherAuthors}`);
   console.log(`  Feedback embeds matched:       ${result.feedbackEmbedsMatched}`);
   console.log(`  Unmatched "New Feedback" msgs: ${result.unmatchedFeedbackTitledEmbeds}`);
   console.log(`  Live rows to backfill:         ${result.toBackfill}`);
@@ -303,6 +355,11 @@ export async function runFeedbackPostsCleanup(
   }
 
   try {
+    const botUserId = await fetchBotUserId({
+      discordToken: credentials.discordToken,
+      fetchImpl: deps.fetch,
+      sleep,
+    });
     const messages = await fetchChannelMessages({
       channelId: credentials.channelId,
       discordToken: credentials.discordToken,
@@ -310,16 +367,10 @@ export async function runFeedbackPostsCleanup(
       sleep,
     });
 
-    const matched: MatchedFeedbackPost[] = [];
-    let unmatchedFeedbackTitledEmbeds = 0;
-    for (const message of messages) {
-      const feedbackId = extractFeedbackIdFromEmbeds(message.embeds);
-      if (feedbackId !== null) {
-        matched.push({ feedbackId, messageId: message.id, timestamp: message.timestamp });
-      } else if (hasUnmatchedFeedbackTitle(message.embeds)) {
-        unmatchedFeedbackTitledEmbeds += 1;
-      }
-    }
+    const { matched, unmatchedFeedbackTitledEmbeds, skippedOtherAuthors } = extractOwnMatchedPosts(
+      messages,
+      botUserId
+    );
 
     const existingRows = await loadExistingFeedbackRows(
       prisma,
@@ -330,6 +381,7 @@ export async function runFeedbackPostsCleanup(
     const result: FeedbackPostsCleanupResult = {
       dryRun: !apply,
       messagesScanned: messages.length,
+      skippedOtherAuthors,
       feedbackEmbedsMatched: matched.length,
       unmatchedFeedbackTitledEmbeds,
       toBackfill: classification.toBackfill.length,
