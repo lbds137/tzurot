@@ -20,7 +20,7 @@ hash via the `@tzurot/tooling#build` dependency and need no entry of their own.
 - **After every branch switch in the main tree**, run `pnpm --filter "./packages/**" build` (~1 min) before any gate, not just common-types. When the two branches' Prisma schemas differ, run `npx prisma generate` first. After ANY common-types edit, `pnpm --filter @tzurot/common-types build` before dependent tests.
 - A new constant read from stale dist is `undefined`, so `size >= undefined` silently no-ops while the suite stays green; assert new limits through the constant, never a hardcoded copy.
 - **Hooks read dist, not src.** Before committing a transferred diff touching `packages/clients/src/routes/**`: `pnpm --filter @tzurot/clients build`, `pnpm ops codegen:routes`, and compare the route count to the orchestrator's report; skipping this commits generated clients without the new route, silently. After codegen, build `@tzurot/clients` **again** before dependents typecheck: build, `pnpm ops codegen:routes`, build, then typecheck the dependents. Without the second build they are checked against the old output, and only the full pre-push build fails.
-- Query parameters are strings on the wire. A manifest `z.boolean()` answers 400 to `'true'`, and `z.coerce.boolean()` turns `'false'` into true. Use `z.preprocess((v) => (typeof v === 'boolean' ? v : v === 'true'), z.boolean())`, and give the route test a string case.
+- Query parameters are strings on the wire. A manifest `z.boolean()` answers 400 to `'true'`, and `z.coerce.boolean()` turns `'false'` into true. Use `z.preprocess((v) => (typeof v === 'boolean' ? v : v === 'true'), z.boolean())` (absent → false; handle `undefined` explicitly if a route must distinguish missing from false), and give the route test a string case.
 - **Suspect stale build output** on a missing export, `Cannot find package '@tzurot/…'`, `The column X does not exist`, TS2353 unknown-property errors after a branch switch, "no matching manifest route", `ERR_MODULE_NOT_FOUND …/tooling/dist/eslint/index.js`, or an old signature in `dist`. Fix per symptom: [`local-gates.md`](../../docs/reference/tooling/local-gates.md) § Stale build output.
 
 ## Resource Constraints (CRITICAL)
@@ -85,7 +85,7 @@ REQUIRED; stage semantics and the single-shot 401 window:
 - A red `cpd:check` is never fixed by `cpd:update-baseline`: extract, confirm skeleton-shape uniformity, or fix the filter (`02-code-standards.md` § Duplication, Helpers, and the CPD Ratchet).
 - A NEW dependency is pinned to latest stable: `pnpm view <pkg> version` before `pnpm add`.
 - `pnpm ops worktree:transfer --base` wants the main tree's current HEAD (`git rev-parse HEAD`), not the commit the dispatch named. An old one is refused with `base-unchanged`.
-- `pnpm why` can crash with "Cannot read properties of undefined (reading 'resolution')" (pnpm 10.30.3). Read the parent from `pnpm-lock.yaml` instead: `awk '/^  [^ ].*:$/{h=$0} /^\s+<name>: /{print h" -> "$0}' pnpm-lock.yaml`.
+- `pnpm why` can crash with "Cannot read properties of undefined (reading 'resolution')" (pnpm 10.30.3). Read the parent from `pnpm-lock.yaml` instead: `awk '/^  [^ ].*:$/{h=$0} /^[[:space:]]+<name>: /{print h" -> "$0}' pnpm-lock.yaml`.
 
 ## Git Workflow
 

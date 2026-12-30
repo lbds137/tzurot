@@ -24,6 +24,8 @@ Conversations are for adults: the bot asks people to confirm that they are 18 or
 - **Your data:** every user can export or delete their account data via `/settings data export` and `/settings data delete`, per the [Privacy Policy](https://tzurot.org/privacy).
 - **Releases & diagnostics:** opt-out DM announcements for new releases (`/notifications`), and `/inspect` for checking memory retrieval, prompt assembly and response details.
 
+## Run your own
+
 ### Prerequisites
 
 - Node.js 24
@@ -35,6 +37,8 @@ Conversations are for adults: the bot asks people to confirm that they are 18 or
 The bot's messages, and whatever is sent to a model or cloud voice provider, leave your machine. The database, the memory search and the optional voice service stay on it. Paid models and cloud voice are billed by their providers.
 
 For step-by-step setup (Discord intents, environment variables, migrations, slash-command registration, health checks and optional self-hosted voice), see the **[Self-Hosting Guide](docs/self-hosting.md)**.
+
+## Commands
 
 ### Slash Commands
 

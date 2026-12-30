@@ -1,7 +1,7 @@
 ---
 name: tzurot-doc-audit
 description: 'Documentation freshness audit. Invoke with /tzurot-doc-audit to review docs, rules, and skills for staleness, items in the wrong layer, missing-tool drift, and always-loaded passages that no longer earn their context cost. The shared auto-memory audit is `harness:doc-audit` § Step 2.'
-lastUpdated: '2026-12-23'
+lastUpdated: '2026-12-30'
 ---
 
 # Documentation Audit Procedure
@@ -216,16 +216,16 @@ owner restoring one line is cheaper than the corpus keeping ten.
 - [ ] `docs/steam-deck/` setup guides still accurate for current SteamOS version
 - [ ] `docs/steam-deck/` paths and commands work for the current dev environment
 
-### 10. Root README.md
+### 10. Public Docs (README.md, CONTRIBUTING.md, docs/architecture.md)
 
-- [ ] `pnpm ops guard:readme` is green (project structure tree, Quick Start
-      Node/pnpm versions, fenced `pnpm` scripts, slash-command list, and
-      documentation links are all derivable and gated there — don't re-check
-      these by hand)
-- [ ] Architecture diagram matches actual services and external APIs
-- [ ] External APIs section lists all current providers (OpenRouter, ElevenLabs, etc.)
-- [ ] Planned features section is accurate (none secretly implemented)
-- [ ] Feature list reflects current capabilities (voice, TTS, etc.)
+- [ ] `pnpm ops guard:readme` is green (`CONTRIBUTING.md` project structure tree,
+      `README.md` prerequisites Node/pnpm versions, fenced `pnpm` scripts in
+      `README.md` and `CONTRIBUTING.md`, slash-command list, and links across
+      `README.md`, `CONTRIBUTING.md`, `docs/architecture.md`, and
+      `docs/self-hosting.md` are gated there — don't re-check these by hand)
+- [ ] `docs/architecture.md` diagram matches actual services and external APIs
+- [ ] `docs/architecture.md` Integrations section lists all current providers (OpenRouter, Z.ai coding plan, Mistral, ElevenLabs, etc.)
+- [ ] `README.md` `## What it does` reflects current capabilities (voice, memory, models, etc.)
 
 ### 11. Root CLAUDE.md
 

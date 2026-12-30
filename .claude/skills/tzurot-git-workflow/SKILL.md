@@ -1,7 +1,7 @@
 ---
 name: tzurot-git-workflow
 description: 'Git workflow procedures. Invoke with /tzurot-git-workflow for commit, PR, and release procedures.'
-lastUpdated: '2026-12-28'
+lastUpdated: '2026-12-30'
 ---
 
 # Git Workflow Procedures
@@ -395,11 +395,14 @@ the definition is at the `release:publish` step) — walk each Breaking Changes,
 Improvements item (breaking renames/removals are the stalest-doc risk) against
 every user-facing doc surface, and fix what's stale in the same sitting:
 
-- `README.md` — the derivable half (project tree, prerequisites, fenced
-  scripts, slash-command list, links) is gated by `pnpm ops guard:readme`; this
-  sweep is the **Highlights and Features prose**: with the drafted notes in
-  hand, ask whether they still describe what the range shipped, and fix in the
-  same cut.
+- `README.md` + `docs/architecture.md` — the derivable half (`CONTRIBUTING.md`
+  project tree, `README.md` prerequisites, fenced scripts, slash-command list,
+  and links across `README.md`, `CONTRIBUTING.md`, `docs/architecture.md`, and
+  `docs/self-hosting.md`) is gated by `pnpm ops guard:readme`; this sweep is
+  the **`## What it does` prose** in `README.md` and the **services and
+  integrations/providers list** in `docs/architecture.md`: with the drafted
+  notes in hand, ask whether they still describe what the range shipped, and
+  fix in the same cut.
 - `docs/commands.md` — command table. **Rendered live at tzurot.org/docs/commands.**
 - `docs/guides/*.md` — the getting-started guide (and future guides).
   **Rendered live under tzurot.org/docs.** A new user-visible feature or a
