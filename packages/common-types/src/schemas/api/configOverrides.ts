@@ -220,7 +220,7 @@ export const HARDCODED_CONFIG_DEFAULTS: {
   readonly memoryLimit: typeof AI_DEFAULTS.MEMORY_LIMIT;
   readonly crossChannelHistoryEnabled: false;
   readonly crossChannelMaxMessages: null;
-  readonly sameChannelRenderMode: 'both';
+  readonly sameChannelRenderMode: 'summarized';
   readonly sameChannelVerbatimExchanges: 10;
   readonly shareLtmAcrossPersonalities: false;
   readonly footerStyle: 'compact';
@@ -235,7 +235,7 @@ export const HARDCODED_CONFIG_DEFAULTS: {
   memoryLimit: AI_DEFAULTS.MEMORY_LIMIT,
   crossChannelHistoryEnabled: false,
   crossChannelMaxMessages: null,
-  sameChannelRenderMode: 'both',
+  sameChannelRenderMode: 'summarized',
   sameChannelVerbatimExchanges: 10,
   shareLtmAcrossPersonalities: false,
   footerStyle: 'compact',

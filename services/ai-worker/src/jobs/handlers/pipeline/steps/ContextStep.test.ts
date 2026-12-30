@@ -1333,7 +1333,7 @@ describe('ContextStep same-channel render', () => {
     expect(prepared?.rawConversationHistory[1]?.content).toBe('the sibling summary');
   });
 
-  it('never calls the summary lookup with the default (mode absent — "both")', async () => {
+  it('never calls the summary lookup when sameChannelRenderMode is explicitly "both"', async () => {
     const history = [
       { role: MessageRole.User, content: 'hi', discordMessageId: ['u1'] },
       {
@@ -1341,13 +1341,54 @@ describe('ContextStep same-channel render', () => {
         content: 'original reply',
         personalityId: TEST_PERSONALITY.id,
       },
+      { role: MessageRole.User, content: 'and again', discordMessageId: ['u2'] },
+      {
+        role: MessageRole.Assistant,
+        content: 'second reply',
+        personalityId: TEST_PERSONALITY.id,
+      },
     ];
     const { step, getUsableAssistantSummariesByTriggerIds } = sameChannelStep(history);
 
-    const prepared = await run(step, undefined);
+    const prepared = await run(step, {
+      sameChannelRenderMode: 'both',
+      sameChannelVerbatimExchanges: 1,
+    });
 
     expect(getUsableAssistantSummariesByTriggerIds).not.toHaveBeenCalled();
     expect(prepared?.rawConversationHistory[1]?.content).toBe('original reply');
+    expect(prepared?.rawConversationHistory[3]?.content).toBe('second reply');
+  });
+
+  it('defaults to summarized (HARDCODED_CONFIG_DEFAULTS) when sameChannelRenderMode is absent', async () => {
+    const history = [
+      { role: MessageRole.User, content: 'hi', discordMessageId: ['u1'] },
+      {
+        role: MessageRole.Assistant,
+        content: 'original reply',
+        personalityId: TEST_PERSONALITY.id,
+      },
+      { role: MessageRole.User, content: 'and again', discordMessageId: ['u2'] },
+      {
+        role: MessageRole.Assistant,
+        content: 'second reply',
+        personalityId: TEST_PERSONALITY.id,
+      },
+    ];
+    const { step, getUsableAssistantSummariesByTriggerIds } = sameChannelStep(
+      history,
+      vi.fn().mockResolvedValue(new Map([['u1', 'stored summary']]))
+    );
+
+    const prepared = await run(step, {
+      sameChannelVerbatimExchanges: 1,
+    });
+
+    expect(getUsableAssistantSummariesByTriggerIds).toHaveBeenCalledWith(TEST_PERSONALITY.id, [
+      'u1',
+    ]);
+    expect(prepared?.rawConversationHistory[1]?.content).toBe('stored summary');
+    expect(prepared?.rawConversationHistory[3]?.content).toBe('second reply');
   });
 
   it('renders verbatim when no data source is wired, even with sameChannelRenderMode summarized', async () => {

@@ -19,7 +19,10 @@
  */
 
 import { MessageRole } from '@tzurot/common-types/constants/message';
-import { type ResolvedConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
+import {
+  HARDCODED_CONFIG_DEFAULTS,
+  type ResolvedConfigOverrides,
+} from '@tzurot/common-types/schemas/api/configOverrides';
 import { type ConversationMessage } from '@tzurot/common-types/types/conversationMessage';
 import { type JobContext } from '@tzurot/common-types/types/jobs';
 import {
@@ -220,7 +223,7 @@ export class ContextAssembler {
     const crossChannelHistory = await this.assembleCrossChannel(jobContext, personality, summon, {
       crossChannelEnabled: configOverrides?.crossChannelHistoryEnabled === true,
       excludeChannelId: channelId,
-      renderMode: configOverrides?.sameChannelRenderMode ?? 'both',
+      renderMode: configOverrides?.sameChannelRenderMode,
       limit: configOverrides?.crossChannelMaxMessages ?? cap,
       maxAgeSeconds: configOverrides?.maxAge ?? undefined,
       contextEpoch,
@@ -371,7 +374,7 @@ export class ContextAssembler {
       crossChannelEnabled: boolean;
       /** The narrowed current-channel id from assembleCore's guard. */
       excludeChannelId: string;
-      renderMode: ResolvedConfigOverrides['sameChannelRenderMode'];
+      renderMode: ResolvedConfigOverrides['sameChannelRenderMode'] | undefined;
       limit: number;
       maxAgeSeconds: number | undefined;
       contextEpoch: Date | undefined;
@@ -413,7 +416,7 @@ export class ContextAssembler {
       envByChannelId
     );
     return renderCrossChannelHistory(mapped, {
-      mode: opts.renderMode,
+      mode: opts.renderMode ?? HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode,
       responderPersonalityId: personality.id,
       fetchSummaries: (id, triggerIds) =>
         this.deps.dataSource.getUsableAssistantSummariesByTriggerIds(id, triggerIds),

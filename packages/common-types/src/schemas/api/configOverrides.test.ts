@@ -305,6 +305,7 @@ describe('HARDCODED_CONFIG_DEFAULTS', () => {
     expect(HARDCODED_CONFIG_DEFAULTS.memoryLimit).toBe(20);
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelHistoryEnabled).toBe(false);
     expect(HARDCODED_CONFIG_DEFAULTS.crossChannelMaxMessages).toBeNull();
+    expect(HARDCODED_CONFIG_DEFAULTS.sameChannelRenderMode).toBe('summarized');
     expect(HARDCODED_CONFIG_DEFAULTS.footerStyle).toBe('compact');
     expect(HARDCODED_CONFIG_DEFAULTS.voiceResponseMode).toBe('always');
     expect(HARDCODED_CONFIG_DEFAULTS.voiceTranscriptionEnabled).toBe(true);
