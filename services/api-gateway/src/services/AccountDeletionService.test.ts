@@ -65,6 +65,7 @@ function makeTx(overrides: Record<string, unknown> = {}): Record<string, unknown
     },
     llmDiagnosticLog: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
     commandEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+    userFeedback: { findMany: vi.fn().mockResolvedValue([]) },
     erasedEntitySuppression: { create: vi.fn().mockResolvedValue({ id: 'supp-1' }) },
     retentionPurgeLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) },
     ...overrides,
@@ -615,6 +616,55 @@ describe('AccountDeletionService.deleteAccount (retention mode)', () => {
         quoteChunkedSkipped: 1,
       }),
       'ACCOUNT DELETED'
+    );
+  });
+
+  it('collects non-null feedback ownerChannelMessageIds before tx.user.delete and persists them on retention audit', async () => {
+    const userFeedbackFindMany = vi
+      .fn()
+      .mockResolvedValue([
+        { ownerChannelMessageId: '830000000000000011' },
+        { ownerChannelMessageId: null },
+        { ownerChannelMessageId: '830000000000000022' },
+      ]);
+    const userDelete = vi.fn().mockResolvedValue({});
+    const retentionPurgeLogCreate = vi.fn().mockResolvedValue({ id: 'audit-fb-1' });
+    const tx = makeTx({
+      $queryRaw: retentionQueryRaw({ eligible: true, reach: [] }),
+      user: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ username: 'Alice', isSuperuser: false }),
+        delete: userDelete,
+      },
+      userFeedback: { findMany: userFeedbackFindMany },
+      retentionPurgeLog: { create: retentionPurgeLogCreate },
+    });
+    const prisma = makePrisma(tx);
+    (prisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([{ created: false }]);
+
+    const summary = await new AccountDeletionService(prisma).deleteAccount(
+      'user-1',
+      'discord-1',
+      'retention',
+      'run-1'
+    );
+
+    expect(userFeedbackFindMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', ownerChannelMessageId: { not: null } },
+      select: { ownerChannelMessageId: true },
+    });
+    expect(userFeedbackFindMany.mock.invocationCallOrder[0]).toBeLessThan(
+      userDelete.mock.invocationCallOrder[0] ?? Infinity
+    );
+    expect(summary.feedbackMessageIds).toEqual(['830000000000000011', '830000000000000022']);
+    expect(retentionPurgeLogCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          offDbPending: {
+            characterSlugs: ['xbot'],
+            feedbackMessageIds: ['830000000000000011', '830000000000000022'],
+          },
+        }),
+      })
     );
   });
 });

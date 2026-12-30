@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   EXPORT_PAGE_SIZE,
+  FEEDBACK_EXPORT_OMIT,
   buildPersonalityDirectory,
   fetchAncillarySections,
   sweepGuildInfos,
@@ -153,6 +154,19 @@ describe('fetchAncillarySections', () => {
         observedAt,
       },
     ]);
+  });
+
+  it('omits ownerChannelMessageId when querying userFeedback', async () => {
+    const prisma = makeAncillaryPrisma();
+
+    await fetchAncillarySections(prisma as unknown as PrismaClient, 'user-1');
+
+    expect(prisma.userFeedback.findMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      omit: FEEDBACK_EXPORT_OMIT,
+      take: EXPORT_PAGE_SIZE,
+      orderBy: { id: 'asc' },
+    });
   });
 });
 

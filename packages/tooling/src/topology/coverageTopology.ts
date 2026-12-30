@@ -172,6 +172,12 @@ const JOB_SCHEMA_BY_TYPE: Record<JobType, JobSchemaEntry | null> = {
     schemaRef: 'voiceCleanupJobDataSchema',
     consumer: 'ai-worker',
   },
+  // Cross-service: api-gateway enqueues owner-channel feedback message IDs
+  // on account deletion or 90-day feedback retention; bot-client deletes them.
+  [JobType.OwnerChannelDelete]: {
+    schemaRef: 'ownerChannelDeleteJobDataSchema',
+    consumer: BOT_CLIENT,
+  },
 };
 
 /** The payload-bearing subset (non-null entries) — one BullMQ-contract surface each. */
@@ -218,6 +224,8 @@ const TTS_REGENERATE_PRODUCER_TEST =
   'services/api-gateway/src/routes/user/TtsRegenerateContract.producer.test.ts';
 const VOICE_CLEANUP_PRODUCER_TEST =
   'services/api-gateway/src/utils/VoiceCleanupContract.producer.test.ts';
+const OWNER_CHANNEL_DELETE_PRODUCER_TEST =
+  'services/api-gateway/src/utils/OwnerChannelDeleteContract.producer.test.ts';
 const BULLMQ_CONTRACT_DIR = 'tests/e2e/contracts';
 const VOICE_ENGINE_CONSUMER_TEST =
   'services/ai-worker/src/services/voice/VoiceEngineContract.consumer.contract.test.ts';
@@ -325,6 +333,16 @@ const REAL_IMPORTS = {
     from: '/voiceCleanupQueue.',
   },
   /**
+   * The owner-channel-delete job is enqueued by its own helper (called by
+   * AccountEraserService and the internal feedback delete route), so its
+   * surface keys off its own producer test importing `enqueueOwnerChannelDelete`.
+   */
+  ownerChannelDeleteProducer: {
+    file: OWNER_CHANNEL_DELETE_PRODUCER_TEST,
+    symbol: 'enqueueOwnerChannelDelete',
+    from: '/ownerChannelDeleteQueue.',
+  },
+  /**
    * The voice-engine JSON contract is cross-LANGUAGE: the PRODUCER is the Python
    * service, enforced by the `voice-engine-tests` CI job (a pytest asserts each real
    * endpoint's output equals the committed fixture) — NOT topology-visible (this
@@ -357,6 +375,8 @@ interface MechanismPresence {
   ttsRegenerateProducerImportsReal: boolean;
   /** The voice-cleanup producer test imports the real `enqueueVoiceCleanup` helper. */
   voiceCleanupProducerImportsReal: boolean;
+  /** The owner-channel-delete producer test imports the real `enqueueOwnerChannelDelete` helper. */
+  ownerChannelDeleteProducerImportsReal: boolean;
   /** The voice-engine consumer test imports the real response Zod schemas (TS half; Python half is CI-enforced). */
   voiceEngineImportsReal: boolean;
   /** Job schema names referenced by a `.safeParse(`/`.parse(` call in a BullMQ contract test. */
@@ -395,6 +415,7 @@ function buildMechanismPresence(projectRoot: string): MechanismPresence {
     ownerAlertProducerImportsReal: imports(REAL_IMPORTS.ownerAlertProducer),
     ttsRegenerateProducerImportsReal: imports(REAL_IMPORTS.ttsRegenerateProducer),
     voiceCleanupProducerImportsReal: imports(REAL_IMPORTS.voiceCleanupProducer),
+    ownerChannelDeleteProducerImportsReal: imports(REAL_IMPORTS.ownerChannelDeleteProducer),
     voiceEngineImportsReal: imports(REAL_IMPORTS.voiceEngineConsumer),
     bullmqSchemas,
   };
@@ -415,6 +436,7 @@ const BULLMQ_PRODUCER_PRESENCE_KEY: Record<
   | 'ownerAlertProducerImportsReal'
   | 'ttsRegenerateProducerImportsReal'
   | 'voiceCleanupProducerImportsReal'
+  | 'ownerChannelDeleteProducerImportsReal'
 > = {
   releaseBroadcastDmJobDataSchema: 'broadcastProducerImportsReal',
   retentionNotifyDmJobDataSchema: 'retentionNotifyProducerImportsReal',
@@ -422,6 +444,7 @@ const BULLMQ_PRODUCER_PRESENCE_KEY: Record<
   ownerAlertJobDataSchema: 'ownerAlertProducerImportsReal',
   ttsRegenerateJobDataSchema: 'ttsRegenerateProducerImportsReal',
   voiceCleanupJobDataSchema: 'voiceCleanupProducerImportsReal',
+  ownerChannelDeleteJobDataSchema: 'ownerChannelDeleteProducerImportsReal',
 };
 
 /**

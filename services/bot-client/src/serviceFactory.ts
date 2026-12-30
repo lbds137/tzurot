@@ -29,6 +29,7 @@ import { setupReleaseDmWorker } from './services/releaseDm/setupReleaseDmWorker.
 import { setupRetentionNotifyWorker } from './services/retentionNotice/setupRetentionNotifyWorker.js';
 import { setupCatalogDriftAlertWorker } from './services/catalogAlert/setupCatalogDriftAlertWorker.js';
 import { setupOwnerAlertWorker } from './services/ownerAlert/setupOwnerAlertWorker.js';
+import { setupOwnerChannelDeleteWorker } from './services/ownerChannelDelete/setupOwnerChannelDeleteWorker.js';
 import { startWorkersOnClientReady } from './services/dmWorkerReadyGate.js';
 import { ResponseOrderingService } from './services/ResponseOrderingService.js';
 import { DiscordResponseSender } from './services/DiscordResponseSender.js';
@@ -109,6 +110,8 @@ export interface Services {
   catalogDriftAlertWorker: Worker;
   /** Generic owner-alert worker, closed in the same early shutdown step. */
   ownerAlertWorker: Worker;
+  /** Owner-channel feedback delete worker, closed in the same early shutdown step. */
+  ownerChannelDeleteWorker: Worker;
 }
 
 /**
@@ -154,22 +157,26 @@ function createDmWorkers(client: Client): {
   retentionNotifyWorker: Worker;
   catalogDriftAlertWorker: Worker;
   ownerAlertWorker: Worker;
+  ownerChannelDeleteWorker: Worker;
 } {
   const releaseDmWorker = setupReleaseDmWorker({ client });
   const retentionNotifyWorker = setupRetentionNotifyWorker({ client });
   const catalogDriftAlertWorker = setupCatalogDriftAlertWorker({ client });
   const ownerAlertWorker = setupOwnerAlertWorker({ client });
+  const ownerChannelDeleteWorker = setupOwnerChannelDeleteWorker({ client });
   startWorkersOnClientReady(client, [
     releaseDmWorker,
     retentionNotifyWorker,
     catalogDriftAlertWorker,
     ownerAlertWorker,
+    ownerChannelDeleteWorker,
   ]);
   return {
     releaseDmWorker,
     retentionNotifyWorker,
     catalogDriftAlertWorker,
     ownerAlertWorker,
+    ownerChannelDeleteWorker,
   };
 }
 

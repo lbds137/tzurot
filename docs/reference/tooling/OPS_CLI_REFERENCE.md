@@ -666,6 +666,14 @@ Structural enforcement checks that hard-fail CI on findings:
 
 **Requirements:** `ffprobe` (part of `ffmpeg`) must be installed on the host running the command. If missing, every probe will return errored with "ffprobe spawn failed".
 
+## Feedback Commands
+
+| Command                                                        | Description                                                                                                                                        |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm ops feedback:cleanup-posts --env dev`                    | Dry-run scan of `FEEDBACK_CHANNEL_ID`: counts live `user_feedback` rows to backfill, duplicate live posts, and orphaned posts to delete (no edits) |
+| `pnpm ops feedback:cleanup-posts --env dev --apply`            | Backfill `owner_channel_message_id` on live NULL rows and delete orphaned Discord posts whose `user_feedback` row is gone                          |
+| `pnpm ops feedback:cleanup-posts --env prod --apply [--force]` | Same against production (prompts for confirmation unless `--force`; `--dry-run` and `--apply` are mutually exclusive)                              |
+
 ## Prompt Commands
 
 | Command                                                           | Description                                                                                           |

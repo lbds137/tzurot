@@ -14,6 +14,7 @@ import { userAccountFixtures } from './userAccount.js';
 import { userFeedbackFixtures } from './userFeedback.js';
 import { adminFixtures } from './admin.js';
 import { internalFixtures } from './internal.js';
+import { internalFeedbackFixtures } from './internalFeedback.js';
 import { internalMessageEditsFixtures } from './internalMessageEdits.js';
 import { internalModeEndedFixtures } from './internalModeEnded.js';
 import { retentionFixtures } from './retention.js';
@@ -29,6 +30,7 @@ export const CONFORMANCE_REGISTRY: Record<string, ConformanceEntry> = {
   ...userAccountFixtures,
   ...userFeedbackFixtures,
   ...internalFixtures,
+  ...internalFeedbackFixtures,
   ...internalMessageEditsFixtures,
   ...internalModeEndedFixtures,
   ...retentionFixtures,

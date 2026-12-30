@@ -4,7 +4,7 @@
  * Configures the Redis-based job queue for AI generation requests.
  */
 
-import { Queue, QueueEvents, FlowProducer } from 'bullmq';
+import { Queue, QueueEvents, FlowProducer, type QueueOptions } from 'bullmq';
 import { getConfig } from '@tzurot/common-types/config/config';
 import {
   AI_REPLY_COMPLETED_RETENTION,
@@ -15,6 +15,7 @@ import {
   RELEASE_BROADCAST_QUEUE_NAME,
   RETENTION_NOTIFY_QUEUE_NAME,
   CATALOG_DRIFT_ALERT_QUEUE_NAME,
+  OWNER_CHANNEL_DELETE_QUEUE_NAME,
 } from '@tzurot/common-types/constants/queue';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { createLogger } from '@tzurot/common-types/utils/logger';
@@ -69,58 +70,58 @@ export const aiQueue = new Queue(QUEUE_NAME, {
   },
 });
 
+// Shared options factory for gateway-fed auxiliary queues (returns a fresh
+// object per Queue instance so none share mutable options state).
+function createStandardQueueOptions(): QueueOptions {
+  return {
+    connection: redisConfig,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: {
+        type: 'exponential' as const,
+        delay: TIMEOUTS.QUEUE_RETRY_DELAY,
+      },
+      removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
+      removeOnFail: { count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT },
+    },
+  };
+}
+
 // Release-broadcast DM queue — produced here, consumed by bot-client's DM
 // worker. Separate from the AI queue so a blast never competes with
 // user-facing generation.
 // eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: BullMQ Queue must be shared across route handlers; multiple instances against one queue name would fragment job bookkeeping.
-export const releaseBroadcastQueue = new Queue(RELEASE_BROADCAST_QUEUE_NAME, {
-  connection: redisConfig,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: TIMEOUTS.QUEUE_RETRY_DELAY,
-    },
-    removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
-    removeOnFail: { count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT },
-  },
-});
+export const releaseBroadcastQueue = new Queue(
+  RELEASE_BROADCAST_QUEUE_NAME,
+  createStandardQueueOptions()
+);
 
 // Retention warning-DM queue (Phase 3) — produced here, consumed by
 // bot-client's notify worker. Deliberately its own queue: the release
 // queue's at-least-once bound depends on staying single-purpose.
 // eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: BullMQ Queue must be shared across route handlers; multiple instances against one queue name would fragment job bookkeeping.
-export const retentionNotifyQueue = new Queue(RETENTION_NOTIFY_QUEUE_NAME, {
-  connection: redisConfig,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: TIMEOUTS.QUEUE_RETRY_DELAY,
-    },
-    removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
-    removeOnFail: { count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT },
-  },
-});
+export const retentionNotifyQueue = new Queue(
+  RETENTION_NOTIFY_QUEUE_NAME,
+  createStandardQueueOptions()
+);
 
 // Catalog-drift owner-alert queue — produced here (CatalogDriftChecker, one
 // batched job per catalog-refresh cycle with newly-detected drift), consumed
-// by bot-client's owner-alert worker. Same defaultJobOptions as the sibling
-// gateway-fed queues: options are per-Queue-instance, so this block repeats
-// rather than inherits.
+// by bot-client's owner-alert worker.
 // eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: BullMQ Queue must be shared across all producers; multiple instances against one queue name would fragment job bookkeeping.
-export const catalogDriftAlertQueue = new Queue(CATALOG_DRIFT_ALERT_QUEUE_NAME, {
-  connection: redisConfig,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: TIMEOUTS.QUEUE_RETRY_DELAY,
-    },
-    removeOnComplete: { count: QUEUE_CONFIG.COMPLETED_HISTORY_LIMIT },
-    removeOnFail: { count: QUEUE_CONFIG.FAILED_HISTORY_LIMIT },
-  },
-});
+export const catalogDriftAlertQueue = new Queue(
+  CATALOG_DRIFT_ALERT_QUEUE_NAME,
+  createStandardQueueOptions()
+);
+
+// Owner-channel message delete queue — produced here (account deletion and
+// the internal feedback-retention trigger), consumed by bot-client's
+// owner-channel-delete worker.
+// eslint-disable-next-line @tzurot/no-singleton-export -- Intentional: BullMQ Queue must be shared across all producers; multiple instances against one queue name would fragment job bookkeeping.
+export const ownerChannelDeleteQueue = new Queue(
+  OWNER_CHANNEL_DELETE_QUEUE_NAME,
+  createStandardQueueOptions()
+);
 
 // Fact-extraction queue — produced by ai-worker (live batching) and
 // api-gateway (user-edit re-extraction), consumed by ai-worker.
@@ -172,6 +173,7 @@ export async function closeQueue(): Promise<void> {
   await releaseBroadcastQueue.close();
   await retentionNotifyQueue.close();
   await catalogDriftAlertQueue.close();
+  await ownerChannelDeleteQueue.close();
   await factExtractionQueue.close();
   await aiQueue.close();
   logger.info('Queue connections closed');

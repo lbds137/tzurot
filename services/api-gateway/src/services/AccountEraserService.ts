@@ -30,6 +30,7 @@ import { type AudioProviderId } from '@tzurot/common-types/types/audio-provider'
 import { deleteAllAvatarVersions } from '../utils/avatarPaths.js';
 import { resolveAudioProviderKeys } from '../utils/audioProviderKeyResolver.js';
 import { purgeProviderVoices } from '../utils/tzurotVoices.js';
+import { enqueueOwnerChannelDelete } from '../utils/ownerChannelDeleteQueue.js';
 import { enqueueVoiceCleanup } from '../utils/voiceCleanupQueue.js';
 import { getOrCreateUserService } from './AuthMiddleware.js';
 import { MemoryModeSessionManager } from './MemoryModeSessionManager.js';
@@ -57,6 +58,8 @@ export interface AccountEraserDeps {
   readonly channelActivationInvalidation?: ChannelActivationCacheInvalidationService;
   /** AI queue the voice-cleanup job is enqueued on (deletes the erased characters' stored voices). */
   readonly aiQueue?: Queue;
+  /** BullMQ queue for deleting owner-channel feedback posts owned by the erased user. */
+  readonly ownerChannelDeleteQueue?: Queue;
   /** Fact-extraction queue for re-extracting memories whose quoted text was cut at account deletion. */
   readonly factExtractionQueue?: Queue;
 }
@@ -77,6 +80,7 @@ export interface OffDbCleanupTargets {
   readonly characterIds: string[];
   readonly reHomedCharacterIds?: string[];
   readonly clearedChannelIds?: string[];
+  readonly feedbackMessageIds?: string[];
 }
 
 /** Whether the provider-voice purge removed everything it could reach. */
@@ -244,7 +248,13 @@ export class AccountEraserService {
     summary: OffDbCleanupTargets,
     mode?: AccountDeletionMode
   ): Promise<boolean> {
-    const { redis, cacheInvalidationService, channelActivationInvalidation, aiQueue } = this.deps;
+    const {
+      redis,
+      cacheInvalidationService,
+      channelActivationInvalidation,
+      aiQueue,
+      ownerChannelDeleteQueue,
+    } = this.deps;
     // Every task resolves to whether it succeeded; none reject. Failing loudly
     // here would abort the sibling tasks, and the account is already gone — the
     // right response to a failure is to record it, not to stop cleaning up.
@@ -313,6 +323,9 @@ export class AccountEraserService {
       // enqueueVoiceCleanup returns false, which deliberately counts as a failed
       // step: nothing was scheduled, so the audit row stays open for the sweep.
       enqueueVoiceCleanup(aiQueue, summary.characterSlugs, { retry: mode === 'self-serve' }),
+      enqueueOwnerChannelDelete(ownerChannelDeleteQueue, summary.feedbackMessageIds ?? [], {
+        retry: mode === 'self-serve',
+      }),
     ];
     const outcomes = await Promise.all(tasks);
     return outcomes.every(ok => ok);

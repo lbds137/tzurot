@@ -1426,6 +1426,11 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setDescription | 1 |
 | services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setTimestamp | 1 |
 | services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts | setTitle | 1 |
+| services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts | channels | 1 |
+| services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts | code | 3 |
+| services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts | fetch | 1 |
+| services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts | isTextBased | 1 |
+| services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts | messages | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | author | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | content | 1 |
 | services/bot-client/src/services/releaseDm/releaseDmContext.ts | id | 1 |
@@ -3241,4 +3246,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3171 entries across 7233 sites.
+Total: 3176 entries across 7240 sites.

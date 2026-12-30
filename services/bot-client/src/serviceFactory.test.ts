@@ -48,6 +48,7 @@ const S = vi.hoisted(() => ({
   retentionNotifyWorker: { __sentinel: 'retentionNotifyWorker' } as any,
   catalogDriftAlertWorker: { __sentinel: 'catalogDriftAlertWorker' } as any,
   ownerAlertWorker: { __sentinel: 'ownerAlertWorker' } as any,
+  ownerChannelDeleteWorker: { __sentinel: 'ownerChannelDeleteWorker' } as any,
   multiTagCoordinator: { __sentinel: 'multiTagCoordinator' } as any,
   multiTagPersistence: { __sentinel: 'multiTagPersistence' } as any,
   multiTagRecovery: { __sentinel: 'multiTagRecovery' } as any,
@@ -174,6 +175,9 @@ vi.mock('./services/catalogAlert/setupCatalogDriftAlertWorker.js', () => ({
 vi.mock('./services/ownerAlert/setupOwnerAlertWorker.js', () => ({
   setupOwnerAlertWorker: vi.fn(() => S.ownerAlertWorker),
 }));
+vi.mock('./services/ownerChannelDelete/setupOwnerChannelDeleteWorker.js', () => ({
+  setupOwnerChannelDeleteWorker: vi.fn(() => S.ownerChannelDeleteWorker),
+}));
 
 vi.mock('./services/dmWorkerReadyGate.js', () => ({
   startWorkersOnClientReady: vi.fn(),
@@ -268,6 +272,7 @@ import { setupReleaseDmWorker } from './services/releaseDm/setupReleaseDmWorker.
 import { setupRetentionNotifyWorker } from './services/retentionNotice/setupRetentionNotifyWorker.js';
 import { setupCatalogDriftAlertWorker } from './services/catalogAlert/setupCatalogDriftAlertWorker.js';
 import { setupOwnerAlertWorker } from './services/ownerAlert/setupOwnerAlertWorker.js';
+import { setupOwnerChannelDeleteWorker } from './services/ownerChannelDelete/setupOwnerChannelDeleteWorker.js';
 import { startWorkersOnClientReady } from './services/dmWorkerReadyGate.js';
 import { registerServices } from './services/serviceRegistry.js';
 import {
@@ -328,11 +333,13 @@ describe('createServices', () => {
     expect(vi.mocked(setupRetentionNotifyWorker)).toHaveBeenCalledWith({ client: S.client });
     expect(vi.mocked(setupCatalogDriftAlertWorker)).toHaveBeenCalledWith({ client: S.client });
     expect(vi.mocked(setupOwnerAlertWorker)).toHaveBeenCalledWith({ client: S.client });
+    expect(vi.mocked(setupOwnerChannelDeleteWorker)).toHaveBeenCalledWith({ client: S.client });
     expect(vi.mocked(startWorkersOnClientReady)).toHaveBeenCalledWith(S.client, [
       S.releaseDmWorker,
       S.retentionNotifyWorker,
       S.catalogDriftAlertWorker,
       S.ownerAlertWorker,
+      S.ownerChannelDeleteWorker,
     ]);
     expect(vi.mocked(buildJobTrackingStack).mock.calls[0][0].discordClient).toBe(S.client);
     expect(vi.mocked(buildMultiTagStack).mock.calls[0][0].discordClient).toBe(S.client);
@@ -418,6 +425,7 @@ describe('createServices', () => {
     expect(services.retentionNotifyWorker).toBe(S.retentionNotifyWorker);
     expect(services.catalogDriftAlertWorker).toBe(S.catalogDriftAlertWorker);
     expect(services.ownerAlertWorker).toBe(S.ownerAlertWorker);
+    expect(services.ownerChannelDeleteWorker).toBe(S.ownerChannelDeleteWorker);
   });
 
   it('threads the composition-built stateQueue, multi-tag coordinator, and maintenanceFlag into their consumers', () => {

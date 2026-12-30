@@ -183,6 +183,7 @@ export const handleDeleteAccount = (deps: RouteDeps): RequestHandler =>
       characterIds: _ids,
       reHomedCharacterIds: _reHomedIds,
       clearedChannelIds: _clearedChannelIds,
+      feedbackMessageIds: _feedbackMessageIds,
       providerVoicesCleanup,
       ...clientSummary
     } = summary;

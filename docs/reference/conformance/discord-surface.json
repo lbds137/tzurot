@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3171,
-    "sites": 7233
+    "entries": 3176,
+    "sites": 7240
   },
   "entries": [
     {
@@ -8474,6 +8474,36 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/ownerAlert/setupOwnerAlertWorker.ts",
       "symbol": "setTitle",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts",
+      "symbol": "channels",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts",
+      "symbol": "code",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts",
+      "symbol": "fetch",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts",
+      "symbol": "isTextBased",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/services/ownerChannelDelete/setupOwnerChannelDeleteWorker.ts",
+      "symbol": "messages",
       "count": 1
     },
     {
