@@ -1,10 +1,11 @@
 ---
 id: TASK-1847
 title: Turn on summarized same-channel history for every character
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-22T03:21:18Z'
-updated_date: '2026-12-28T09:11:35Z'
+updated_date: '2026-12-30T05:20:37Z'
 labels:
   - area:ai-worker
   - size:S
