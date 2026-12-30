@@ -6,11 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T02:49:16Z'
-updated_date: '2026-12-21T04:17:36Z'
+updated_date: '2026-12-30T00:50:57Z'
 labels:
   - area:voice
   - size:M
-  - state:dependent
+  - state:ready
 dependencies: []
 priority: high
 ordinal: 1787000
@@ -49,4 +49,9 @@ Recommendation: Yes to all four — ephemeral third-party transcription writes z
 2026-12-20 (Lila): TARGET CHANGED to DM-visible transcripts (the other party in the DM sees the transcript), not ephemeral-only. Ruling (4) becomes: public/visible response, gated by the Phase 0 probe. Probe: docs/local/task-1824-dm-visible-probe.mjs (throwaway app; three variants: initial public reply / defer+editReply / defer+followUp x2, in 1:1 friend DM and group DM, plus hydration log). Doc-105 row 42 flags forced-ephemeral DM follow-ups as UNVERIFIED. If only the initial response is visible, the slice uses a single-response transcript (no follow-ups). Guilds with Use External Apps off force ephemeral regardless. Needs a human invoking the context menu in a real DM: Lila + a second account.
 
 RULINGS (Lila, 12-20): (1) yes + Privacy Policy line; (2) yes, per-user Redis rate limit, BYOK exempt; (3) voice messages only; (4) DM-visible, probe-gated (ephemeral fallback where forced). Blocked on Phase 0 probe run (Needs Lila).
+
+2026-12-29 (Deck reprioritization & Lila verbatim Privacy Policy approval): Moved to NEXT ahead of TASK-1847, TASK-1991, and TASK-1971; ships in its own release once green (prod release yes is Lila's). Engineering call: do NOT wait for the throwaway-app probe — build on initial response only (public `deferReply` + `editReply`, NO follow-ups; attach full transcript as a file on that same response if too long; stay ephemeral/private where Discord forces it). Probe becomes one check of the finished command on the dev bot (have exact install link and steps ready for Lila; reply 1 line to Deck when starting and when dev check is ready). Keep on dev bot only until prod release yes. Zero transcript text in Postgres or logs (1-hour Redis cache only). Per-user Redis rate limit on free `voice-engine` STT with BYOK exempt; voice messages only. Discord API verified: `PATCH /applications/@me` accepts `integration_types_config` with Bot Token (`"1": { "oauth2_install_params": { "scopes": ["applications.commands"], "permissions": "0" } }`, preserving `"0"` for Guild Install; check `GET /applications/@me` first).
+
+Lila's verbatim approved Privacy Policy wording (2026-12-29, picked "Yes, use this text (Recommended)" — use word for word; if finished code makes any clause untrue, report the clause to Deck instead of changing text):
+> **User-installed voice transcription.** If you add Tzurot to your Discord account and use "Transcribe Voice Message" on someone's voice message (in a DM, group DM, or server), Discord sends the bot only that one message; the bot cannot read the rest of the conversation. The audio goes to our own voice engine, or to Mistral or ElevenLabs if you set up your own key with them. The transcript is posted in that conversation, where the others in it can see it, unless Discord limits it to you. We never save it to the database or write it to logs; a temporary copy is kept for up to an hour so the same clip isn't transcribed twice.
 <!-- SECTION:NOTES:END -->
