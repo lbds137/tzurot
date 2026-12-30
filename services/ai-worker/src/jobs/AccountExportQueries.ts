@@ -24,6 +24,14 @@ export const PENDING_MEMORY_EXPORT_OMIT = {
 } as const satisfies Prisma.PendingMemoryOmit;
 
 /**
+ * Internal owner-channel mirror message ID dropped from the feedback export —
+ * private owner-channel operational state rather than user content.
+ */
+export const FEEDBACK_EXPORT_OMIT = {
+  ownerChannelMessageId: true,
+} as const satisfies Prisma.UserFeedbackOmit;
+
+/**
  * One recent-days digest exported under its persona. Only `done` rows
  * that actually hold text ship — the export carries what is on file, not
  * what the live render would still show. The live render additionally gates
@@ -50,7 +58,9 @@ export type ExportPendingMemoryRow = Prisma.PendingMemoryGetPayload<{
   omit: typeof PENDING_MEMORY_EXPORT_OMIT;
 }>;
 
-export type ExportFeedbackRow = Prisma.UserFeedbackGetPayload<object>;
+export type ExportFeedbackRow = Prisma.UserFeedbackGetPayload<{
+  omit: typeof FEEDBACK_EXPORT_OMIT;
+}>;
 
 export interface ExportUsageSummaryRow {
   provider: string;
@@ -340,7 +350,13 @@ export async function fetchAncillarySections(
       _count: { _all: true },
       _sum: { tokensIn: true, tokensOut: true },
     }),
-    sweep(c => prisma.userFeedback.findMany({ where: { userId }, ...pageArgs(c) })),
+    sweep(c =>
+      prisma.userFeedback.findMany({
+        where: { userId },
+        omit: FEEDBACK_EXPORT_OMIT,
+        ...pageArgs(c),
+      })
+    ),
     sweep(c => prisma.importJob.findMany({ where: { userId }, ...pageArgs(c) })),
     sweep(c =>
       prisma.exportJob.findMany({

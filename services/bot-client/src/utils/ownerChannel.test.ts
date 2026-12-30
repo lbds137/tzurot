@@ -22,7 +22,7 @@ vi.mock('@tzurot/common-types/config/config', () => ({
   getConfig: () => configMock.value,
 }));
 
-import { postOwnerChannelEmbed } from './ownerChannel.js';
+import { postOwnerChannelEmbed, postOwnerChannelEmbedWithId } from './ownerChannel.js';
 
 function makeClient(channel: unknown) {
   return {
@@ -95,5 +95,36 @@ describe('postOwnerChannelEmbed', () => {
     const client = makeClient({ isTextBased: () => true, send });
 
     await expect(postOwnerChannelEmbed(client, embed)).resolves.toBe(false);
+  });
+});
+
+describe('postOwnerChannelEmbedWithId', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    configMock.value = { FEEDBACK_CHANNEL_ID: '123456789012345678' };
+  });
+
+  it('returns the posted Discord message ID on success', async () => {
+    const send = vi.fn().mockResolvedValue({ id: '830000000000000099' });
+    const client = makeClient({ isTextBased: () => true, send });
+
+    await expect(postOwnerChannelEmbedWithId(client, embed)).resolves.toBe('830000000000000099');
+  });
+
+  it('returns null when channel.send resolves without a string id', async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const client = makeClient({ isTextBased: () => true, send });
+
+    await expect(postOwnerChannelEmbedWithId(client, embed)).resolves.toBeNull();
+  });
+
+  it('returns null when channel is unset or send rejects', async () => {
+    configMock.value = { FEEDBACK_CHANNEL_ID: undefined };
+    await expect(postOwnerChannelEmbedWithId(makeClient(null), embed)).resolves.toBeNull();
+
+    configMock.value = { FEEDBACK_CHANNEL_ID: '123456789012345678' };
+    const send = vi.fn().mockRejectedValue(new Error('missing access'));
+    const client = makeClient({ isTextBased: () => true, send });
+    await expect(postOwnerChannelEmbedWithId(client, embed)).resolves.toBeNull();
   });
 });

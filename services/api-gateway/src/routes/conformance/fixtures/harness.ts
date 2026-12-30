@@ -127,6 +127,7 @@ export async function buildConformanceHarness(): Promise<ConformanceHarness> {
     aiQueue: fakeQueue,
     // The broadcast enqueue only calls queue.add — same stand-in works.
     releaseBroadcastQueue: fakeQueue,
+    ownerChannelDeleteQueue: fakeQueue,
     queueEvents: fakeQueueEvents,
     // Real resolvers over PGLite — required deps since the detached-resolver
     // cleanup. `enableCleanup: false` is inert (BaseConfigResolver keeps the

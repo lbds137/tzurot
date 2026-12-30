@@ -403,6 +403,7 @@ export class RetentionPurgeService {
       const ok = await eraser.cleanupOffDb(row.targetDiscordId, {
         characterSlugs: row.characterSlugs,
         characterIds: [],
+        feedbackMessageIds: row.feedbackMessageIds,
       });
       await settleOffDb(this.prisma, row.id, ok ? 'done' : 'failed');
       if (ok) {

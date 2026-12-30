@@ -851,6 +851,18 @@ export const ownerAlertJobDataSchema = baseJobDataSchema.extend({
 export type OwnerAlertJobData = z.infer<typeof ownerAlertJobDataSchema>;
 
 /**
+ * Job data for deleting owner-channel messages (produced by api-gateway on
+ * account deletion or via the internal feedback-retention trigger; consumed
+ * by bot-client's owner-channel-delete worker). Carries message snowflakes
+ * only — no user content or PII.
+ */
+export const ownerChannelDeleteJobDataSchema = baseJobDataSchema.extend({
+  jobType: z.literal(JobType.OwnerChannelDelete),
+  /** Discord message snowflakes in FEEDBACK_CHANNEL_ID to delete (1..500 per job). */
+  messageIds: z.array(DiscordSnowflakeSchema).min(1).max(500),
+});
+
+/**
  * Union schema for all job data types
  * Used for generic job validation
  */
@@ -863,6 +875,7 @@ export const anyJobDataSchema = z.discriminatedUnion('jobType', [
   retentionNotifyDmJobDataSchema,
   catalogDriftAlertJobDataSchema,
   ownerAlertJobDataSchema,
+  ownerChannelDeleteJobDataSchema,
   archiveSummaryJobDataSchema,
   ttsRegenerateJobDataSchema,
   voiceCleanupJobDataSchema,

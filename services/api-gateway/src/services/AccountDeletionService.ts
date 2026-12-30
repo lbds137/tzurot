@@ -102,6 +102,7 @@ export interface AccountDeletionSummary {
   characterIds: string[];
   reHomedCharacterIds: string[];
   clearedChannelIds: string[];
+  feedbackMessageIds: string[];
   /** The `retention_purge_log` row this erasure wrote, so the caller can settle
    *  its off-DB reconciliation status. Null for self-serve, which is not audited
    *  through the retention ledger (the user asked for it; there is no cohort). */
@@ -360,6 +361,7 @@ async function finalizeDeletionSummary(
     reHomedCharacters: { id: string; name: string }[];
     charactersReHomed: number;
     clearedChannelIds: string[];
+    feedbackMessageIds: string[];
   }
 ): Promise<AccountDeletionSummary> {
   const { deletedCharacters, reHomedCharacters } = params;
@@ -385,7 +387,7 @@ async function finalizeDeletionSummary(
           targetDiscordId: params.discordUserId,
           runContext: params.runContext,
           deletionCounts: counts,
-          offDbPending: { characterSlugs },
+          offDbPending: { characterSlugs, feedbackMessageIds: params.feedbackMessageIds },
         })
       : null;
 
@@ -397,6 +399,7 @@ async function finalizeDeletionSummary(
     characterIds: deletedIds,
     reHomedCharacterIds: reHomedCharacters.map(character => character.id),
     clearedChannelIds: params.clearedChannelIds,
+    feedbackMessageIds: params.feedbackMessageIds,
     auditLogId,
   };
 }
@@ -482,6 +485,16 @@ async function executeAccountDeletionTx(
     discordUserId,
   });
 
+  // Intentionally unbounded (exception to the bounded-findMany rule): every
+  // posted owner-channel feedback copy for the departing user must be deleted.
+  const feedbackRows = await tx.userFeedback.findMany({
+    where: { userId, ownerChannelMessageId: { not: null } },
+    select: { ownerChannelMessageId: true },
+  });
+  const feedbackMessageIds = feedbackRows
+    .map(row => row.ownerChannelMessageId)
+    .filter((id): id is string => id !== null);
+
   // Everything else is one cascade.
   await tx.user.delete({ where: { id: userId } });
 
@@ -504,6 +517,7 @@ async function executeAccountDeletionTx(
     reHomedCharacters,
     charactersReHomed,
     clearedChannelIds,
+    feedbackMessageIds,
   });
 
   return { summary, strippedQuotes };

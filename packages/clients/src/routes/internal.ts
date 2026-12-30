@@ -54,10 +54,6 @@ import {
   StampUserDmUndeliverableResponseSchema,
   RecordCommandEventRequestSchema,
   RecordCommandEventResponseSchema,
-  ExportSmokeStartRequestSchema,
-  ExportSmokeStartResponseSchema,
-  ExportSmokeStatusRequestSchema,
-  ExportSmokeStatusResponseSchema,
   LoadPersonalityInternalResponseSchema,
   MessagePersonalityResponseSchema,
   PersistAssistantMessageRequestSchema,
@@ -82,6 +78,8 @@ import { generateRequestSchema } from '@tzurot/common-types/types/schemas/genera
 // route-manifest treats them uniformly via the import below.
 
 import type { RouteDef } from './types.js';
+import { internalExportSmokeRoutes } from './internalExportSmoke.js';
+import { internalFeedbackRoutes } from './internalFeedback.js';
 import { internalRetentionRoutes } from './internalRetention.js';
 import { internalModeEndedRoutes } from './internalModeEnded.js';
 import { internalMessageEditsRoutes } from './internalMessageEdits.js';
@@ -640,45 +638,6 @@ const baseInternalRoutes = {
   },
 
   /**
-   * POST /api/internal/export-smoke/start
-   * Weekly export-path smoke: starts a full account-export job against the
-   * system-reserved Orphaned-Characters sentinel account, self-healing the
-   * sentinel row if it doesn't yet exist. Returns the created exportJobId
-   * plus a source-DB row-count snapshot the smoke asserts the finished
-   * artifact's manifest against. Deliberately bypasses the user route's
-   * 24h export cooldown — this runs on its own weekly cadence against a
-   * non-user-facing account, not a real user's export quota.
-   */
-  startExportSmoke: {
-    audience: 'internal',
-    method: 'post',
-    path: '/export-smoke/start',
-    id: 'startExportSmoke',
-    input: ExportSmokeStartRequestSchema,
-    output: ExportSmokeStartResponseSchema,
-    serviceOnly: true,
-    // No explicit timeoutMs — a full-account export assembly is a real
-    // write (job-row upsert + BullMQ enqueue), so it inherits the WRITE
-    // default rather than the tight GATEWAY_RPC budget a read gets.
-  },
-
-  /**
-   * GET /api/internal/export-smoke/status
-   * Polls the export-path smoke's export_jobs row by id.
-   */
-  getExportSmokeStatus: {
-    audience: 'internal',
-    method: 'get',
-    path: '/export-smoke/status',
-    id: 'getExportSmokeStatus',
-    query: ExportSmokeStatusRequestSchema,
-    output: ExportSmokeStatusResponseSchema,
-    serviceOnly: true,
-    meta: { safeRead: true },
-    timeoutMs: TIMEOUTS.GATEWAY_RPC,
-  },
-
-  /**
    * POST /api/internal/preset-change-notices/ack
    * Deletes the preset-change notice rows named by id, once they have been
    * shown.
@@ -697,6 +656,8 @@ const baseInternalRoutes = {
 
 export const internalRoutes = {
   ...baseInternalRoutes,
+  ...internalExportSmokeRoutes,
+  ...internalFeedbackRoutes,
   ...internalRetentionRoutes,
   ...internalModeEndedRoutes,
   ...internalMessageEditsRoutes,

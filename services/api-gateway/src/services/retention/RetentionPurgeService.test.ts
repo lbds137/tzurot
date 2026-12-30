@@ -501,6 +501,32 @@ describe('RetentionPurgeService.reconcileOffDb', () => {
     expect(result).toEqual({ settled: 0, stillFailing: 0, remaining: 0 });
     expect(mockCleanupOffDb).not.toHaveBeenCalled();
   });
+
+  it('forwards stored feedbackMessageIds into eraser.cleanupOffDb', async () => {
+    const { prisma } = makeReconcilePrisma({
+      totalPending: 1,
+      rows: [
+        {
+          id: 'audit-fb-1',
+          targetDiscordId: '900000000000000009',
+          offDbPending: {
+            characterSlugs: ['slug-9'],
+            feedbackMessageIds: ['830000000000000099'],
+          },
+        },
+      ],
+    });
+    mockCleanupOffDb.mockResolvedValue(true);
+
+    const result = await new RetentionPurgeService({ prisma }, UNRESTRICTED).reconcileOffDb();
+
+    expect(result).toEqual({ settled: 1, stillFailing: 0, remaining: 0 });
+    expect(mockCleanupOffDb).toHaveBeenCalledWith('900000000000000009', {
+      characterSlugs: ['slug-9'],
+      characterIds: [],
+      feedbackMessageIds: ['830000000000000099'],
+    });
+  });
 });
 
 describe('RetentionPurgeService.purgeUser — scope refusal', () => {
