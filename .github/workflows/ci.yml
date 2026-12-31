@@ -1052,6 +1052,7 @@ jobs:
               # image build and real top-level import check in CI.
               - 'services/voice-engine/Dockerfile'
               - 'services/voice-engine/requirements.txt'
+              - 'services/voice-engine/constraints.txt'
               - 'services/voice-engine/server.py'
               - 'services/voice-engine/parakeet_backend.py'
             website:

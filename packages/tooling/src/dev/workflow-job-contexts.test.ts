@@ -372,11 +372,25 @@ describe('docker-build-smoke voice-engine paths-filter pin', () => {
     const filter = (jobs['docker-build-smoke']?.steps ?? []).find(step => step.id === 'filter');
     const filters = parseYaml(String(filter?.with?.filters)) as Record<string, string[]>;
 
-    expect(filters['voice-engine']).toEqual([
+    // Derive the expected set from the Dockerfile's own COPY lines, so a file
+    // added to the image cannot ship without also triggering the image smoke build.
+    const dockerfile = readFileSync(
+      fileURLToPath(new URL('../../../../services/voice-engine/Dockerfile', import.meta.url)),
+      'utf-8'
+    );
+    const copyLines = dockerfile.split('\n').filter(line => line.startsWith('COPY '));
+    expect(copyLines.length).toBeGreaterThan(0);
+    const copySources: string[] = [];
+    for (const line of copyLines) {
+      const tokens = line.slice('COPY '.length).trim().split(/\s+/);
+      expect(tokens.at(-1), `COPY destination in "${line}"`).toBe('./');
+      copySources.push(...tokens.slice(0, -1));
+    }
+    const expected = [
       'services/voice-engine/Dockerfile',
-      'services/voice-engine/requirements.txt',
-      'services/voice-engine/server.py',
-      'services/voice-engine/parakeet_backend.py',
-    ]);
+      ...copySources.map(name => `services/voice-engine/${name}`),
+    ];
+
+    expect([...filters['voice-engine']].sort()).toEqual([...expected].sort());
   });
 });
