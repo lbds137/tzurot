@@ -7,7 +7,7 @@
 import type { AutocompleteInteraction } from 'discord.js';
 import type { UserClient } from '@tzurot/clients';
 import { DISCORD_LIMITS } from '@tzurot/common-types/constants/discord';
-import { COMMITMENT_TAG_KINDS } from '@tzurot/common-types/constants/factTags';
+import { FACT_TAG_KINDS } from '@tzurot/common-types/constants/factTags';
 import { handlePersonalityAutocomplete as sharedPersonalityAutocomplete } from '../../utils/autocomplete/personalityAutocomplete.js';
 import { getCachedPersonalities } from '../../utils/autocomplete/autocompleteCache.js';
 
@@ -30,9 +30,9 @@ export async function handlePersonalityAutocomplete(
  * Handle tag autocomplete for `/memory facts`.
  *
  * Pure string filter — no network, no cache. Suggestions are the fixed
- * {@link COMMITMENT_TAG_KINDS} vocabulary whose values start with the typed
- * prefix (case-insensitive), so an empty prefix offers all four kinds. When
- * the typed value is non-empty and matches NONE of those four kinds, it's
+ * {@link FACT_TAG_KINDS} vocabulary whose values start with the typed
+ * prefix (case-insensitive), so an empty prefix offers all six kinds. When
+ * the typed value is non-empty and matches NONE of those six kinds, it's
  * appended LAST as a single pass-through choice — this is what lets a
  * caller type an out-of-vocabulary tag like `user:alice` and still have it
  * offered back as a selectable option, without also cluttering a real
@@ -44,7 +44,7 @@ export async function handleFactTagAutocomplete(
   const raw = interaction.options.getFocused().trim();
   const lowerRaw = raw.toLowerCase();
 
-  const matches = COMMITMENT_TAG_KINDS.filter(kind => kind.startsWith(lowerRaw));
+  const matches = FACT_TAG_KINDS.filter(kind => kind.startsWith(lowerRaw));
 
   const choices: { name: string; value: string }[] = matches.map(kind => ({
     name: kind,
