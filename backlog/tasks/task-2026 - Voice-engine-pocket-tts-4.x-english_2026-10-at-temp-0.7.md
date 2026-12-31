@@ -1,11 +1,10 @@
 ---
 id: TASK-2026
 title: 'Voice engine: pocket-tts 4.x english_2026-10 at temp 0.7'
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-12-31T16:30:26Z'
-updated_date: '2026-12-31T20:43:09Z'
+updated_date: '2026-12-31T21:22:04Z'
 labels:
   - area:voice
   - size:M
