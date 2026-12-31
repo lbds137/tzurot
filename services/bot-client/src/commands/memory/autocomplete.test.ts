@@ -104,7 +104,7 @@ describe('Memory Autocomplete', () => {
       expect(responded[0].value).toHaveLength(100);
     });
 
-    it('offers all four kinds for an empty prefix', async () => {
+    it('offers all six kinds for an empty prefix', async () => {
       const interaction = mkAutocompleteInteraction('');
 
       await handleFactTagAutocomplete(interaction);
@@ -114,6 +114,19 @@ describe('Memory Autocomplete', () => {
         { name: 'commitment:decision', value: 'commitment:decision' },
         { name: 'commitment:address', value: 'commitment:address' },
         { name: 'commitment:advice', value: 'commitment:advice' },
+        { name: 'relationship:reference', value: 'relationship:reference' },
+        { name: 'relationship:disposition', value: 'relationship:disposition' },
+      ]);
+    });
+
+    it('offers the two relationship kinds for a relationship prefix', async () => {
+      const interaction = mkAutocompleteInteraction('relationship');
+
+      await handleFactTagAutocomplete(interaction);
+
+      expect(interaction.respond).toHaveBeenCalledWith([
+        { name: 'relationship:reference', value: 'relationship:reference' },
+        { name: 'relationship:disposition', value: 'relationship:disposition' },
       ]);
     });
   });
