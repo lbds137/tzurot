@@ -54,7 +54,10 @@ def cpp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     monkeypatch.setattr(parakeet_backend, "PARAKEET_CPP_MODEL_SHA256", hashlib.sha256(b"model").hexdigest())
     monkeypatch.setattr(server, "STT_BACKEND", "parakeet-cpp")
     # Own TTS mock: the shared one has no load_model once test_lifespan has patched and undone it.
-    monkeypatch.setattr(server, "TTSModel", MagicMock())
+    tts_cls = MagicMock()
+    # The lifespan logs sample_rate as a JSON extra; a bare MagicMock there fails the JSON formatter.
+    tts_cls.load_model.return_value.sample_rate = 22050
+    monkeypatch.setattr(server, "TTSModel", tts_cls)
     monkeypatch.setattr(server, "_parakeet_cpp_lock", asyncio.Lock())
     _set_audio(monkeypatch, 1)
     return env

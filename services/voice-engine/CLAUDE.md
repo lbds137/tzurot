@@ -28,6 +28,8 @@ except Exception:
 | MIME type                 | `content_type not in _AUDIO_EXTENSIONS` → 400                                                  |
 | Text length               | `len(text) > MAX_TTS_TEXT_LENGTH` → 400                                                        |
 
+The `Content-Length` pre-check does not see `Transfer-Encoding: chunked` uploads, which carry no length header; `_read_upload_bounded` is the cap that covers them.
+
 ## Temp File Cleanup
 
 Always use `try/finally` for temp files — model errors must not leak files:

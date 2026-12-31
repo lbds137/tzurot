@@ -19,11 +19,11 @@ import server
 
 @pytest.mark.asyncio
 async def test_lifespan_loads_tts_with_english_language(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lifespan must call TTSModel.load_model with language='english'.
+    """Lifespan must call TTSModel.load_model with language='english_2026-10', temp=0.7.
 
-    Pinning the language argument explicitly is load-bearing — pocket-tts 2.0+
-    defaults to english_2026-04, but a future package version could rotate the
-    default and silently shift our voice quality.
+    The model id is written out rather than the `english` alias, whose meaning
+    changes between pocket-tts versions. temp is explicit because pocket-tts 4.x
+    defaults to 0.3, and 0.7 is the sampling temperature the model was chosen at.
     """
     # Mock TTSModel.load_model so we can capture the call arguments.
     # MagicMock keyword captures live in `mock.call_args.kwargs`.
@@ -51,4 +51,4 @@ async def test_lifespan_loads_tts_with_english_language(monkeypatch: pytest.Monk
     # so a future edit that switches to a positional arg `load_model("english")`
     # would also fail — kwargs path would be empty in that case and silently pass.
     assert tts_load_mock.call_count == 1, "TTSModel.load_model should be called exactly once"
-    assert tts_load_mock.call_args == call(language="english")
+    assert tts_load_mock.call_args == call(language="english_2026-10", temp=0.7)

@@ -1077,7 +1077,7 @@ jobs:
       # still load only inside FastAPI's lifespan handler.
       - name: Verify voice-engine imports
         if: needs.changes.outputs.board_only != 'true' && matrix.service == 'voice-engine' && (steps.filter.outputs[matrix.service] == 'true' || needs.changes.outputs.run_all == 'true')
-        run: docker run --rm smoke/voice-engine:ci python -c "import server, nemo.collections.asr"
+        run: docker run --rm --network none smoke/voice-engine:ci python -c "import server, nemo.collections.asr"
 
       # The website legs go beyond build-success: serve the image and assert
       # the per-brand CONTENT (robots directives + the legal-page brand
