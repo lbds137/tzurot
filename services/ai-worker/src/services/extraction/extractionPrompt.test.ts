@@ -172,20 +172,25 @@ describe('buildExtractionPrompt', () => {
     expect(prompt).toContain('keep a literal "{user}" placeholder verbatim');
   });
 
-  it('MEM-ARCH-027: the prompt admits assistant commitments as durable facts with the {assistant} placeholder as subject', () => {
+  it('MEM-ARCH-027: the prompt admits assistant commitments and relationship facts as durable, with the {assistant} placeholder as subject', () => {
     const prompt = buildExtractionPrompt(episodes, [], false);
+    expect(prompt).toContain('EXCEPT commitments and relationship facts, which ARE durable');
     expect(prompt).toContain(
-      'EXCEPT commitments: a promise, a standing decision, an agreed form of address, or advice the assistant gave IS durable'
+      'welcomed, answered to warmly, or reciprocated — not only one formally agreed'
     );
+    expect(prompt).toContain('A name the user rejected or ignored is NOT a form of address.');
     expect(prompt).toContain('"{assistant} promised to teach {user} to bake bread"');
     expect(prompt).toContain('Keep the literal "{assistant}" placeholder as the subject.');
     expect(prompt).toContain('"commitment:promise"');
+    expect(prompt).toContain('ALWAYS "commitment:address"');
+    expect(prompt).toContain('"relationship:reference"');
+    expect(prompt).toContain('"relationship:disposition"');
   });
 
-  it('MEM-ARCH-027: the assistant-fact exclusion stays and names backstory, with commitments carved out', () => {
+  it('MEM-ARCH-027: the assistant-fact exclusion stays and names backstory, with commitments and relationship facts carved out', () => {
     const prompt = buildExtractionPrompt(episodes, [], false);
     expect(prompt).toContain(
-      'facts about the assistant or the AI itself (its nature, backstory, model, or feelings) — EXCEPT commitments'
+      '(its nature, backstory, model, or moment-to-moment feelings) — EXCEPT commitments and relationship facts'
     );
     expect(prompt).not.toContain(
       "  - facts about the assistant's own nature, model, or feelings\n"
