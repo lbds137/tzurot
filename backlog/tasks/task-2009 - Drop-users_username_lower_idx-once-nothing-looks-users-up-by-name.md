@@ -24,3 +24,8 @@ What: confirm with a search of raw and Prisma queries, then a migration that dro
 
 Acceptance: the index is gone in dev and prod, and the drift check is clean.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Notes
+
+- Merged in #3205 (2026-12-31, migration `20261231220551_drop_users_username_lower_idx`); applied local + dev, drift check clean. **Stays In Progress until the release premigrates prod** — flip Done when the release lands on `main`.
+- Evidence correction (claude-review PASS): the sweep's `lower(username)` grep missed alias-qualified `lower(u.username)` at `services/api-gateway/src/services/accountDeletionFactSweep.ts:84` — checked against the source, not a reader (the join is on the primary key; `lower()` is computed per row as an `IN`-list value, never an indexed predicate). Sweep lesson: SQL-expression greps need alias-qualified variants too.
