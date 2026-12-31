@@ -257,7 +257,9 @@ const REPO_ESCAPE_MANIFEST: Record<string, ManifestEntry> = {
   'dev/stale-debug-audit.ts': { exempt: EXEMPT.source },
   'dev/tracker-commit.test.ts': { exempt: EXEMPT.gitOnly },
   'dev/tracker-commit.ts': { exempt: EXEMPT.gitOnly },
-  'dev/workflow-job-contexts.test.ts': { reads: ['.github/workflows/ci.yml', 'codecov.yml'] },
+  'dev/workflow-job-contexts.test.ts': {
+    reads: ['.github/workflows/ci.yml', 'codecov.yml', 'services/voice-engine/Dockerfile'],
+  },
   'dev/worktree-transfer.test.ts': { exempt: EXEMPT.gitOnly },
   'dev/worktree-transfer.ts': { exempt: EXEMPT.gitOnly },
   'eslint/builder-import-allowlist.test.ts': { reads: Object.keys(BUILDER_IMPORT_ALLOWLIST) },
