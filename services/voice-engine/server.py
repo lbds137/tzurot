@@ -472,10 +472,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     # --- Load TTS model ---
     logger.info("Loading Kyutai Pocket TTS")
-    # Explicit "english" alias (= english_2026-04) — the default in pocket-tts 2.1+
-    # but pinned here so a future package version that changes the default doesn't
-    # silently shift our voice quality.
-    tts_model: Any = TTSModel.load_model(language="english")
+    # Model id written out, never the `english` alias: the alias's meaning changes
+    # between pocket-tts versions. temp is explicit because pocket-tts 4.x defaults
+    # to 0.3; the sampling temperature is a load-time kwarg, not a generate_audio one.
+    tts_model: Any = TTSModel.load_model(language="english_2026-10", temp=0.7)
     models["tts"] = tts_model
     logger.info("Pocket TTS loaded", extra={"sample_rate": tts_model.sample_rate})
 
@@ -525,6 +525,10 @@ async def check_api_key(request: Request, call_next: Callable[[Request], Awaitab
                 provided = auth[7:]
         if not provided or not secrets.compare_digest(provided, _API_KEY):
             return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
+    # This pre-check only sees requests that declare a Content-Length. A
+    # Transfer-Encoding: chunked upload has none, so it passes through here;
+    # Starlette spools its file parts to temp disk while parsing the form (its
+    # formparsers module), and _read_upload_bounded enforces the cap on the bytes it reads.
     content_length = request.headers.get("content-length")
     if content_length is not None:
         with suppress(ValueError):

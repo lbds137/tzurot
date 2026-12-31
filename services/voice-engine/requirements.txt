@@ -6,10 +6,11 @@ python-multipart>=0.0.18,<1.0.0
 # Audio processing
 scipy>=1.14.0,<2.0.0
 librosa>=0.11.0,<0.12.0
-# soundfile is required by pocket-tts>=2.0 for reading reference audio in
-# formats libsndfile supports (ogg, flac, aiff, wav, mp3); without it,
-# pocket-tts raises ImportError. The libsndfile soundfile bundles lists MP3
-# among its formats; which decoder pocket-tts picks for an MP3 reference is not verified.
+# soundfile is required by pocket-tts 4.x for reading non-WAV reference audio
+# in formats libsndfile supports (ogg, flac, aiff, wav, mp3); without it,
+# pocket-tts raises ImportError. librosa (pinned above) also requires it.
+# The libsndfile soundfile bundles lists MP3 among its formats; which decoder
+# pocket-tts picks for an MP3 reference is not verified.
 soundfile>=0.12.0,<1.0.0
 # numpy 2.x required by pocket-tts>=1.1.0; nemo_toolkit 2.1+ targets numpy 2.x
 numpy>=2.0,<3.0
@@ -18,10 +19,14 @@ numpy>=2.0,<3.0
 nemo_toolkit[asr]>=2.1.0,<3.0.0
 
 # TTS: Pocket TTS (MIT license)
-# v2.0+ ships english_2026-04 model with materially better voice cloning vs
-# the older english_2026-01. Default with no language arg is english_2026-04.
-# 2.0.x bound excluded — defensive against future quantize=True usage (broken in 2.0.x, fixed in 2.1.0).
-pocket-tts>=2.1.0,<3.0.0
+# Model: english_2026-10, loaded by its explicit id (never the `english` alias,
+# whose meaning changed between pocket-tts versions). Chosen by blind listening.
+# The temperature is passed explicitly (temp=0.7 in server.py) because pocket-tts
+# 4.x defaults to 0.3 where 2.1.0 defaulted to 0.7.
+pocket-tts>=4.0.1,<5.0.0
+# pocket-tts 4.0.1 calls Tokenizer.get_vocab_size, which tokenizers 1.0 removed,
+# and pocket-tts's own tokenizers pin (>=0.21) is unbounded above.
+tokenizers<1.0.0
 
 # PyTorch CPU-only — installed separately in Dockerfile with --index-url
 # to guarantee CPU wheels. Do NOT add torch/torchaudio here; --extra-index-url

@@ -7,7 +7,7 @@ Enable (the default, STT_BACKEND=nemo, never imports this module):
   https://github.com/mudler/parakeet.cpp/releases/download/v0.6.1/parakeet-v0.6.1-bin-linux-cpu-x64.tar.gz
 - PARAKEET_CPP_MODEL: path to the v3 q8_0 GGUF (CC-BY-4.0, converted from
   nvidia/parakeet-tdt-0.6b-v3),
-  https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/main/tdt-0.6b-v3-q8_0.gguf
+  https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-q8_0.gguf
   sha256 4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757
 
 The server image ships this module and the pinned binary and model at the

@@ -25,7 +25,8 @@ RUN mkdir -p /opt/parakeet \
  && echo "273d9a4695edb9fa930235e219bd6b254624bbf84a8062bb8d98498a615c3a0d  /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-cli" | sha256sum -c - \
  && rm /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-server \
        /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/README.md \
- && rm /tmp/parakeet.tar.gz
+ && rm /tmp/parakeet.tar.gz \
+ && ! ldd /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-cli | grep -q 'not found'
 
 # Model: tdt-0.6b-v3 q8_0 GGUF (CC-BY-4.0, converted from nvidia/parakeet-tdt-0.6b-v3).
 # The URL pins the repo commit whose copy hashes to the sha below, so the URL

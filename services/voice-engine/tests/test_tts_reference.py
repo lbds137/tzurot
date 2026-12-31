@@ -82,3 +82,29 @@ async def test_tts_uses_cached_voice_without_reference(client: httpx.AsyncClient
     call_args = mock_tts.generate_audio.call_args
     assert call_args is not None
     assert call_args[0][0] == {"state": "pre-cached"}
+
+
+@pytest.mark.parametrize(
+    ("content_type", "expected_suffix"),
+    [("audio/wav", ".wav"), ("audio/mpeg", ".mp3")],
+)
+async def test_tts_reference_reaches_cloning_seam_with_real_suffix(
+    client: httpx.AsyncClient, mock_tts: MagicMock, content_type: str, expected_suffix: str
+) -> None:
+    """The reference file's real suffix must survive to get_state_for_audio_prompt.
+
+    The cloning seam is the mocked get_state_for_audio_prompt; pocket_tts's own
+    decode of the file is covered by the live check, not here.
+    """
+    voice_id = f"seam-{expected_suffix.lstrip('.')}"
+    response = await client.post(
+        "/v1/tts",
+        data={"text": "Hello world", "voice_id": voice_id},
+        files={"reference_audio": ("ref", b"\x00" * 64, content_type)},
+    )
+
+    assert response.status_code == 200
+    mock_tts.get_state_for_audio_prompt.assert_called_once()
+    seam_path = mock_tts.get_state_for_audio_prompt.call_args[0][0]
+    assert isinstance(seam_path, str)
+    assert seam_path.endswith(expected_suffix)
