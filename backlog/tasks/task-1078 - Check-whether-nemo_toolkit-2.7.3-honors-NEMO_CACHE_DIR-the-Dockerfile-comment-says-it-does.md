@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-09-24 13:20'
-updated_date: '2026-09-27 23:09'
+updated_date: '2026-12-31 17:01'
 labels:
   - 'area:voice'
   - 'size:S'
@@ -33,4 +33,6 @@ Lab measurement (nemo_toolkit 2.7.3, torch 2.15.0+cpu, python 3.13.15, one lab m
 Fallback fix if NeMo stays (decision rides on the parakeet.cpp comparison): NeMo 2.7.3's native pre-extracted branch — set `SaveRestoreConnector.model_extracted_dir` and restore from the dir (modelPT.py:489-492; save_restore_connector.py:142-158 skips the unpack). Extract once into the volume cache behind a model+version marker, then always restore from the dir; saving = the unpack cost, whose Railway number needs a dev measurement (container disk speed + volume reads). Checklist for implementing it: extracted-dir layout (archive members carry a random save-side prefix), first-boot unpack path, transcribe proof.
 Pins: requirements.txt's `librosa>=0.11,<0.12` is load-bearing — an unpinned resolve today picks librosa 1.1.0 -> numba 0.63.0b1 (declares numpy>=1.22, no ceiling) -> `np.row_stack` AttributeError in NeMo's featurizer init on numpy 2.6.0 (uploaded 2026-12-28). Do not drop or widen that pin without re-testing the image build. The prod image's actual `pip freeze` is unverified (layer caching may predate recent releases); worth one freeze check in the dev image under this task.
 2026-12-31: the 2026-09-27 KEPT cache (~/.cache/tzurot-voice-smoke/huggingface) is already gone from disk (checked 2026-12-31) — nothing left to delete under that note.
+
+Open question (Deck 12-31, from the parakeet.cpp seam measurements): NeMo's fixed 60 s windows + 2 s overlap has the same fixed cuts as the old cpp splitting, and whether NeMo also stops writing early before a cut is NOT tested — one such early stop made the cpp path drop a whole sentence at a seam. The parakeet.cpp backend PR (dispatch spec docs/local/dispatch/task-1078-parakeet-spec.md) ports pause-based cuts for the cpp path only; NeMo's chunking behavior is deliberately untouched there. If NeMo stays the default, test its seams for the same early-stop shape and consider porting the pause-cut splitter to it.
 <!-- SECTION:NOTES:END -->

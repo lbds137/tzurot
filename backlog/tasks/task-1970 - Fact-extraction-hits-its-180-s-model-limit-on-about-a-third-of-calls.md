@@ -1,10 +1,10 @@
 ---
 id: TASK-1970
 title: Fact extraction hits its 180 s model limit on about a third of calls
-status: Deferred
+status: Done
 assignee: []
 created_date: '2026-12-27T14:25:10Z'
-updated_date: '2026-12-28T16:33:43Z'
+updated_date: '2026-12-31T17:01:28Z'
 labels:
   - area:ai-worker
   - size:S
@@ -31,4 +31,6 @@ Merged to develop as PR #3134 on 2026-12-27; not in production until the next re
 Deferred trigger: after:2026-12-31. Compare the share of cut calls again then; close if it is still clearly lower.
 
 First look, 2026-12-28 (prod ai-worker logs, by deployment): with the 180 s limit 9 timeouts against 12 finished groups; since 3.5.1 went live (16:27 UTC on 12-27) 0 timeouts against 3 finished groups. Three calls are too few to call it: at the old rate they would all finish about one time in five.
+
+Closed Done 2026-12-31 — deferred trigger met (Deck's prod ai-worker log read): 9 timeouts (category timeout) on 12-27 before the 3.5.1 deploy at 16:27 UTC; 0 since then through 12-31 16:50 UTC, against 16 "Extraction group complete" since. Clearly lower; the 180→290 s raise held.
 <!-- SECTION:NOTES:END -->
