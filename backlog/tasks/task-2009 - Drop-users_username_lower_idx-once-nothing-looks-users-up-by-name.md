@@ -1,10 +1,11 @@
 ---
 id: TASK-2009
 title: Drop users_username_lower_idx once nothing looks users up by name
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-12-28T09:22:32Z'
-updated_date: '2026-12-28T10:10:39Z'
+updated_date: '2026-12-31T22:05:50Z'
 labels:
   - area:db
   - size:S
