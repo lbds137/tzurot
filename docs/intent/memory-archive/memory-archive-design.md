@@ -68,7 +68,7 @@ stats. When any rendered split note carries `<shared_text>`,
 `buildMemoryArchiveXml` appends `MEMORY_ARCHIVE_SHARED_TEXT_SENTENCE` to
 `<instruction>`. Assistant `>` lines intentionally differ between extraction
 and split-mode recall: in fact extraction, assistant turns are already excluded
-from fact attribution except explicit assistant commitments (`MEM-ARCH-027`),
+from fact attribution except explicit assistant commitments and relationship facts (`MEM-ARCH-027`),
 so assistant `>` lines stay raw to avoid unnecessary XML churn in the
 extraction prompt; in split-mode recall (`MEM-ARCH-038`), the assistant excerpt
 is shown verbatim to the character as conversational context, so wrapping
