@@ -21,16 +21,20 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import librosa
-import nemo.collections.asr as nemo_asr
 import numpy as np
 import scipy.io.wavfile
 import soundfile
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pocket_tts import TTSModel
+
+# parakeet_backend is imported inside the parakeet-cpp branches only: the image
+# copies server.py alone, so a module-top import would fail there.
+if TYPE_CHECKING:
+    from parakeet_backend import ParakeetCppConfig
 
 # ---------------------------------------------------------------------------
 # Logging — JSON-structured for Railway log aggregation
@@ -131,8 +135,8 @@ def _setup_logging() -> logging.Logger:
     root_handler.setLevel(logging.WARNING)
     logging.getLogger().addHandler(root_handler)
 
-    # NeMo is imported above, so its loggers exist by now; model-load
-    # warnings (the CUDA-unavailable batch) fire later, during lifespan.
+    # Covers any NeMo logger that already exists; lifespan sweeps again around
+    # the NeMo import and model load.
     _reroute_third_party_stream_loggers()
 
     return log
@@ -200,6 +204,11 @@ STT_CHUNK_WINDOW_SEC: float = 60.0
 # Overlap between adjacent windows so a word straddling a cut lands whole in at least
 # one window; the duplicated words are removed when stitching (see _merge_overlap).
 STT_CHUNK_OVERLAP_SEC: float = 2.0
+# STT engine: "nemo" (in-process) or "parakeet-cpp" (CLI per piece, NeMo never loaded).
+STT_BACKEND: str = os.environ.get("STT_BACKEND", "nemo")
+# parakeet-cpp only: longest piece one CLI run gets. Measured peak RSS grows with
+# length (15/30/60/87/120 s: 1,035/1,157/1,427/1,727/2,148 MB).
+STT_CPP_SPLIT_THRESHOLD_SEC: float = 60.0
 # Hard ceiling — reject (413) before any inference. ~12-min cap chosen with the user;
 # beyond this a synchronous wait is impractical (see async-transcription backlog item).
 MAX_AUDIO_DURATION_SEC: float = 12 * 60.0  # 720s
@@ -292,6 +301,10 @@ _inference_semaphore: asyncio.Semaphore = asyncio.Semaphore(_INFERENCE_CONCURREN
 # call itself is serialized. Throughput cost is minimal — Parakeet is CPU-bound
 # and `_inference_semaphore` already caps total concurrent flights.
 _asr_inference_lock: asyncio.Lock = asyncio.Lock()
+
+# Held across a whole request's piece loop, so only one parakeet-cli child runs:
+# two 60 s pieces at once would need ~2.9 GB of the 4 GB ceiling.
+_parakeet_cpp_lock: asyncio.Lock = asyncio.Lock()
 
 
 def _cache_voice(voice_id: str, voice_state: Any) -> None:
@@ -430,18 +443,28 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     logger.info("Tzurot Voice Engine starting up")
 
     # --- Load STT model ---
-    logger.info("Loading Parakeet TDT 0.6B v3")
-    asr_model = nemo_asr.models.ASRModel.from_pretrained(model_name="nvidia/parakeet-tdt-0.6b-v3")
-    asr_model = asr_model.cpu()
-    asr_model.eval()
-    models["asr"] = asr_model
-    # Second reroute pass: NeMo may create its logger + raw stderr handler
-    # lazily on first log call (which happens during from_pretrained, not at
-    # import), in which case the import-time sweep found nothing to strip.
-    # Idempotent and cheap, so running it again here closes that gap for all
-    # NeMo emissions after model load regardless of NeMo's init strategy.
-    _reroute_third_party_stream_loggers()
-    logger.info("Parakeet TDT loaded successfully")
+    if STT_BACKEND == "parakeet-cpp":
+        from parakeet_backend import validate_config
+
+        models["parakeet_cpp"] = validate_config(
+            os.environ.get("PARAKEET_CPP_BIN"), os.environ.get("PARAKEET_CPP_MODEL")
+        )
+    elif STT_BACKEND == "nemo":
+        logger.info("Loading Parakeet TDT 0.6B v3")
+        # Imported here so the parakeet-cpp backend never pays for NeMo.
+        import nemo.collections.asr as nemo_asr
+
+        _reroute_third_party_stream_loggers()
+        asr_model = nemo_asr.models.ASRModel.from_pretrained(model_name="nvidia/parakeet-tdt-0.6b-v3")
+        asr_model = asr_model.cpu()
+        asr_model.eval()
+        models["asr"] = asr_model
+        # Sweep again: NeMo may create its logger + raw stderr handler lazily on
+        # first log call (during from_pretrained), after the sweep above.
+        _reroute_third_party_stream_loggers()
+        logger.info("Parakeet TDT loaded successfully")
+    else:
+        raise RuntimeError(f"Unknown STT_BACKEND {STT_BACKEND!r}: use 'nemo' or 'parakeet-cpp'")
 
     # --- Load TTS model ---
     logger.info("Loading Kyutai Pocket TTS")
@@ -511,12 +534,16 @@ async def check_api_key(request: Request, call_next: Callable[[Request], Awaitab
 # ---------------------------------------------------------------------------
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {
+    body: dict[str, Any] = {
         "status": "ok",
-        "asr_loaded": "asr" in models,
+        "asr_loaded": "asr" in models or "parakeet_cpp" in models,
         "tts_loaded": "tts" in models,
         "voices_loaded": len(voice_cache),
     }
+    # Only the non-default backend adds a key: the default shape is a pinned contract fixture.
+    if STT_BACKEND == "parakeet-cpp":
+        body["stt_backend"] = STT_BACKEND
+    return body
 
 
 # ---------------------------------------------------------------------------
@@ -655,6 +682,40 @@ def _realtime_factor(inference_sec: float, audio_sec: float) -> float:
     return round(inference_sec / audio_sec, 3) if audio_sec > 0 else 0.0
 
 
+async def _run_parakeet_cpp(
+    audio_array: np.ndarray[Any, np.dtype[np.floating[Any]]],
+    audio_sec: float,
+    loop: asyncio.AbstractEventLoop,
+) -> str:
+    """Split at pauses, run the CLI once per piece off the event loop, space-join the texts."""
+    from parakeet_backend import encode_wav, spans, to_pcm16, transcribe_piece
+
+    config: ParakeetCppConfig = models["parakeet_cpp"]
+    started = time.monotonic()
+    pcm = to_pcm16(audio_array)
+    pieces = spans(pcm, STT_SAMPLE_RATE, STT_CPP_SPLIT_THRESHOLD_SEC)
+    texts: list[str] = []
+    async with _parakeet_cpp_lock:
+        for start, end in pieces:
+            wav_bytes = encode_wav(pcm[start:end], STT_SAMPLE_RATE)
+            texts.append(await loop.run_in_executor(None, transcribe_piece, config, wav_bytes))
+    text = " ".join(t for t in texts if t.strip())
+    inference_sec = time.monotonic() - started
+    logger.info(
+        "Transcribed audio",
+        extra={
+            "chars": len(text),
+            "audio_sec": round(audio_sec, 1),
+            "inference_sec": round(inference_sec, 1),
+            "rtf": _realtime_factor(inference_sec, audio_sec),
+            "chunked": len(pieces) > 1,
+            "chunks": len(pieces),
+            "backend": STT_BACKEND,
+        },
+    )
+    return text
+
+
 async def _run_asr(
     asr_model: Any,
     audio_array: np.ndarray[Any, np.dtype[np.floating[Any]]],
@@ -668,7 +729,13 @@ async def _run_asr(
     Caller holds `_inference_semaphore`; this acquires `_asr_inference_lock`
     per NeMo call (directly for the single pass, inside `_transcribe_chunks` for
     the chunked path).
+
+    Under STT_BACKEND=parakeet-cpp neither applies: `asr_model` is None and
+    `_run_parakeet_cpp` takes over.
     """
+    if STT_BACKEND == "parakeet-cpp":
+        return await _run_parakeet_cpp(audio_array, audio_sec, loop)
+
     started = time.monotonic()
 
     if audio_sec <= STT_CHUNK_THRESHOLD_SEC:
@@ -724,7 +791,8 @@ async def transcribe(file: UploadFile = File(...)) -> dict[str, str]:
     Returns: { "text": "Properly punctuated transcription." }
     """
     asr_model = models.get("asr")
-    if not asr_model:
+    # parakeet-cpp has no model object; its startup validation is the readiness check.
+    if STT_BACKEND != "parakeet-cpp" and not asr_model:
         raise HTTPException(status_code=503, detail="STT model not loaded")
 
     try:
