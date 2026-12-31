@@ -12,6 +12,34 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+# parakeet.cpp backend artifacts — downloaded at BUILD time (never the boot
+# path), sha256-verified in-layer, and placed BEFORE the Python layers so a
+# requirements/constraints bump cannot re-download the ~900 MB of pinned
+# artifacts. They only serve STT_BACKEND=parakeet-cpp; default nemo unchanged.
+# Binary: parakeet.cpp v0.6.1 release tarball (MIT — keep the extracted LICENSE).
+RUN mkdir -p /opt/parakeet \
+ && curl -L --fail --retry 3 -o /tmp/parakeet.tar.gz \
+      https://github.com/mudler/parakeet.cpp/releases/download/v0.6.1/parakeet-v0.6.1-bin-linux-cpu-x64.tar.gz \
+ && echo "cce60d122ab72e1068cd0d164e54a21655a0b83f1b9c21befc20124f5a972c10  /tmp/parakeet.tar.gz" | sha256sum -c - \
+ && tar xzf /tmp/parakeet.tar.gz -C /opt/parakeet \
+ && echo "273d9a4695edb9fa930235e219bd6b254624bbf84a8062bb8d98498a615c3a0d  /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-cli" | sha256sum -c - \
+ && rm /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-server \
+       /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/README.md \
+ && rm /tmp/parakeet.tar.gz
+
+# Model: tdt-0.6b-v3 q8_0 GGUF (CC-BY-4.0, converted from nvidia/parakeet-tdt-0.6b-v3).
+# The URL pins the repo commit whose copy hashes to the sha below, so the URL
+# cannot drift apart from the hash the way resolve/main can.
+RUN mkdir -p /app/models \
+ && curl -L --fail --retry 3 -o /app/models/tdt-0.6b-v3-q8_0.gguf \
+      https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-q8_0.gguf \
+ && echo "4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757  /app/models/tdt-0.6b-v3-q8_0.gguf" | sha256sum -c -
+
+# parakeet.cpp artifact paths (inert until STT_BACKEND=parakeet-cpp is set;
+# validate_config still verifies the model sha256 at startup in cpp mode).
+ENV PARAKEET_CPP_BIN=/opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-cli \
+    PARAKEET_CPP_MODEL=/app/models/tdt-0.6b-v3-q8_0.gguf
+
 # Install CPU-only PyTorch first (saves ~2GB vs CUDA version)
 # Pre-built wheels — no build-essential needed
 # Cap below 2.16.0: PyTorch 2.16.0 removed torch.jit.script, which
@@ -31,24 +59,6 @@ RUN apt-get update && apt-get install -y build-essential \
     && apt-get purge -y build-essential && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
-# parakeet.cpp backend artifacts — downloaded at BUILD time (never the boot
-# path) and sha256-verified here. They only serve STT_BACKEND=parakeet-cpp;
-# the default backend (nemo) is unchanged.
-# Binary: parakeet.cpp v0.6.1 release tarball (MIT — keep the extracted LICENSE).
-RUN mkdir -p /opt/parakeet \
- && curl -L --fail --retry 3 -o /tmp/parakeet.tar.gz \
-      https://github.com/mudler/parakeet.cpp/releases/download/v0.6.1/parakeet-v0.6.1-bin-linux-cpu-x64.tar.gz \
- && tar xzf /tmp/parakeet.tar.gz -C /opt/parakeet \
- && echo "273d9a4695edb9fa930235e219bd6b254624bbf84a8062bb8d98498a615c3a0d  /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-cli" | sha256sum -c - \
- && rm /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-server \
-       /opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/README.md \
- && rm /tmp/parakeet.tar.gz
-# Model: tdt-0.6b-v3 q8_0 GGUF (CC-BY-4.0, converted from nvidia/parakeet-tdt-0.6b-v3).
-RUN mkdir -p /app/models \
- && curl -L --fail --retry 3 -o /app/models/tdt-0.6b-v3-q8_0.gguf \
-      https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/main/tdt-0.6b-v3-q8_0.gguf \
- && echo "4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757  /app/models/tdt-0.6b-v3-q8_0.gguf" | sha256sum -c -
-
 # Copy application code
 COPY server.py parakeet_backend.py ./
 
@@ -57,10 +67,6 @@ RUN mkdir -p /app/voices
 
 # Default port (Railway will set PORT env var)
 ENV PORT=8000
-# parakeet.cpp artifact paths (inert until STT_BACKEND=parakeet-cpp is set;
-# validate_config still verifies the model sha256 at startup in cpp mode).
-ENV PARAKEET_CPP_BIN=/opt/parakeet/parakeet-v0.6.1-bin-linux-cpu-x64/parakeet-cli \
-    PARAKEET_CPP_MODEL=/app/models/tdt-0.6b-v3-q8_0.gguf
 # Ensure print() output appears immediately in Railway logs (no buffering)
 ENV PYTHONUNBUFFERED=1
 EXPOSE ${PORT}

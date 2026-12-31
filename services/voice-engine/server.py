@@ -703,7 +703,10 @@ async def _run_parakeet_cpp(
     def _release_when_done(fut: asyncio.Future[str]) -> None:
         _parakeet_cpp_lock.release()
         if not fut.cancelled():
-            fut.exception()  # mark retrieved: the awaiting task may be gone (cancel)
+            # Belt-and-braces: after an outer cancel, shield resets the inner
+            # future's callbacks to the never-retrieved logger, so nothing else
+            # marks a failed orphan's error as retrieved.
+            fut.exception()
 
     for start, end in pieces:
         # encode outside the lock: pure CPU, no child process
