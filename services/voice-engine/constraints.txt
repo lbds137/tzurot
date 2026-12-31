@@ -1,0 +1,5 @@
+# Pip constraints applied to the requirements install layer; keeps any
+# transitive torch resolve under the same cap the torch layer pins (torch
+# 2.16.0 removed torch.jit.script, which nemo_toolkit 2.x imports at module top).
+torch>=2.5.0,<2.16.0
+torchaudio>=2.5.0,<2.16.0

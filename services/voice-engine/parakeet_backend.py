@@ -10,8 +10,8 @@ Enable (the default, STT_BACKEND=nemo, never imports this module):
   https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/main/tdt-0.6b-v3-q8_0.gguf
   sha256 4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757
 
-The server image does not ship this module, the binary or the model; enabling
-it in a container needs all three added.
+The server image ships this module and the pinned binary and model at the
+PARAKEET_CPP_* paths its Dockerfile sets; STT_BACKEND selects them.
 """
 
 from __future__ import annotations
@@ -44,7 +44,8 @@ PAUSE_SAMPLE_STEP: int = 8
 CLI_TIMEOUT_SEC: float = 120.0
 # Threads handed to the CLI.
 CLI_THREADS: int = 4
-# A transcript longer than this fails the request.
+# subprocess.run(capture_output=True) buffers the child's whole stdout before
+# this check, so the cap bounds the response size, not the child's memory.
 CLI_MAX_STDOUT_BYTES: int = 2_000_000
 # Most stderr characters carried into an error (and so into the log).
 CLI_STDERR_LOG_CHARS: int = 500

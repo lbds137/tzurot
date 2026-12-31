@@ -358,3 +358,25 @@ describe('CI triggers, fork-PR guard, Codecov uploads, and path filters (TASK-16
     expect(String(gate?.run)).toMatch(/^\s*pnpm ops mutation:gate\s*$/m);
   });
 });
+
+describe('docker-build-smoke voice-engine paths-filter pin', () => {
+  it('lists exactly the Dockerfile COPY set plus the Dockerfile itself', () => {
+    const jobs = (
+      parseYaml(
+        readFileSync(
+          fileURLToPath(new URL('../../../../.github/workflows/ci.yml', import.meta.url)),
+          'utf-8'
+        )
+      ) as { jobs: Record<string, { steps?: { id?: string; with?: { filters?: string } }[] }> }
+    ).jobs;
+    const filter = (jobs['docker-build-smoke']?.steps ?? []).find(step => step.id === 'filter');
+    const filters = parseYaml(String(filter?.with?.filters)) as Record<string, string[]>;
+
+    expect(filters['voice-engine']).toEqual([
+      'services/voice-engine/Dockerfile',
+      'services/voice-engine/requirements.txt',
+      'services/voice-engine/server.py',
+      'services/voice-engine/parakeet_backend.py',
+    ]);
+  });
+});
