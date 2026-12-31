@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import itertools
+import logging
 import os
 import subprocess
 import sys
@@ -208,6 +209,95 @@ async def test_only_one_cli_child_runs_at_a_time(
 
     assert len(peaks) == 6
     assert max(peaks) == 1
+
+
+def _piece_tag(wav: bytes) -> str:
+    """First PCM sample of a piece: tells the two requests' audio apart."""
+    with wave.open(io.BytesIO(wav)) as piece:
+        return str(int.from_bytes(piece.readframes(1), "little", signed=True))
+
+
+async def test_concurrent_requests_alternate_per_piece(
+    client: httpx.AsyncClient, cpp: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    librosa = MagicMock()
+    librosa.load.side_effect = [
+        (np.full(130 * SR, 0.5, dtype=np.float32), SR),
+        (np.full(130 * SR, 0.25, dtype=np.float32), SR),
+    ]
+    monkeypatch.setattr(server, "librosa", librosa)
+    events: list[str] = []
+
+    def piece(_config: object, wav: bytes) -> str:
+        tag = _piece_tag(wav)
+        events.append(f"start {tag}")
+        time.sleep(0.2)
+        events.append(f"finish {tag}")
+        return "piece"
+
+    monkeypatch.setattr(parakeet_backend, "transcribe_piece", piece)
+    async with server.lifespan(server.app):
+        first = asyncio.create_task(_post(client))
+        await asyncio.sleep(0.05)
+        second = asyncio.create_task(_post(client))
+        await asyncio.gather(first, second)
+
+    head = events[:4]
+    assert head[1] == head[0].replace("start", "finish")
+    assert head[2].startswith("start")
+    assert head[2] != head[0]
+    assert head[3] == head[2].replace("start", "finish")
+
+
+async def test_cancelled_request_keeps_lock_until_orphan_child_exits(
+    client: httpx.AsyncClient, cpp: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+
+    def piece(_config: object, _wav: bytes) -> str:
+        events.append("start")
+        time.sleep(0.4)
+        events.append("finish")
+        return "piece"
+
+    monkeypatch.setattr(parakeet_backend, "transcribe_piece", piece)
+    async with server.lifespan(server.app):
+        doomed = asyncio.create_task(_post(client))
+        while "start" not in events:
+            await asyncio.sleep(0.01)
+        doomed.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await doomed
+        assert events == ["start"]
+
+        assert (await _post(client)).status_code == 200
+
+    assert events == ["start", "finish", "start", "finish"]
+
+
+async def test_cpp_backend_answers_503_when_config_is_not_loaded(
+    client: httpx.AsyncClient, cpp: dict[str, str]
+) -> None:
+    assert (await _post(client)).status_code == 503
+
+
+async def test_transcribed_log_carries_backend_and_chunks(
+    client: httpx.AsyncClient,
+    cpp: dict[str, str],
+    run: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_audio(monkeypatch, 130)
+    # voice-engine sets propagate=False at import; caplog reads from the root logger.
+    monkeypatch.setattr(logging.getLogger("voice-engine"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="voice-engine"):
+        async with server.lifespan(server.app):
+            await _post(client)
+
+    record = next(r for r in caplog.records if r.getMessage() == "Transcribed audio")
+    assert getattr(record, "backend", None) == "parakeet-cpp"
+    assert getattr(record, "chunks", None) == 3
 
 
 @pytest.mark.parametrize(

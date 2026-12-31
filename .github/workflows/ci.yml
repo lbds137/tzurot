@@ -1053,6 +1053,7 @@ jobs:
               - 'services/voice-engine/Dockerfile'
               - 'services/voice-engine/requirements.txt'
               - 'services/voice-engine/server.py'
+              - 'services/voice-engine/parakeet_backend.py'
             website:
               # Mirrors the Dockerfile's COPY list exactly (no turbo.json — the
               # website build has no turbo-prune stage).

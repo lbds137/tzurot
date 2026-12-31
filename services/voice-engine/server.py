@@ -302,8 +302,12 @@ _inference_semaphore: asyncio.Semaphore = asyncio.Semaphore(_INFERENCE_CONCURREN
 # and `_inference_semaphore` already caps total concurrent flights.
 _asr_inference_lock: asyncio.Lock = asyncio.Lock()
 
-# Held across a whole request's piece loop, so only one parakeet-cli child runs:
-# two 60 s pieces at once would need ~2.9 GB of the 4 GB ceiling.
+# parakeet.cpp runs one child process per piece in a thread executor; the
+# lock is held exactly while a child is alive, so concurrent requests
+# alternate per piece, and a cancelled request never leaves the lock held
+# past the orphan child's exit. Per-piece wall clock is bounded by
+# CLI_TIMEOUT_SEC (120 s) in parakeet_backend. Two concurrent children
+# would need ~2.9 GB of the 4 GB ceiling — that is what this lock prevents.
 _parakeet_cpp_lock: asyncio.Lock = asyncio.Lock()
 
 
@@ -695,10 +699,23 @@ async def _run_parakeet_cpp(
     pcm = to_pcm16(audio_array)
     pieces = spans(pcm, STT_SAMPLE_RATE, STT_CPP_SPLIT_THRESHOLD_SEC)
     texts: list[str] = []
-    async with _parakeet_cpp_lock:
-        for start, end in pieces:
-            wav_bytes = encode_wav(pcm[start:end], STT_SAMPLE_RATE)
-            texts.append(await loop.run_in_executor(None, transcribe_piece, config, wav_bytes))
+
+    def _release_when_done(fut: asyncio.Future[str]) -> None:
+        _parakeet_cpp_lock.release()
+        if not fut.cancelled():
+            fut.exception()  # mark retrieved: the awaiting task may be gone (cancel)
+
+    for start, end in pieces:
+        # encode outside the lock: pure CPU, no child process
+        wav_bytes = encode_wav(pcm[start:end], STT_SAMPLE_RATE)
+        await _parakeet_cpp_lock.acquire()
+        try:
+            fut = loop.run_in_executor(None, transcribe_piece, config, wav_bytes)
+        except BaseException:
+            _parakeet_cpp_lock.release()
+            raise
+        fut.add_done_callback(_release_when_done)
+        texts.append(await asyncio.shield(fut))
     text = " ".join(t for t in texts if t.strip())
     inference_sec = time.monotonic() - started
     logger.info(
@@ -791,8 +808,8 @@ async def transcribe(file: UploadFile = File(...)) -> dict[str, str]:
     Returns: { "text": "Properly punctuated transcription." }
     """
     asr_model = models.get("asr")
-    # parakeet-cpp has no model object; its startup validation is the readiness check.
-    if STT_BACKEND != "parakeet-cpp" and not asr_model:
+    # parakeet-cpp has no model object; its startup config lands in models["parakeet_cpp"].
+    if not asr_model and "parakeet_cpp" not in models:
         raise HTTPException(status_code=503, detail="STT model not loaded")
 
     try:
