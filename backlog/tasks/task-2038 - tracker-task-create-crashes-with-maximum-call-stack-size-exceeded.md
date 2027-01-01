@@ -24,6 +24,8 @@ What: first candidate — bump `backlog.md` (pinned 1.57.4 in package.json:88; u
 
 Widened 2027-01-01 (during TASK-2033 grounding): `pnpm tracker doc search <term>` crashes the same way (Maximum call stack size exceeded, exit 1), so the surface is wider than create alone — the bump-then-upstream plan covers both call paths.
 
+Same-seam merge (2027-01-01): absorbs TASK-2029 (filed 12-31 per Deck after their triage, same crash on backlog 1.57.4). 2029's diagnostic detail worth keeping: Deck's scratch-clone probes — a backlog folder alone creates cards fine; a clone with origin pointed at the local folder creates fine (twice, once with the exact probe command); the same clone with origin at the real GitHub address produced no result (killed by a 55 s timeout). Open suspect there: `backlog.config.yml` `remote_operations: true` / `check_active_branches: true` — the step talking to the real remote, NOT confirmed; the config-flag bisect stays a second diagnostic if the bump doesn't fix it.
+
 Acceptance: `pnpm tracker task create` lands a real task without crashing, on the pinned version, and the store round-trips through `pnpm ops backlog` clean.
 
 Promote when: the next time a session needs to file a task and the hand-written fallback is error-prone, or when a backlog.md 2.x migration is otherwise scheduled.

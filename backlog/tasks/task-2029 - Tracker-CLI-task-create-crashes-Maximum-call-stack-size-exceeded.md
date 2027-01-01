@@ -2,16 +2,15 @@
 id: TASK-2029
 title: >-
   Tracker CLI: task create crashes (Maximum call stack size exceeded)
-status: To Do
-assignee:
-  - tzurot
+status: Merged
+assignee: []
 created_date: '2026-12-31T17:45:36Z'
-updated_date: '2026-12-31T17:45:36Z'
+updated_date: '2027-01-01T05:30:00Z'
 labels:
   - area:tooling
   - size:S
-  - state:ready
 dependencies: []
+merged_into: TASK-2038
 priority: low
 ordinal: 1986000
 ---
@@ -26,4 +25,6 @@ Deck's triage (12-31, scratch copies): a backlog folder alone creates cards fine
 What: probe `remote_operations: false` in a scratch clone, then in the real folder; then bisect the config flags. Fix or surface a clean error.
 
 Acceptance: task create works from the real folder, or the failure mode is identified with a clean error and the config documented.
+
+Merged into TASK-2038 (2027-01-01, same seam — this card's triage carried there).
 <!-- SECTION:DESCRIPTION:END -->

@@ -31,4 +31,6 @@ Acceptance: a deduped reference whose history entry is dropped by budget selecti
 
 <!-- SECTION:NOTES:BEGIN -->
 Deferred trigger: after:2027-03-15 - review date; the event line (historyMessagesDropped above zero in prod, the TASK-447 watch) rides alongside. Checked 2026-12-28: still true, ConversationInputProcessor.ts builds carriedByChatLog from the history before trimming and nothing reconciles it with what shipped. It needs a trimmed entry to lose anything; trimming was last measured 2026-08-06 (0 of 89 requests). If the watch fires, this one goes first, because it loses content.
+
+Checked 2027-01-01 (W53 drain, post-3.8.0): premise intact — the only PreselectedHistory reconcile consumer is filterShippedMemories (ContentBudgetManager.ts:232-278, the STM/LTM memory dedup), which never touches carriedByChatLog; no reference-stub reconcile exists. New grounding: oldestSelectedTs + shippedMessageIds are now computed and returned from preselectHistory (ContentBudgetManager.ts:166-186, built for that memory filter), so fix shape (a)'s ingredients are already plumbed and the reconcile is smaller than when filed.
 <!-- SECTION:NOTES:END -->
