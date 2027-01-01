@@ -11,6 +11,7 @@
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { computeHistoryCutoff } from '@tzurot/common-types/services/historyCutoff';
 import { LEAVES_TRACE_WHERE } from '@tzurot/common-types/services/storedTurnModeSql';
+import { type Prisma } from '@tzurot/common-types/services/prisma';
 import {
   type ConversationMessage,
   type CrossChannelHistoryGroup,
@@ -25,10 +26,13 @@ import {
   buildChannelHistoryWhere,
   conversationHistorySelect,
   conversationRecencyOrderBy,
+  historyBrowseSelect,
   mapToConversationMessage,
   mapToConversationMessages,
+  mapToHistoryBrowseRow,
   type ConversationHistoryClient,
   type ConversationHistoryQueryResult,
+  type HistoryBrowseRow,
   type TransactionalConversationHistoryClient,
 } from './ConversationMessageMapper.js';
 import {
@@ -562,6 +566,79 @@ export class ConversationHistoryService {
         assistantMessages: 0,
       };
     }
+  }
+
+  /**
+   * One page of the CALLER's history with this character in this channel,
+   * newest first — the read behind `/history browse`.
+   *
+   * The count and the fetch share ONE predicate object, built once below:
+   * reusing `buildChannelHistoryWhere` (so soft-deleted rows never render),
+   * then layering `personaId`, the epoch as `createdAt: { gt: epoch }` —
+   * `gt`, not the window's `gte`, because browse's epoch boundary is the
+   * ONLY thing it shares with `getHistoryStats` — plus a visible-role filter
+   * so system rows never render. The personaId filter scopes browse to the
+   * invoker's rows (stored personaId is the invoker's on BOTH roles, so this
+   * yields their own turns plus the replies to them — the same set purge
+   * `scope: 'own'` deletes). Stats stays channel-wide and unfiltered by
+   * design; browse must never render another user's stored text. Like the
+   * context window there is no LEAVES_TRACE_WHERE: the caller's own
+   * incognito turns are included and word-marked downstream.
+   */
+  async listChannelHistory(
+    channelId: string,
+    personalityId: string,
+    params: { limit: number; offset: number; contextEpoch?: Date; personaId: string }
+  ): Promise<{ rows: HistoryBrowseRow[]; total: number }> {
+    const { limit, offset, contextEpoch, personaId } = params;
+    const where: Prisma.ConversationHistoryWhereInput = {
+      ...buildChannelHistoryWhere({ channelId, personalityId }),
+      personaId,
+      ...(contextEpoch !== undefined ? { createdAt: { gt: contextEpoch } } : {}),
+      role: { in: [MessageRole.User, MessageRole.Assistant] },
+    };
+    const [total, records] = await Promise.all([
+      this.prisma.conversationHistory.count({ where }),
+      this.prisma.conversationHistory.findMany({
+        where,
+        orderBy: conversationRecencyOrderBy,
+        skip: offset,
+        take: limit,
+        select: historyBrowseSelect,
+      }),
+    ]);
+    logger.debug(
+      { channelId, personalityId: idPrefix(personalityId), total, returned: records.length },
+      'Listed channel history for browse'
+    );
+    return { rows: records.map(mapToHistoryBrowseRow), total };
+  }
+
+  /**
+   * One history row for the browse detail view, scoped to the caller's
+   * persona + the channel + personality, and hidden when the epoch excludes
+   * it. The personaId scope is what hides another user's rows: their row id
+   * under this caller's scope matches nothing, and the caller maps null to a
+   * 404 — collapsing "not found" and "not visible to you" so other users'
+   * rows stay hidden.
+   */
+  async getHistoryRow(
+    rowId: string,
+    scope: { channelId: string; personalityId: string; personaId: string; contextEpoch?: Date }
+  ): Promise<HistoryBrowseRow | null> {
+    const { channelId, personalityId, personaId, contextEpoch } = scope;
+    const where: Prisma.ConversationHistoryWhereInput = {
+      id: rowId,
+      ...buildChannelHistoryWhere({ channelId, personalityId }),
+      personaId,
+      ...(contextEpoch !== undefined ? { createdAt: { gt: contextEpoch } } : {}),
+      role: { in: [MessageRole.User, MessageRole.Assistant] },
+    };
+    const record = await this.prisma.conversationHistory.findFirst({
+      where,
+      select: historyBrowseSelect,
+    });
+    return record === null ? null : mapToHistoryBrowseRow(record);
   }
 }
 

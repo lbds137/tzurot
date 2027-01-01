@@ -295,6 +295,13 @@ export const historyStatsOptions = defineTypedOptions({
 });
 
 /**
+ * /history browse <character>
+ */
+export const historyBrowseOptions = defineTypedOptions({
+  character: { type: 'string', required: true },
+});
+
+/**
  * /history purge <character, scope>
  */
 export const historyPurgeOptions = defineTypedOptions({

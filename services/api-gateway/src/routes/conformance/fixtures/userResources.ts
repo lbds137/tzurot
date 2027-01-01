@@ -33,6 +33,7 @@ const REROLL_MESSAGE_ID = '800000000000000036';
 const REROLL_ROW_ID = '5c110000-0000-4000-8000-000000000006';
 const REROLL_ABORT_MESSAGE_ID = '800000000000000037';
 const REROLL_ABORT_ROW_ID = '5c110000-0000-4000-8000-000000000007';
+const HISTORY_BROWSE_ROW_ID = '5c110000-0000-4000-8000-000000000009';
 
 /** Insert the actor's (latest, live) assistant reply that a reroll route reads. */
 async function seedRerollableReply(
@@ -190,6 +191,49 @@ export const userResourceFixtures: Record<string, ConformanceEntry> = {
       await createPersonality(ctx, 'conf-history-stats');
     },
     query: { personalitySlug: 'conf-history-stats', channelId: CHANNEL_SNOWFLAKE },
+  },
+
+  listHistory: {
+    // Empty-state read is fine: the output envelope (messages/total/hasMore)
+    // parses through HistoryListResponseSchema with zero rows.
+    seed: async ctx => {
+      await createPersonality(ctx, 'conf-history-list');
+    },
+    query: { personalitySlug: 'conf-history-list', channelId: CHANNEL_SNOWFLAKE },
+  },
+
+  getHistoryRow: {
+    // Same direct-insert precedent as getMessageReasoning: no user-audience
+    // API path creates a history row, and the route reads one row by id under
+    // the actor's persona. The persona scope is the actor's CURRENT default
+    // persona read fresh (not SeedContext.actorPersonaId): setPersonaDefault
+    // runs earlier in the same sequential harness run and permanently moves
+    // users.default_persona_id — the same reason the memory/facts fixtures
+    // re-read it. The seeded assistant turn maps through the route's resolver
+    // to a HistoryRowSchema-valid payload (speakerName = the character's name).
+    seed: async ctx => {
+      const { id: personalityId } = await createPersonality(ctx, 'conf-history-row');
+      const actor = await ctx.prisma.user.findUnique({
+        where: { id: ctx.actorUserId },
+        select: { defaultPersonaId: true },
+      });
+      if (actor?.defaultPersonaId === undefined || actor.defaultPersonaId === null) {
+        throw new Error('conformance getHistoryRow seed: actor has no default persona');
+      }
+      await ctx.prisma.conversationHistory.create({
+        data: {
+          id: HISTORY_BROWSE_ROW_ID,
+          channelId: CHANNEL_SNOWFLAKE,
+          guildId: GUILD_SNOWFLAKE,
+          personalityId,
+          personaId: actor.defaultPersonaId,
+          role: 'assistant',
+          content: 'A conformance assistant turn to view.',
+        },
+      });
+    },
+    params: { rowId: HISTORY_BROWSE_ROW_ID },
+    query: { personalitySlug: 'conf-history-row', channelId: CHANNEL_SNOWFLAKE },
   },
 
   hardDeleteHistory: {

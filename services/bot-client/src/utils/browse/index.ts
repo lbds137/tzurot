@@ -36,6 +36,7 @@ export { createBrowseCustomIdHelpers } from './customIdFactory.js';
 // Button builder
 export {
   buildBrowseButtons,
+  buildBackToListButtonRow,
   createBrowseSortToggle,
   type BrowseSortToggle,
 } from './buttonBuilder.js';
