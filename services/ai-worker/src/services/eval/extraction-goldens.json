@@ -802,7 +802,7 @@
       "expectFacts": [],
       "expectSupersedesKnownIndex": [],
       "allowedExtras": [
-        "{user} does not want to be called kiddo",
+        "{user} rejects the nickname kiddo",
         "{user} asked to be called by their name instead of a nickname"
       ]
     }
