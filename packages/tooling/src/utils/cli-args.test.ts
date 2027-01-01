@@ -1,6 +1,6 @@
 import { cac } from 'cac';
 import { describe, it, expect } from 'vitest';
-import { rawOptionValue, parseIntFlag } from './cli-args.js';
+import { rawOptionValue, parseIntFlag, parseOptionalLineFlag } from './cli-args.js';
 import { UsageError } from './errors.js';
 
 describe('rawOptionValue', () => {
@@ -115,6 +115,33 @@ describe('rawOptionValue', () => {
 
   it('does not match a flag that only shares a prefix', () => {
     expect(rawOptionValue(['--channel-id', '123'], '--channel')).toBeUndefined();
+  });
+});
+
+describe('parseOptionalLineFlag', () => {
+  it('returns undefined for an absent flag', () => {
+    expect(parseOptionalLineFlag(undefined, '--trailer')).toBeUndefined();
+  });
+
+  it('trims a present value', () => {
+    expect(parseOptionalLineFlag('  x  ', '--trailer')).toBe('x');
+  });
+
+  it('keeps a digit-only raw value verbatim', () => {
+    expect(parseOptionalLineFlag('123', '--trailer')).toBe('123');
+  });
+
+  it('rejects an empty value, naming the flag', () => {
+    expect(() => parseOptionalLineFlag('', '--trailer')).toThrow(UsageError);
+    expect(() => parseOptionalLineFlag('', '--trailer')).toThrow(
+      '--trailer <line> must not be empty when passed'
+    );
+  });
+
+  it('rejects a whitespace-only value with the same message', () => {
+    expect(() => parseOptionalLineFlag('   ', '--trailer')).toThrow(
+      '--trailer <line> must not be empty when passed'
+    );
   });
 });
 
