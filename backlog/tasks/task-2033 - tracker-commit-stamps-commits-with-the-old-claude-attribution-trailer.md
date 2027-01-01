@@ -1,11 +1,11 @@
 ---
 id: TASK-2033
 title: tracker:commit stamps commits with the old Claude attribution trailer
-status: In Progress
+status: Done
 assignee:
   - Tzurot
 created_date: '2027-01-01T00:04:54Z'
-updated_date: '2027-01-01T06:19:35Z'
+updated_date: '2027-01-01T08:58:15Z'
 labels:
   - area:tooling
   - size:S
