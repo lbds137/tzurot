@@ -1,9 +1,14 @@
 ---
 id: TASK-2044
 title: Absorb-check sibling negative goldens extras before the paid run
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2027-01-01T22:34:03Z'
+updated_date: '2027-01-01T23:54:02Z'
+field_updated_at:
+  status: '2027-01-01T23:54:02.674Z'
+  assignee: '2027-01-01T23:54:02.674Z'
 labels:
   - area:ai-worker
   - size:S
@@ -14,6 +19,9 @@ ordinal: 2001000
 workflow_history:
   - at: '2027-01-01T22:34:10Z'
     status: To Do
+  - at: '2027-01-01T23:54:02Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
