@@ -6,6 +6,7 @@ import { parse as parseYaml } from 'yaml';
 import {
   CARD_ARCHIVE_DIR,
   CARD_ARCHIVE_TASKS_DIR,
+  CARD_COMPLETED_DIR,
   CARD_DOCS_DIR,
   CARD_STORE_DIR,
   CARD_STORE_DIRS_ANY_REF,
@@ -29,6 +30,7 @@ describe('boardPaths', () => {
     expect(CARD_DOCS_DIR).toBe(`${CARD_STORE_DIR}/docs`);
     expect(CARD_ARCHIVE_DIR).toBe(`${CARD_STORE_DIR}/archive`);
     expect(CARD_ARCHIVE_TASKS_DIR).toBe(`${CARD_STORE_DIR}/archive/tasks`);
+    expect(CARD_COMPLETED_DIR).toBe(`${CARD_STORE_DIR}/completed`);
   });
 
   it('lists both places the store can be on another ref', () => {

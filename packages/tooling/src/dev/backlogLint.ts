@@ -34,10 +34,12 @@
  *    `merged_into:` target (`backlogMergedChecks.ts`). Deferred tasks are open,
  *    so they keep area, size and priority, and are checked for a checkable
  *    trigger instead of the state axis (see `backlogDeferredChecks.ts`).
- *  - The live and archived task directories are disjoint by id, and the
- *    archive itself holds one file per id. An archived task whose live copy
- *    survived still answers every open-pool query while the operator believes
- *    it superseded, and both halves parse cleanly, so nothing else surfaces it.
+ *  - The live task directory and every closed-card directory (`archive/tasks/`,
+ *    plus `completed/`, the 2.x destination for archived Done cards) are
+ *    disjoint by id, and each closed directory itself holds one file per id.
+ *    An archived task whose live copy survived still answers every open-pool
+ *    query while the operator believes it superseded, and both halves parse
+ *    cleanly, so nothing else surfaces it.
  *
  * Separately, and NOT gating: a warning naming any uncommitted file under
  * the card store. Everything above parses the store off disk, so a task git
@@ -60,6 +62,7 @@ import { dirname, join, relative } from 'node:path';
 import chalk from 'chalk';
 import {
   CARD_ARCHIVE_TASKS_DIR,
+  CARD_COMPLETED_DIR,
   CARD_DOCS_DIR,
   CARD_TASKS_DIR,
   PLANNING_DIR,
@@ -428,27 +431,42 @@ export function readArchivedTaskFiles(rootDir: string): string[] {
 }
 
 /** @internal Exported for testing */
+export function readCompletedTaskFiles(rootDir: string): string[] {
+  return readTaskFileNames(rootDir, CARD_COMPLETED_DIR);
+}
+
+/** @internal Exported for testing */
 export function readLiveTaskFiles(rootDir: string): string[] {
   return readTaskFileNames(rootDir, CARD_TASKS_DIR);
 }
 
 /**
- * The archived task files, split the way `loadTrackerTasks` splits the live
- * pool: parsed tasks for the filename-id check, and each unparsable file's
- * parse problem (the same message shape) for `runBacklogLint` to report. An
- * unparsable archive file is reported, not skipped; the archive-conflict check
- * covers the archive's id listing separately.
+ * Every closed-card directory whose id listing joins the archive's checks:
+ * `archive/tasks/`, plus `completed/` — backlog.md 2.x's destination for
+ * archived Done cards, which the same id-disjointness invariant covers.
+ */
+const CLOSED_TASK_DIRS = [CARD_ARCHIVE_TASKS_DIR, CARD_COMPLETED_DIR] as const;
+
+/**
+ * The closed-card task files (both directories above), split the way
+ * `loadTrackerTasks` splits the live pool: parsed tasks for the filename-id
+ * check and the merged-target check, and each unparsable file's parse problem
+ * (the same message shape) for `runBacklogLint` to report. An unparsable
+ * closed-card file is reported, not skipped; the id-conflict check covers the
+ * id listing of each directory separately.
  */
 function loadArchivedTasks(rootDir: string): TrackerLoadResult {
   const tasks: TrackerTask[] = [];
   const problems: string[] = [];
-  for (const name of readArchivedTaskFiles(rootDir)) {
-    const file = `${CARD_ARCHIVE_TASKS_DIR}/${name}`;
-    const result = parseTaskFile(readFileSync(join(rootDir, file), 'utf-8'), file);
-    if (result.ok) {
-      tasks.push(result.task);
-    } else {
-      problems.push(result.problem);
+  for (const dir of CLOSED_TASK_DIRS) {
+    for (const name of readTaskFileNames(rootDir, dir)) {
+      const file = `${dir}/${name}`;
+      const result = parseTaskFile(readFileSync(join(rootDir, file), 'utf-8'), file);
+      if (result.ok) {
+        tasks.push(result.task);
+      } else {
+        problems.push(result.problem);
+      }
     }
   }
   return { tasks, problems };
@@ -476,9 +494,18 @@ function loadArchivedTasks(rootDir: string): TrackerLoadResult {
  *
  * No bypass env var, unlike `checkOriginIdCollisions`: a rename can make that
  * check spurious, while nothing makes two files answering one id harmless.
+ *
+ * `dir` names the closed-card directory `archivedFiles` came from — the
+ * archive's `tasks/` by default, or the 2.x `completed/` destination for
+ * archived Done cards, which the run wires through this same check with its
+ * own listing so the messages name the directory the file actually lives in.
  * @internal Exported for testing
  */
-export function checkArchiveIdConflicts(liveFiles: string[], archivedFiles: string[]): string[] {
+export function checkArchiveIdConflicts(
+  liveFiles: string[],
+  archivedFiles: string[],
+  dir: string = CARD_ARCHIVE_TASKS_DIR
+): string[] {
   const archivedById = new Map<string, string[]>();
   for (const name of archivedFiles) {
     const id = fileIdToken(name);
@@ -492,7 +519,7 @@ export function checkArchiveIdConflicts(liveFiles: string[], archivedFiles: stri
     .filter(([, names]) => names.length > 1)
     .map(
       ([id, names]) =>
-        `${id} appears ${names.length} times inside ${CARD_ARCHIVE_TASKS_DIR}/: ${names.join(', ')} — ` +
+        `${id} appears ${names.length} times inside ${dir}/: ${names.join(', ')} — ` +
         'the archive is meant to hold one file per id. Delete or renumber the duplicates.'
     );
 
@@ -506,7 +533,7 @@ export function checkArchiveIdConflicts(liveFiles: string[], archivedFiles: stri
           // Prefixed PER FILE, not once before the join: every path in this
           // message has to be copy-pasteable, and an id with two archived
           // copies would otherwise print the second as a bare filename.
-          `and ${hit.archived.map(name => `${CARD_ARCHIVE_TASKS_DIR}/${name}`).join(', ')} — ` +
+          `and ${hit.archived.map(name => `${dir}/${name}`).join(', ')} — ` +
           'the live copy answers every ' +
           'open-pool query, and every id lookup is ambiguous. If the live copy is a leftover ' +
           'from an archive move, delete it; if it is genuinely new work that was handed a ' +
@@ -636,7 +663,8 @@ function reportProblems(problems: string[]): void {
  * duplicated or
  * origin-colliding task id, a filename id that disagrees
  * with its frontmatter id in a live or archived task file, a task that is both
- * live and archived).
+ * live and archived (under `archive/tasks/` or the 2.x `completed/`
+ * destination), and a duplicated id inside either closed directory).
  */
 export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
   const rootDir = options.rootDir ?? process.cwd();
@@ -650,6 +678,7 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
   // bypassed — two local files sharing an id is unambiguous, never a rename.
   const bypassOriginCollision = process.env[ALLOW_ORIGIN_ID_COLLISION_ENV] === '1';
   const archived = loadArchivedTasks(rootDir);
+  const liveFiles = readLiveTaskFiles(rootDir);
   const problems = [
     ...checkBacklogConfig(rootDir),
     ...checkNowCaps(rootDir),
@@ -665,7 +694,8 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...checkOwnerQueue(tasks),
     ...checkDuplicateTaskIds(tasks),
     ...checkFilenameIdAgreement([...tasks, ...archived.tasks]),
-    ...checkArchiveIdConflicts(readLiveTaskFiles(rootDir), readArchivedTaskFiles(rootDir)),
+    ...checkArchiveIdConflicts(liveFiles, readArchivedTaskFiles(rootDir)),
+    ...checkArchiveIdConflicts(liveFiles, readCompletedTaskFiles(rootDir), CARD_COMPLETED_DIR),
     ...(bypassOriginCollision
       ? []
       : checkOriginIdCollisions(tasks, origin, path => readOriginTaskCreatedAt(rootDir, path))),

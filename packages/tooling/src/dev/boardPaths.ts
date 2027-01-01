@@ -20,6 +20,14 @@ export const CARD_ARCHIVE_DIR = `${CARD_STORE_DIR}/archive`;
 export const CARD_ARCHIVE_TASKS_DIR = `${CARD_ARCHIVE_DIR}/tasks`;
 
 /**
+ * Archived Done cards (backlog.md 2.x): the CLI's migration moved them out of
+ * `archive/tasks/`, which keeps only non-Done archived cards. The old
+ * `tracker/` store predates the directory, so old refs never hold a
+ * `completed/` directory — read it only under `CARD_STORE_DIR`.
+ */
+export const CARD_COMPLETED_DIR = `${CARD_STORE_DIR}/completed`;
+
+/**
  * Every place the card store can be on a ref other than the working tree
  * (history, `origin/develop`): another ref can hold it in either place while a
  * move of the store travels from develop to main. Join with `tasks/`,

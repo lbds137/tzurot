@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBacklogDigest } from './backlogDigest.js';
-import { CARD_ARCHIVE_TASKS_DIR, CARD_TASKS_DIR } from './boardPaths.js';
+import { CARD_ARCHIVE_TASKS_DIR, CARD_COMPLETED_DIR, CARD_TASKS_DIR } from './boardPaths.js';
 import {
   computeBacklogTrend,
   diffSnapshots,
@@ -366,6 +366,57 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
           closed: 1,
           reopened: 0,
           net: -1,
+        },
+      ],
+    });
+    if (trend.available) {
+      const [week] = trend.weeks;
+      expect(week.net).toBe(week.filed - week.closed + week.reopened);
+    }
+  });
+
+  it('sees completed/ cards: in all-ids snapshots, never open, and reachable through the history pathspecs', () => {
+    // The 2.x migration moves archived Done cards into `completed/`, so a
+    // snapshot that missed that directory would both lose the id (no allIds
+    // entry) and miscount the weekly flow. TASK-3 is committed straight into
+    // completed/ at the BASE commit, so it is visible in the 7d-ago history
+    // snapshot only if the history pathspecs cover `completed/`; TASK-2 is
+    // filed straight into completed/ in the newest week, so it reaches the
+    // NOW snapshot's allIds (filed) without ever joining openIds (Done), and
+    // the two together give the week its +1 filed / -1 closed shape.
+    const dir = makeTempDir();
+    initRepo(dir);
+    mkdirSync(join(dir, CARD_COMPLETED_DIR), { recursive: true });
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - live.md`, taskMarkdown({ id: 'TASK-1' }));
+    writeTask(
+      dir,
+      `${CARD_COMPLETED_DIR}/task-3 - done-at-base.md`,
+      taskMarkdown({ id: 'TASK-3', status: 'Done' })
+    );
+    commitAll(dir, 'base commit', 10);
+
+    writeTask(
+      dir,
+      `${CARD_COMPLETED_DIR}/task-2 - completed-now.md`,
+      taskMarkdown({ id: 'TASK-2', status: 'Done' })
+    );
+    commitAll(dir, 'file task 2 straight into completed', 3);
+
+    const { tasks } = loadTrackerTasks(dir);
+    const trend = computeBacklogTrend(dir, tasks, NOW);
+    expect(trend).toEqual({
+      available: true,
+      nowOpen: 1,
+      sevenDaysAgo: { daysAgo: 7, date: '2026-12-12', openCount: 1, delta: 0 },
+      twentyEightDaysAgo: null,
+      weeks: [
+        {
+          startDate: '2026-12-12',
+          endDate: '2026-12-19',
+          filed: 1,
+          closed: 1,
+          reopened: 0,
+          net: 0,
         },
       ],
     });
