@@ -371,6 +371,10 @@ describe('dateFormatting', () => {
       expect(formatDiscordTimestamp('2025-01-15T15:45:00Z', 'D')).toBe('<t:1736955900:D>');
     });
 
+    it('renders the full date + short time style', () => {
+      expect(formatDiscordTimestamp('2025-01-15T15:45:00Z', 'f')).toBe('<t:1736955900:f>');
+    });
+
     it('floors sub-second precision to whole seconds', () => {
       expect(formatDiscordTimestamp('2025-01-15T15:45:00.900Z', 'R')).toBe('<t:1736955900:R>');
     });

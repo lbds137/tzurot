@@ -455,13 +455,18 @@ export function formatDateTimeCompact(date: Date | string | number, timezone?: s
 
 /**
  * Discord dynamic timestamp (design-system spec §2.5): `<t:unix:R>` renders
- * "3 days ago" (recency/activity), `<t:unix:D>` a long date (creation dates).
+ * "3 days ago" (recency/activity), `<t:unix:D>` a long date (creation dates),
+ * `<t:unix:f>` a full date + short time ("January 15, 2026 3:45 PM") — used
+ * wherever a row's date AND time are both wanted.
  * The only timezone-correct, self-updating form — Discord renders it in each
  * viewer's own timezone, so no `timezone` parameter exists here by design.
  * Static formatters above remain for file exports (attachments render no
  * markup) and non-Discord surfaces.
  */
-export function formatDiscordTimestamp(date: Date | string | number, style: 'R' | 'D'): string {
+export function formatDiscordTimestamp(
+  date: Date | string | number,
+  style: 'R' | 'D' | 'f'
+): string {
   const d = parseTimestamp(date);
   if (!d) {
     return INVALID;
