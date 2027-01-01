@@ -107,7 +107,11 @@ CDN allowlist, size caps, model cascade and failure fallbacks); the describe
 winner writes both the Redis L1 entry and the durable row. The durable read
 sits in the describe gates after the canonical-cache miss and before the
 negative-cache check, so a row at or above the caller's tier answers even when a
-cached failure exists. A below-tier row falls through to that check like a miss.
+cached failure exists. A below-tier row falls through to that check, and answers
+only if the check would serve a cached failure — free-but-described beats
+undescribed (pinned in `visionDescribeGates.test.ts`); with no cached failure it
+is re-described, so the first upgrade window for a below-tier row opens at L1
+expiry — the canonical L1 answers model-agnostically before the row is consulted.
 
 Worth noting why the reasoning that removed the vision L2 does not extend here:
 that Postgres tier was dropped because Discord attachment URLs are ephemeral, so

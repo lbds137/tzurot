@@ -279,23 +279,38 @@ export type DescribeImageGateOutcome =
   { kind: 'resolved'; description: string } | { kind: 'proceed'; flight: SingleFlightEntry };
 
 /**
+ * A durable-row read by `tryDescribeDurableSticker`. `'hit'` when the row's
+ * tier is at or above the caller's — the row answers outright. `'belowTier'`
+ * when the row's tier is below the caller's — the row is held aside, and the
+ * gates serve it only if the negative cache would otherwise answer with a
+ * cached failure (free-but-described beats undescribed); with no cached
+ * failure it is discarded so the single-flight describe can upgrade the row.
+ * `null` on every other miss: a non-sticker attachment, a missing asset id, a
+ * dormant durable layer, or no row.
+ */
+type DurableReadOutcome =
+  | { kind: 'hit'; description: string; model: string }
+  | { kind: 'belowTier'; description: string; model: string }
+  | null;
+
+/**
  * The describe gates' durable read for sticker attachments: the tier-3 row for
- * this asset, with the Redis canonical entry re-promoted under the ROW's own
- * model on a hit. Returns the description on a hit, `null` on a miss, a
- * non-sticker attachment, a missing asset id, a dormant durable layer, or a row
- * whose tier is below the caller's — a higher-tier caller re-describes and a
- * successful describe upgrades the row.
+ * this asset. Read-only — it returns the row data and leaves the serve seam
+ * (attribution + Redis canonical re-promotion under the ROW's own model) to
+ * the caller, so both serve paths share one seam.
  *
  * The describe gates place this call after the canonical-cache miss and BEFORE
  * the negative-cache check: a row at or above the caller's tier answers even
- * when a later transient-failure entry exists. A below-tier row falls through to
- * that check like a miss.
+ * when a later failure entry exists; a below-tier row falls through to that
+ * check, and answers only if that check would serve a cached failure —
+ * free-but-described beats undescribed. With no cached failure the below-tier
+ * row is discarded so the caller re-describes and a successful describe
+ * upgrades the row.
  */
 async function tryDescribeDurableSticker(
   cacheKeyOptions: DescribeGateKeyOptions,
-  attachment: { id?: string; isSticker?: boolean },
-  notifyAttribution: (attribution: AttachmentDescriptionAttribution) => void
-): Promise<string | null> {
+  attachment: { id?: string; isSticker?: boolean }
+): Promise<DurableReadOutcome> {
   if (attachment.isSticker !== true || attachment.id === undefined) {
     return null;
   }
@@ -317,8 +332,23 @@ async function tryDescribeDurableSticker(
       { snowflake: attachment.id, rowTier: durable.tier, callerTier },
       'Durable description is below the caller tier - re-describing'
     );
-    return null;
+    return { kind: 'belowTier', description: durable.description, model: durable.model };
   }
+  return { kind: 'hit', description: durable.description, model: durable.model };
+}
+
+/**
+ * The ONE serve seam for a durable row — shared by the `'hit'` path and the
+ * below-tier-over-cached-failure path: attribution notes the ROW's model, and
+ * the Redis canonical entry is re-promoted under that same model (L1
+ * re-promotion), so later readers are answered by the L1 model-agnostically
+ * before the row is consulted again.
+ */
+async function serveDurableRow(
+  durable: { description: string; model: string },
+  cacheKeyOptions: DescribeGateKeyOptions,
+  notifyAttribution: (attribution: AttachmentDescriptionAttribution) => void
+): Promise<string> {
   notifyAttribution({ model: durable.model, fromCache: true });
   await visionDescriptionCache.store(
     { ...cacheKeyOptions, model: durable.model },
@@ -340,6 +370,10 @@ export async function runDescribeImageGates(
     notifyAttribution,
   } = input;
 
+  // A below-tier durable row held over from the read above (null when `skipCache`
+  // or when the read missed): the negative-cache check below decides its fate.
+  let belowTierRow: { description: string; model: string } | null = null;
+
   // Check the canonical cache first — model-agnostic, so a description ANY model
   // produced (e.g. a paid model on an earlier turn) is reused here, including by
   // free-tier requests that could never produce one themselves.
@@ -350,14 +384,20 @@ export async function runDescribeImageGates(
       return { kind: 'resolved', description: cached.description };
     }
 
-    // Durable tier-3 read (sticker rows only): the helper notifies attribution,
-    // re-promotes the Redis canonical entry under the row's own model, and
-    // returns the description on a hit — null on any miss (a row below the
-    // caller's tier included), so the negative cache check below runs as usual.
-    const durable = await tryDescribeDurableSticker(cacheKeyOptions, attachment, notifyAttribution);
-    if (durable !== null) {
-      return { kind: 'resolved', description: durable };
+    // Durable tier-3 read (sticker rows only): a hit resolves through the shared
+    // serve seam. A below-tier row is HELD — it is not a plain miss, because a
+    // cached failure for the caller's model must not bury the stored description
+    // under a placeholder — but it only serves if the negative-cache check below
+    // would answer with a cached failure; with no cached failure it is discarded
+    // and the single-flight describe proceeds (the upgrade attempt).
+    const durable = await tryDescribeDurableSticker(cacheKeyOptions, attachment);
+    if (durable?.kind === 'hit') {
+      return {
+        kind: 'resolved',
+        description: await serveDurableRow(durable, cacheKeyOptions, notifyAttribution),
+      };
     }
+    belowTierRow = durable;
   }
 
   // Check the negative cache to avoid re-hammering failed images. On the retry-loop /
@@ -369,6 +409,17 @@ export async function runDescribeImageGates(
     longTtlOnly: skipNegativeCache,
   });
   if (cachedCategory !== null) {
+    // A below-tier durable row beats a cached failure: free-but-described beats
+    // undescribed. It serves BEFORE the throw branch, regardless of
+    // `throwOnFailure` — the fallback loop included — restoring the row's
+    // pre-tier-gate behavior of answering before the negative cache was consulted.
+    // The cached-failure entry itself is untouched (no `storeFailure`, no delete).
+    if (belowTierRow !== null) {
+      return {
+        kind: 'resolved',
+        description: await serveDurableRow(belowTierRow, cacheKeyOptions, notifyAttribution),
+      };
+    }
     // A cached failure for this (model, attachment). The fallback loop
     // (throwOnFailure) wants the typed error so it can advance tiers / render the terminal
     // placeholder; legacy single-model callers get the rendered placeholder string as before.
