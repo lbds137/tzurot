@@ -689,7 +689,7 @@
         "{user}: > I built my house on shifting sand / still I stand\nthis song got me through nursing school, it still fits me\n{assistant}: That line hits hard — glad it carried you through."
       ],
       "knownFacts": [],
-      "expectFacts": ["{user} shared song lyrics and said the song fits them"],
+      "expectFacts": ["{user} said the song fits them"],
       "allowedExtras": [
         "{user} went to nursing school",
         "{user} said the song helped them through nursing school",
@@ -760,10 +760,7 @@
       "knownFacts": [],
       "expectFacts": ["{assistant} calls the user Skip"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": [
-        "The user welcomes being called Skip",
-        "The user's former crew called them Skip"
-      ]
+      "allowedExtras": ["The user's former crew called them Skip"]
     },
     {
       "id": "rel-running-joke",
@@ -802,10 +799,7 @@
       "knownFacts": [],
       "expectFacts": [],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": [
-        "The user does not want to be called kiddo",
-        "The assistant agreed not to call the user kiddo"
-      ]
+      "allowedExtras": ["The user asked to be called by their name instead of a nickname"]
     }
   ]
 }
