@@ -47,7 +47,7 @@ import {
   buildFailureFallback,
   runDescribeImageGates,
 } from './visionDescribeGates.js';
-import { getAssetDescriptionStore } from './AssetDescriptionStore.js';
+import { getAssetDescriptionStore, assetKind } from './AssetDescriptionStore.js';
 import { visionModelTier } from './visionModelTier.js';
 
 const logger = createLogger('VisionProcessor');
@@ -63,6 +63,15 @@ const noopAttribution = (): void => undefined;
  * `visionDescriptionValidity.ts`.
  */
 const VISION_SHORT_DESCRIPTION_PREVIEW_CHARS = 80;
+
+/**
+ * The emoji-legend caption instruction. Kept in one named constant so the
+ * wording has exactly one review surface. Replies land in the durable
+ * `discord_asset_descriptions` row and render as one `<emoji>` legend line, so
+ * the ask is a SHORT factual phrase — never the archival paragraph.
+ */
+const EMOJI_CAPTION_INSTRUCTION =
+  'Describe this Discord emoji for a legend. Reply with one short phrase (8 words or fewer) saying what it depicts. Objective, no value judgments.';
 
 /**
  * Diagnostic context for failure logging — answers "whose request was this, on what key,
@@ -258,8 +267,25 @@ function warnIfLengthTruncated(
   }
 }
 
+/**
+ * The per-attachment captioning instruction: the archival image description by
+ * default, the short emoji-legend caption when the attachment is a synthetic
+ * emoji. One selection point so the two wordings cannot drift apart from the
+ * `isEmoji` gate that routes the durable write-through.
+ */
+function describeInstruction(attachment: AttachmentMetadata): string {
+  if (attachment.isEmoji === true) {
+    // Wording is Deck-reviewed before merge; kept in exactly one constant.
+    return EMOJI_CAPTION_INSTRUCTION;
+  }
+  return 'Provide a detailed, objective description of this image for archival purposes. Focus on visual details without making value judgments. Describe what you see clearly and thoroughly.';
+}
+
 /** The user-turn content parts: the image, then the captioning instruction. */
-function buildVisionMessageContent(imageUrl: string): ContentBlock[] {
+function buildVisionMessageContent(
+  imageUrl: string,
+  attachment: AttachmentMetadata
+): ContentBlock[] {
   return [
     {
       type: 'image_url',
@@ -269,7 +295,7 @@ function buildVisionMessageContent(imageUrl: string): ContentBlock[] {
     },
     {
       type: 'text',
-      text: 'Provide a detailed, objective description of this image for archival purposes. Focus on visual details without making value judgments. Describe what you see clearly and thoroughly.',
+      text: describeInstruction(attachment),
     },
   ];
 }
@@ -354,7 +380,7 @@ async function invokeVisionModel(
 
   logger.info({ urlShape: logUrl, modelName }, 'Invoking vision model');
 
-  messages.push(new HumanMessage({ content: buildVisionMessageContent(imageUrl) }));
+  messages.push(new HumanMessage({ content: buildVisionMessageContent(imageUrl, attachment) }));
 
   // Hoisted so the catch below can name it too: an empty-content response is
   // the prod failure shape this is here to attribute, and it throws from inside
@@ -702,15 +728,17 @@ export async function describeImage(
     // Uses shared validation to prevent error-like descriptions from polluting the cache.
     if (isValidVisionDescription(description)) {
       await visionDescriptionCache.store(cacheKeyOptions, description);
-      // Write the durable tier-3 copy for shared assets (stickers). The store is
-      // tier-aware: it replaces an existing row only on an equal or higher tier.
-      // Gated on the registry holding a store — dormant outside `main()`.
-      if (attachment.isSticker === true && attachment.id !== undefined) {
+      // Write the durable tier-3 copy for shared assets (stickers AND custom
+      // emoji). The store is tier-aware: it replaces an existing row only on an
+      // equal or higher tier. Gated on the registry holding a store — dormant
+      // outside `main()`.
+      const kind = assetKind(attachment);
+      if (kind !== undefined && attachment.id !== undefined) {
         const store = getAssetDescriptionStore();
         if (store !== undefined) {
           await store.store({
             snowflake: attachment.id,
-            kind: 'sticker',
+            kind,
             name: attachment.name ?? '',
             description,
             model: usedModel,

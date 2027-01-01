@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   AssetDescriptionStore,
+  assetKind,
   getAssetDescriptionStore,
   registerAssetDescriptionStore,
   resetAssetDescriptionStoreRegistration,
@@ -36,6 +37,15 @@ function makeTablePrismaStub() {
     discordAssetDescription: {
       findUnique: vi.fn(({ where }: { where: { snowflake: string } }) =>
         Promise.resolve(rows.get(where.snowflake) ?? null)
+      ),
+      findMany: vi.fn(({ where }: { where: { snowflake: { in: string[] } } }) =>
+        Promise.resolve(
+          where.snowflake.in
+            .map(id => rows.get(id))
+            .filter(
+              (row): row is StoreAssetDescriptionInput & { createdAt: Date } => row !== undefined
+            )
+        )
       ),
       create: vi.fn(({ data }: { data: StoreAssetDescriptionInput }) => {
         if (rows.has(data.snowflake)) {
@@ -74,20 +84,30 @@ function makeTablePrismaStub() {
   return { prisma: prisma as unknown as PrismaClient, rows };
 }
 
-/** A prisma stub whose every operation rejects — the DB-hiccup fixture. */
-function makeRejectingPrismaStub(method: 'findUnique' | 'create', error: unknown) {
+/**
+ * A prisma stub whose ONE named method rejects — the DB-hiccup fixture. The
+ * other discord_asset_description operations resolve harmlessly, so a failure
+ * that leaks past the method under test is attributable to that method alone.
+ */
+function makeRejectingPrismaStub(method: 'findUnique' | 'create' | 'findMany', error: unknown) {
   const prisma = {
     discordAssetDescription: {
       findUnique: vi.fn().mockRejectedValue(error),
       create: vi.fn().mockRejectedValue(error),
+      findMany: vi.fn().mockRejectedValue(error),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
   };
-  // Keep only the named method rejecting; the other resolves harmlessly.
+  // Keep only the named method rejecting; the others resolve harmlessly.
   if (method === 'findUnique') {
     prisma.discordAssetDescription.create.mockResolvedValue({});
+    prisma.discordAssetDescription.findMany.mockResolvedValue([]);
+  } else if (method === 'create') {
+    prisma.discordAssetDescription.findUnique.mockResolvedValue(null);
+    prisma.discordAssetDescription.findMany.mockResolvedValue([]);
   } else {
     prisma.discordAssetDescription.findUnique.mockResolvedValue(null);
+    prisma.discordAssetDescription.create.mockResolvedValue({});
   }
   return prisma as unknown as PrismaClient;
 }
@@ -121,11 +141,13 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 
 describe('AssetDescriptionStore', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     mockLogger.warn.mockClear();
     mockLogger.debug.mockClear();
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     resetAssetDescriptionStoreRegistration();
   });
@@ -155,6 +177,74 @@ describe('AssetDescriptionStore', () => {
       const store = new AssetDescriptionStore(prisma);
 
       await expect(store.getBySnowflake(SNOWFLAKE)).resolves.toBeNull();
+    });
+  });
+
+  describe('getManyBySnowflakes', () => {
+    it('returns the rows for the known snowflakes via one bounded findMany', async () => {
+      const { prisma } = makeTablePrismaStub();
+      const store = new AssetDescriptionStore(prisma);
+      await store.store(storeInput());
+      const other = '123456789012345679';
+      await store.store(storeInput({ snowflake: other, name: 'Another Asset' }));
+
+      const rows = await store.getManyBySnowflakes([SNOWFLAKE, other]);
+
+      expect(rows).toHaveLength(2);
+      expect(rows.map(r => r.snowflake).sort()).toEqual([SNOWFLAKE, other].sort());
+      expect(prisma.discordAssetDescription.findMany).toHaveBeenCalledWith({
+        where: { snowflake: { in: [SNOWFLAKE, other] } },
+        take: 2,
+      });
+    });
+
+    it('returns [] for an empty id list without querying', async () => {
+      const { prisma } = makeTablePrismaStub();
+      const store = new AssetDescriptionStore(prisma);
+
+      await expect(store.getManyBySnowflakes([])).resolves.toEqual([]);
+      expect(prisma.discordAssetDescription.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns only the rows that exist when some ids are unknown', async () => {
+      const { prisma } = makeTablePrismaStub();
+      const store = new AssetDescriptionStore(prisma);
+      await store.store(storeInput());
+
+      const rows = await store.getManyBySnowflakes([SNOWFLAKE, '123456789012345679']);
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.snowflake).toBe(SNOWFLAKE);
+    });
+
+    it('degrades a Prisma failure to [] instead of throwing', async () => {
+      const prisma = makeRejectingPrismaStub('findMany', new Error('database hiccup'));
+      const store = new AssetDescriptionStore(prisma);
+
+      await expect(store.getManyBySnowflakes([SNOWFLAKE])).resolves.toEqual([]);
+      expect(mockLogger.warn).toHaveBeenCalledTimes(1);
+      const fields = mockLogger.warn.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(fields.snowflakeCount).toBe(1);
+      expect(Object.keys(fields)).not.toContain('name');
+      expect(Object.keys(fields)).not.toContain('description');
+    });
+  });
+
+  describe('assetKind', () => {
+    it('classifies an emoji attachment as emoji', () => {
+      expect(assetKind({ isEmoji: true })).toBe('emoji');
+    });
+
+    it('classifies a sticker attachment as sticker', () => {
+      expect(assetKind({ isSticker: true })).toBe('sticker');
+    });
+
+    it('isEmoji wins when both flags are set — the classification stays deterministic', () => {
+      expect(assetKind({ isSticker: true, isEmoji: true })).toBe('emoji');
+    });
+
+    it('returns undefined for a plain attachment', () => {
+      expect(assetKind({})).toBeUndefined();
     });
   });
 

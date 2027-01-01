@@ -343,6 +343,7 @@ export class ContentBudgetManager {
       referencedMessagesFormatted: opts.referencedMessagesDescriptions,
       facts: selectedFacts,
       relevantMemories,
+      emojiLegendRows: context.emojiLegendRows,
     });
     const { message: currentMessage } = this.promptBuilder.buildHumanMessage(
       opts.userMessage,
@@ -466,6 +467,7 @@ export class ContentBudgetManager {
       personality: processedPersonality,
       context,
       referencedMessagesFormatted: referencedMessagesDescriptions,
+      emojiLegendRows: context.emojiLegendRows,
     });
 
     const { message: currentMessage, contentForStorage } = this.promptBuilder.buildHumanMessage(

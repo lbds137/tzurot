@@ -1137,13 +1137,20 @@ describe('VisionProcessor', () => {
       });
     });
 
-    describe('durable sticker write-through (tier-3)', () => {
+    describe('durable asset write-through (tier-3: stickers and emoji)', () => {
       const stickerAttachment: AttachmentMetadata = {
         id: '123456789012345679',
         url: 'https://cdn.discordapp.com/stickers/sticker.png',
         name: 'Cool Sticker',
         contentType: 'image/png',
         isSticker: true,
+      };
+      const emojiAttachment: AttachmentMetadata = {
+        id: '1406074680338813041',
+        url: 'https://cdn.discordapp.com/emojis/1406074680338813041.gif',
+        name: 'spray',
+        contentType: 'image/gif',
+        isEmoji: true,
       };
       let mockStoreWrite: ReturnType<typeof vi.fn>;
       let mockStore: {
@@ -1187,6 +1194,34 @@ describe('VisionProcessor', () => {
 
         expect(mockGetAssetDescriptionStore).not.toHaveBeenCalled();
         expect(mockStoreWrite).not.toHaveBeenCalled();
+      });
+
+      it('an emoji describe mints a kind-emoji durable row on the same write-through path', async () => {
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        const result = await describeImage(emojiAttachment, personality);
+
+        expect(result).toBe('Mocked image description');
+        expect(mockStoreWrite).toHaveBeenCalledTimes(1);
+        expect(mockStoreWrite).toHaveBeenCalledWith({
+          snowflake: '1406074680338813041',
+          kind: 'emoji',
+          name: 'spray',
+          description: 'Mocked image description',
+          model: 'gpt-4-vision-preview',
+          tier: visionModelTier('gpt-4-vision-preview'),
+        });
+      });
+
+      it('the emoji write-through reads the registry the same way (durable miss → fresh describe)', async () => {
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(emojiAttachment, personality);
+
+        expect(mockGetAssetDescriptionStore).toHaveBeenCalled();
+        expect(mockStore.getBySnowflake).toHaveBeenCalledWith('1406074680338813041');
       });
 
       it('mints the durable row regardless of skipCache — a fresh describe still durably lands', async () => {
@@ -1244,6 +1279,64 @@ describe('VisionProcessor', () => {
           },
           'Mocked image description'
         );
+      });
+    });
+
+    describe('captioning instruction (emoji legend vs archival)', () => {
+      const emojiAttachment: AttachmentMetadata = {
+        id: '1406074680338813041',
+        url: 'https://cdn.discordapp.com/emojis/1406074680338813041.png',
+        name: 'spray',
+        contentType: 'image/png',
+        isEmoji: true,
+      };
+      const stickerAttachment: AttachmentMetadata = {
+        id: '123456789012345679',
+        url: 'https://cdn.discordapp.com/stickers/sticker.png',
+        name: 'Cool Sticker',
+        contentType: 'image/png',
+        isSticker: true,
+      };
+
+      function instructionOfLastCall(): string {
+        const messages = mockModelInvoke.mock.calls[0][0];
+        const humanMessage = messages[messages.length - 1];
+        const textPart = humanMessage.content.find((c: { type: string }) => c.type === 'text');
+        return textPart.text as string;
+      }
+
+      it('an emoji attachment gets the short legend caption, not the archival paragraph', async () => {
+        mockCheckModelVisionSupport.mockResolvedValue(true);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(emojiAttachment, personality);
+
+        const instruction = instructionOfLastCall();
+        expect(instruction).toContain('Discord emoji for a legend');
+        expect(instruction).toContain('8 words or fewer');
+        expect(instruction).not.toContain('archival purposes');
+      });
+
+      it('a plain attachment keeps the archival instruction', async () => {
+        mockCheckModelVisionSupport.mockResolvedValue(true);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(mockAttachment, personality);
+
+        const instruction = instructionOfLastCall();
+        expect(instruction).toContain('archival purposes');
+        expect(instruction).not.toContain('Discord emoji for a legend');
+      });
+
+      it('a sticker attachment keeps the archival instruction — only isEmoji selects the caption', async () => {
+        mockCheckModelVisionSupport.mockResolvedValue(true);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(stickerAttachment, personality);
+
+        const instruction = instructionOfLastCall();
+        expect(instruction).toContain('archival purposes');
+        expect(instruction).not.toContain('Discord emoji for a legend');
       });
     });
 

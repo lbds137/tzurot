@@ -13,6 +13,8 @@ import { getSystemSetting } from '@tzurot/common-types/services/SystemSettingsSe
 import { resolveRecentDaysRecap } from '@tzurot/common-types/utils/characterMemorySwitches';
 import { mayUsePast } from '@tzurot/common-types/utils/storedTurnMode';
 import { HARDCODED_CONFIG_DEFAULTS } from '@tzurot/common-types/schemas/api/configOverrides';
+import type { ApiKeyResolver } from '../../../../services/ApiKeyResolver.js';
+import { hydrateEmojiLegend } from '../../../../services/context/emojiLegendHydration.js';
 import type { StructuredHistoryEntry } from '../../../utils/conversationTypes.js';
 import { extractParticipants } from '../../../utils/conversationUtils.js';
 import { extractCharacterParticipants } from '../../../utils/participantUtils.js';
@@ -134,7 +136,13 @@ export class ContextStep implements IPipelineStep {
 
   constructor(
     private readonly contextAssembler?: ContextAssembler,
-    private readonly dataSource?: ContextDataSource
+    private readonly dataSource?: ContextDataSource,
+    /**
+     * Resolver the background emoji-describe walk uses to reach the system
+     * key. Absent (unit tests, direct dispatch) → the legend still renders
+     * durable rows, but no describes fire.
+     */
+    private readonly emojiDescribeApiKeyResolver?: ApiKeyResolver
   ) {}
 
   async process(context: GenerationContext): Promise<GenerationContext> {
@@ -234,6 +242,17 @@ export class ContextStep implements IPipelineStep {
       personality,
       contextEpoch
     );
+    // Emoji legend hydration lives in `services/context/emojiLegendHydration.ts`
+    // (a thin delegation: see that module's doc for the fetch-here placement
+    // rationale, the kill-switch shape, and the failure tolerance).
+    const emojiLegendRows = await hydrateEmojiLegend({
+      message: job.data.message,
+      personality,
+      jobId: job.id,
+      historyEntries,
+      referencedMessages: jobContext.referencedMessages,
+      emojiDescribeApiKeyResolver: this.emojiDescribeApiKeyResolver,
+    });
 
     const preparedContext: PreparedContext = {
       rawConversationHistory: historyEntries,
@@ -243,6 +262,7 @@ export class ContextStep implements IPipelineStep {
       crossChannelHistory,
       characterBlurbs,
       recentDaysDigest,
+      emojiLegendRows,
     };
 
     // Race-window telemetry: if the bot-client queried DB for history BEFORE

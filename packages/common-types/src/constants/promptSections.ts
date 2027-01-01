@@ -20,6 +20,8 @@ export const VOLATILE_SECTION_AUDIENCE = {
   memory_archive: 'owner',
   /** Replied-to and linked messages */
   contextual_references: 'viewer',
+  /** Captions for this window's custom emoji */
+  emoji_legend: 'viewer',
   /** Restatement of the character's card register */
   voice_anchor: 'owner',
 } as const;

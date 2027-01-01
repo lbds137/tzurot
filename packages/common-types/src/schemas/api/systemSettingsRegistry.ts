@@ -179,6 +179,21 @@ const SYSTEM_SETTINGS_REGISTRY_CORE: {
     // No predecessor: this setting is new, not migrated from an env var.
     seedSource: SEED_SOURCE_NEW,
   },
+  emojiVisionEnabled: {
+    key: 'emojiVisionEnabled',
+    label: 'Caption custom emoji',
+    description:
+      'Writes a short caption for each custom emoji into the prompt legend. The bot pays for it.',
+    control: 'boolean',
+    liveness: 'live',
+    // Defaults ON, same reasoning as stickerVisionEnabled: the spend is bounded
+    // by the number of DISTINCT emoji ever seen, not by traffic, and the
+    // legend keeps serving already-written rows while off — the switch gates
+    // the background describe only.
+    fallback: true,
+    // No predecessor: this setting is new, not migrated from an env var.
+    seedSource: SEED_SOURCE_NEW,
+  },
   zaiHeadroomPercent: {
     key: 'zaiHeadroomPercent',
     label: 'Stop guests at this % of the z.ai plan',

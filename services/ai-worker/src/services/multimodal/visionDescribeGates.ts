@@ -20,7 +20,7 @@ import {
   VISION_PLACEHOLDER_PREFIX,
   readValidCachedDescription,
 } from './visionDescriptionValidity.js';
-import { getAssetDescriptionStore } from './AssetDescriptionStore.js';
+import { getAssetDescriptionStore, assetKind } from './AssetDescriptionStore.js';
 import { visionModelTier, VISION_MODEL_TIER } from './visionModelTier.js';
 
 const logger = createLogger('VisionDescribeGates');
@@ -279,14 +279,14 @@ export type DescribeImageGateOutcome =
   { kind: 'resolved'; description: string } | { kind: 'proceed'; flight: SingleFlightEntry };
 
 /**
- * A durable-row read by `tryDescribeDurableSticker`. `'hit'` when the row's
+ * A durable-row read by `tryDescribeDurableAsset`. `'hit'` when the row's
  * tier is at or above the caller's — the row answers outright. `'belowTier'`
  * when the row's tier is below the caller's — the row is held aside, and the
  * gates serve it only if the negative cache would otherwise answer with a
  * cached failure (free-but-described beats undescribed); with no cached
  * failure it is discarded so the single-flight describe can upgrade the row.
- * `null` on every other miss: a non-sticker attachment, a missing asset id, a
- * dormant durable layer, or no row.
+ * `null` on every other miss: a non-shared attachment (neither sticker nor
+ * emoji), a missing asset id, a dormant durable layer, or no row.
  */
 type DurableReadOutcome =
   | { kind: 'hit'; description: string; model: string }
@@ -294,10 +294,12 @@ type DurableReadOutcome =
   | null;
 
 /**
- * The describe gates' durable read for sticker attachments: the tier-3 row for
- * this asset. Read-only — it returns the row data and leaves the serve seam
- * (attribution + Redis canonical re-promotion under the ROW's own model) to
- * the caller, so both serve paths share one seam.
+ * The describe gates' durable read for shared-asset attachments (sticker OR
+ * emoji — `assetKind` is the shared discriminator; the read itself is by PK
+ * and kind-agnostic, since a snowflake is unique across entity kinds): the
+ * tier-3 row for this asset. Read-only — it returns the row data and leaves
+ * the serve seam (attribution + Redis canonical re-promotion under the ROW's
+ * own model) to the caller, so both serve paths share one seam.
  *
  * The describe gates place this call after the canonical-cache miss and BEFORE
  * the negative-cache check: a row at or above the caller's tier answers even
@@ -307,11 +309,12 @@ type DurableReadOutcome =
  * row is discarded so the caller re-describes and a successful describe
  * upgrades the row.
  */
-async function tryDescribeDurableSticker(
+async function tryDescribeDurableAsset(
   cacheKeyOptions: DescribeGateKeyOptions,
-  attachment: { id?: string; isSticker?: boolean }
+  attachment: { id?: string; isSticker?: boolean; isEmoji?: boolean }
 ): Promise<DurableReadOutcome> {
-  if (attachment.isSticker !== true || attachment.id === undefined) {
+  const kind = assetKind(attachment);
+  if (kind === undefined || attachment.id === undefined) {
     return null;
   }
   const store = getAssetDescriptionStore();
@@ -384,13 +387,14 @@ export async function runDescribeImageGates(
       return { kind: 'resolved', description: cached.description };
     }
 
-    // Durable tier-3 read (sticker rows only): a hit resolves through the shared
-    // serve seam. A below-tier row is HELD — it is not a plain miss, because a
-    // cached failure for the caller's model must not bury the stored description
-    // under a placeholder — but it only serves if the negative-cache check below
-    // would answer with a cached failure; with no cached failure it is discarded
-    // and the single-flight describe proceeds (the upgrade attempt).
-    const durable = await tryDescribeDurableSticker(cacheKeyOptions, attachment);
+    // Durable tier-3 read (shared-asset rows: sticker OR emoji): a hit resolves
+    // through the shared serve seam. A below-tier row is HELD — it is not a
+    // plain miss, because a cached failure for the caller's model must not bury
+    // the stored description under a placeholder — but it only serves if the
+    // negative-cache check below would answer with a cached failure; with no
+    // cached failure it is discarded and the single-flight describe proceeds
+    // (the upgrade attempt).
+    const durable = await tryDescribeDurableAsset(cacheKeyOptions, attachment);
     if (durable?.kind === 'hit') {
       return {
         kind: 'resolved',

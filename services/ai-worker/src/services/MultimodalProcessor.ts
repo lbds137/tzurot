@@ -168,7 +168,7 @@ function asInstanceFundedAuth(base: ResolveVisionConfigOptions): ResolveVisionCo
  * re-describes, and a successful describe upgrades it. Callers at or below the
  * row's tier are served the row's description.
  */
-function sharedAssetVisionModel(): string {
+export function sharedAssetVisionModel(): string {
   return getSystemSetting('fallbackVisionModel');
 }
 
