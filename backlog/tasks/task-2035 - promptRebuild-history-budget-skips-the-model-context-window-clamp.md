@@ -1,11 +1,11 @@
 ---
 id: TASK-2035
-title: >-
-  promptRebuild history budget skips the model context-window clamp
-status: To Do
-assignee: []
+title: promptRebuild history budget skips the model context-window clamp
+status: In Progress
+assignee:
+  - Tzurot
 created_date: '2027-01-01T05:18:47Z'
-updated_date: '2027-01-01T05:18:47Z'
+updated_date: '2027-01-01T10:21:04Z'
 labels:
   - area:ai-worker
   - size:S
