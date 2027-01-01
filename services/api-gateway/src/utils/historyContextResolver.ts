@@ -14,6 +14,8 @@ interface HistoryContext {
   personalityId: string;
   personaId: string;
   personaName: string;
+  /** The character's display name (falls back to its name) — titles history views. */
+  personalityName: string;
 }
 
 /**
@@ -95,5 +97,6 @@ export async function resolveHistoryContext(
     personalityId: personality.id,
     personaId,
     personaName,
+    personalityName: personality.displayName ?? personality.name,
   };
 }

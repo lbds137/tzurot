@@ -31,6 +31,9 @@ export {
 // Exporting it would invite a consumer to type a field as "transaction-capable"
 // — which is how the narrow type got widened in the first place.
 export { type ConversationHistoryClient } from './ConversationMessageMapper.js';
+// The browse read's row shape: the gateway's history-list route maps these
+// into the wire payload (createdAt → ISO string).
+export { type HistoryBrowseRow } from './ConversationMessageMapper.js';
 export { mergeForwardedOrigin } from './forwardedOriginWriter.js';
 // The one sanctioned writer of an existing row's `message_metadata` (the
 // `no-message-metadata-rmw` lint rule points here); a caller outside this

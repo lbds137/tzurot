@@ -15,6 +15,11 @@ import {
   UndoHistoryResponseSchema,
   HistoryStatsResponseSchema,
   HardDeleteHistoryResponseSchema,
+  HistoryListQuerySchema,
+  HistoryListResponseSchema,
+  HistoryRowQuerySchema,
+  HistoryRowResponseSchema,
+  HistoryRowSchema,
   MessageReasoningResponseSchema,
   EditableMessageResponseSchema,
   EditAssistantMessageRequestSchema,
@@ -823,6 +828,189 @@ describe('History API Input Schema Tests', () => {
       ).toBe(false);
       expect(RerollAbortResponseSchema.safeParse({ removedMemories: 2 }).success).toBe(false);
       expect(RerollAbortResponseSchema.safeParse({}).success).toBe(false);
+    });
+  });
+
+  describe('HistoryListQuerySchema', () => {
+    it('accepts the minimal query', () => {
+      const result = HistoryListQuerySchema.safeParse({
+        personalitySlug: 'lilith',
+        channelId: '123456789012345678',
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts limit and offset as STRINGS (query params are strings on the wire)', () => {
+      const result = HistoryListQuerySchema.safeParse({
+        personalitySlug: 'lilith',
+        channelId: '123456789012345678',
+        limit: '10',
+        offset: '20',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.limit).toBe('10');
+        expect(result.data.offset).toBe('20');
+      }
+    });
+
+    it('accepts an optional personaId', () => {
+      const result = HistoryListQuerySchema.safeParse({
+        personalitySlug: 'lilith',
+        channelId: '123456789012345678',
+        personaId: 'persona-123',
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a missing personalitySlug or channelId', () => {
+      expect(HistoryListQuerySchema.safeParse({ channelId: '123' }).success).toBe(false);
+      expect(HistoryListQuerySchema.safeParse({ personalitySlug: 'lilith' }).success).toBe(false);
+      expect(HistoryListQuerySchema.safeParse({}).success).toBe(false);
+    });
+
+    it('rejects an empty personalitySlug', () => {
+      expect(
+        HistoryListQuerySchema.safeParse({ personalitySlug: '', channelId: '123' }).success
+      ).toBe(false);
+    });
+
+    it('rejects a repeated query key (Express delivers duplicate keys as arrays)', () => {
+      expect(
+        HistoryListQuerySchema.safeParse({
+          personalitySlug: ['a', 'b'],
+          channelId: '123',
+        }).success
+      ).toBe(false);
+    });
+  });
+
+  describe('HistoryRowQuerySchema', () => {
+    it('accepts the minimal query', () => {
+      const result = HistoryRowQuerySchema.safeParse({
+        personalitySlug: 'lilith',
+        channelId: '123456789012345678',
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a missing channelId', () => {
+      expect(HistoryRowQuerySchema.safeParse({ personalitySlug: 'lilith' }).success).toBe(false);
+    });
+  });
+
+  describe('HistoryRowSchema', () => {
+    const validRow = {
+      id: 'row-1',
+      role: 'user',
+      content: 'Hello there',
+      createdAt: '2026-01-15T10:00:00.000Z',
+      speakerName: 'Lila',
+      incognito: false,
+    };
+
+    it('accepts a user row', () => {
+      expect(HistoryRowSchema.safeParse(validRow).success).toBe(true);
+    });
+
+    it('accepts an assistant row', () => {
+      expect(HistoryRowSchema.safeParse({ ...validRow, role: 'assistant' }).success).toBe(true);
+    });
+
+    it('accepts an incognito row', () => {
+      expect(HistoryRowSchema.safeParse({ ...validRow, incognito: true }).success).toBe(true);
+    });
+
+    it('rejects a missing incognito flag (the mapper always derives a boolean)', () => {
+      const { incognito: _omitted, ...withoutIncognito } = validRow;
+      expect(HistoryRowSchema.safeParse(withoutIncognito).success).toBe(false);
+    });
+
+    it('rejects a system role (system rows never render in browse)', () => {
+      expect(HistoryRowSchema.safeParse({ ...validRow, role: 'system' }).success).toBe(false);
+    });
+
+    it('rejects a non-ISO createdAt', () => {
+      expect(HistoryRowSchema.safeParse({ ...validRow, createdAt: 'nope' }).success).toBe(false);
+    });
+
+    it('rejects a missing speakerName', () => {
+      const { speakerName: _omitted, ...withoutSpeaker } = validRow;
+      expect(HistoryRowSchema.safeParse(withoutSpeaker).success).toBe(false);
+    });
+  });
+
+  describe('HistoryListResponseSchema', () => {
+    const validResponse = {
+      messages: [
+        {
+          id: 'row-1',
+          role: 'assistant',
+          content: 'Hi!',
+          createdAt: '2026-01-15T10:00:00.000Z',
+          speakerName: 'Lilith',
+          incognito: false,
+        },
+      ],
+      total: 25,
+      limit: 10,
+      offset: 0,
+      hasMore: true,
+      personalitySlug: 'lilith',
+      personalityName: 'Lilith',
+      channelId: '123456789012345678',
+      personaId: 'persona-123',
+      contextEpoch: null,
+    };
+
+    it('accepts the full envelope with a null epoch', () => {
+      expect(HistoryListResponseSchema.safeParse(validResponse).success).toBe(true);
+    });
+
+    it('accepts an ISO epoch string', () => {
+      expect(
+        HistoryListResponseSchema.safeParse({
+          ...validResponse,
+          contextEpoch: '2026-01-01T00:00:00.000Z',
+        }).success
+      ).toBe(true);
+    });
+
+    it('rejects a non-boolean hasMore', () => {
+      expect(
+        HistoryListResponseSchema.safeParse({ ...validResponse, hasMore: 'yes' }).success
+      ).toBe(false);
+    });
+
+    it('rejects a negative total', () => {
+      expect(HistoryListResponseSchema.safeParse({ ...validResponse, total: -1 }).success).toBe(
+        false
+      );
+    });
+
+    it('rejects a missing contextEpoch', () => {
+      const { contextEpoch: _omitted, ...withoutEpoch } = validResponse;
+      expect(HistoryListResponseSchema.safeParse(withoutEpoch).success).toBe(false);
+    });
+
+    it('rejects a missing personalityName (titles the view, present even on an empty page)', () => {
+      const { personalityName: _omitted, ...withoutName } = validResponse;
+      expect(HistoryListResponseSchema.safeParse(withoutName).success).toBe(false);
+    });
+  });
+
+  describe('HistoryRowResponseSchema', () => {
+    it('validates the same row payload the list carries', () => {
+      const row = {
+        id: 'row-9',
+        role: 'assistant',
+        content: 'Detail card text',
+        createdAt: '2026-01-15T10:00:00.000Z',
+        speakerName: 'Lilith',
+        incognito: false,
+      };
+      expect(HistoryRowResponseSchema.safeParse(row).success).toBe(true);
+      expect(HistoryRowResponseSchema.safeParse({ ...row, role: 'system' }).success).toBe(false);
     });
   });
 });

@@ -31,6 +31,7 @@ const ADMIN_TTS_CONFIG = '../admin/tts-config.js';
 const USER_CHANNEL_GET = '../user/channel/get.js';
 const USER_CHANNEL_CONFIG_OVERRIDES = '../user/channel/configOverrides.js';
 const USER_HISTORY = '../user/history.js';
+const USER_HISTORY_LIST = '../user/historyList.js';
 const USER_HISTORY_EDIT = '../user/historyEdit.js';
 const USER_HISTORY_REROLL = '../user/historyReroll.js';
 const USER_LLM_CONFIG = '../user/llm-config.js';
@@ -261,6 +262,8 @@ const PATH_MAP: Readonly<Record<string, string>> = {
   clearHistory: USER_HISTORY,
   undoHistory: USER_HISTORY,
   getHistoryStats: USER_HISTORY,
+  listHistory: USER_HISTORY_LIST,
+  getHistoryRow: USER_HISTORY_LIST,
   hardDeleteHistory: USER_HISTORY,
   getMessageReasoning: '../user/historyReasoning.js',
   getEditableMessage: USER_HISTORY_EDIT,

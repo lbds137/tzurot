@@ -259,3 +259,23 @@ export function buildSimplePaginationButtons<TFilter extends string>(
 ): ActionRowBuilder<ButtonBuilder> {
   return buildBrowseButtons({ ...config, showSortToggle: false });
 }
+
+/**
+ * Build the detail view's Back-to-list button row (Secondary, ◀️).
+ *
+ * Shared so detail views built by command files don't hand-roll a
+ * ButtonBuilder — the shared builders are the only sanctioned Discord-UI
+ * construction site (`@tzurot/no-discord-builders-in-commands`).
+ *
+ * @param customId - The Back button's customId (command-owned routing id)
+ * @returns Action row holding the single Back button
+ */
+export function buildBackToListButtonRow(customId: string): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(customId)
+      .setLabel('Back to List')
+      .setEmoji(PREVIOUS_EMOJI)
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
