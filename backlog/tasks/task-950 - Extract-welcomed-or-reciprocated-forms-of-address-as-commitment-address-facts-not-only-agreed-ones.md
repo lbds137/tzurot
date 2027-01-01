@@ -3,11 +3,10 @@ id: TASK-950
 title: >-
   Extract welcomed or reciprocated forms of address as commitment:address facts,
   not only agreed ones
-status: In Progress
-assignee:
-  - Tzurot
+status: Done
+assignee: []
 created_date: '2026-09-13T14:52:00Z'
-updated_date: '2026-12-31T23:01:20Z'
+updated_date: '2027-01-01T02:38:43Z'
 labels:
   - area:ai-worker
   - size:S
