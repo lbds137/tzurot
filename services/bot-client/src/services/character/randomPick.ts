@@ -18,7 +18,7 @@ import { clientsFor } from '../../utils/gatewayClients.js';
 import { CATALOG } from '../../ux/catalog/catalog.js';
 import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
 import { renderSpec } from '../../ux/render/render.js';
-import { filterByTag, emptyTagPoolDetail } from './tagPool.js';
+import { filterByTag, filterByOwner, emptyTagPoolDetail } from './tagPool.js';
 import { buildStrangerNotice } from './summonAs.js';
 
 const logger = createLogger('character-random-pick');
@@ -41,6 +41,11 @@ export interface ResolveCharacterSlugOptions {
    * `Sci Fi` for the stored `sci-fi`. null/undefined = no tag filter.
    */
   tag?: string | null;
+  /**
+   * Discord user id of the `owner` filter — restrict the random pool to
+   * characters owned by this user. null/undefined = no owner filter.
+   */
+  owner?: string | null;
 }
 
 /**
@@ -55,14 +60,18 @@ function buildEmptyPoolDetail(filters: {
   excludePrivate: boolean;
   onlyMine: boolean;
   tag: string | null;
+  owner: string | null;
 }): string {
-  const { excludePrivate, onlyMine, tag } = filters;
+  const { excludePrivate, onlyMine, tag, owner } = filters;
   const activeFilters: string[] = [];
   if (onlyMine) {
     activeFilters.push('`only-mine`');
   }
   if (excludePrivate) {
     activeFilters.push('`exclude-private`');
+  }
+  if (owner !== null) {
+    activeFilters.push('`owner`');
   }
 
   if (tag !== null) {
@@ -86,9 +95,10 @@ function buildEmptyPoolDetail(filters: {
  * If they didn't, pick a random personality from their accessible pool.
  *
  * The pool is `getCachedPersonalities` — owned + public per the autocomplete
- * scope. Three independent filters compose as AND conjunctions:
+ * scope. Four independent filters compose as AND conjunctions:
  *  - `excludePrivate: true` drops private personalities (`isPublic === false`)
  *  - `onlyMine: true` drops personalities the user doesn't own (`isOwned === false`)
+ *  - `owner: '123...'` drops personalities owned by someone else
  *  - `tag: 'sci-fi'` drops personalities not carrying that discovery tag
  * Combined, the pool becomes the user's owned-AND-public tagged characters.
  */
@@ -121,6 +131,7 @@ export async function resolveCharacterSlug(
   const excludePrivate = options.excludePrivate === true;
   const onlyMine = options.onlyMine === true;
   const tag = options.tag ?? null;
+  const owner = options.owner ?? null;
 
   let candidates = result.value;
   if (onlyMine) {
@@ -128,6 +139,9 @@ export async function resolveCharacterSlug(
   }
   if (excludePrivate) {
     candidates = candidates.filter(p => p.isPublic);
+  }
+  if (owner !== null) {
+    candidates = filterByOwner(candidates, owner);
   }
   if (tag !== null) {
     candidates = filterByTag(candidates, tag);
@@ -137,7 +151,7 @@ export async function resolveCharacterSlug(
     return {
       kind: 'error',
       message: renderSpec(
-        CATALOG.error.validation(buildEmptyPoolDetail({ excludePrivate, onlyMine, tag }))
+        CATALOG.error.validation(buildEmptyPoolDetail({ excludePrivate, onlyMine, tag, owner }))
       ),
     };
   }

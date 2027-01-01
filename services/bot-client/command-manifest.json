@@ -722,6 +722,12 @@
             "required": false
           },
           {
+            "name": "owner",
+            "description": "Only consider characters owned by this user (requires tag)",
+            "required": false,
+            "type": 6
+          },
+          {
             "type": 3,
             "choices": [
               {
@@ -2419,6 +2425,12 @@
             "description": "Only consider characters you own (composable with exclude-private)",
             "required": false,
             "type": 5
+          },
+          {
+            "name": "owner",
+            "description": "Only consider characters owned by this user (composable with the other filters)",
+            "required": false,
+            "type": 6
           },
           {
             "autocomplete": true,

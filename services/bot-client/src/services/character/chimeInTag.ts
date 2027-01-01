@@ -64,13 +64,23 @@ import { renderSpec } from '../../ux/render/render.js';
 import { runCharacterTurn } from './characterTurn.js';
 import { buildStrangerNotice, buildStrangerTagNotice } from './summonAs.js';
 import { denylistVerdictFor, runSlashNsfwGate } from './slashChatGates.js';
-import { filterByTag, sampleUpTo, emptyTagPoolDetail, tagPoolDisplayName } from './tagPool.js';
+import {
+  filterByTag,
+  filterByOwner,
+  sampleUpTo,
+  emptyTagPoolDetail,
+  tagPoolDisplayName,
+} from './tagPool.js';
 
 const logger = createLogger('chime-in-tag');
 
 /** Shown when the invoker supplied both `character` and `tag`, or neither. */
 export const CHIME_IN_SELECTOR_USAGE_DETAIL =
   'Pick either a `character` or a `tag` — one or the other, not both and not neither.';
+
+/** Shown when the invoker supplied `owner` without a usable selector. */
+export const CHIME_IN_OWNER_USAGE_DETAIL =
+  '`owner` narrows the `tag` pool — drop it when picking a specific `character`.';
 
 /**
  * A view of the command context whose replies never touch the deferred message.
@@ -295,19 +305,21 @@ async function loadAccessiblePool(
 /**
  * `/chime-in tag:` — fan the weigh-in out across the characters carrying `tag`.
  *
+ * @param ownerDiscordId Discord user id of the `owner` filter (null when the
+ *   user gave none); narrows the fan-out pool to that owner's characters.
  * @param incognitoOption The resolved `as` choice (null when unset); each turn
  *   applies the same default a single-character chime-in would.
  */
 export async function runTagChimeIn(
   context: DeferredCommandContext,
-  params: { tag: string; incognitoOption: boolean | null }
+  params: { tag: string; ownerDiscordId: string | null; incognitoOption: boolean | null }
 ): Promise<void> {
   // Normalize the free-typed option once, here: the filter and the empty-pool
   // detail each normalize defensively anyway (idempotent), but the sampling
   // notice interpolates the needle verbatim — without this, it would echo the
   // user's raw casing/whitespace instead of the tag that was actually matched.
   const tag = normalizeTag(params.tag);
-  const { incognitoOption } = params;
+  const { incognitoOption, ownerDiscordId } = params;
   // Only a stranger the person CHOSE gets the notice; a default stranger is silent.
   const stranger = incognitoOption === true;
 
@@ -321,10 +333,15 @@ export async function runTagChimeIn(
   // counted, drawn, or named — the empty-pool branch below can't distinguish
   // "nothing carries this tag" from "everything that did was denied", which
   // is the point: MUTE's contract is that the bot never acknowledges a denial.
-  const pool = eligiblePool(filterByTag(loaded.pool, tag), context.user.id);
+  let pool = filterByTag(loaded.pool, tag);
+  if (ownerDiscordId !== null) {
+    pool = filterByOwner(pool, ownerDiscordId);
+  }
+  pool = eligiblePool(pool, context.user.id);
   if (pool.length === 0) {
+    const ownerClause = ownerDiscordId === null ? '' : ' with `owner` also active';
     await context.editReply({
-      content: renderSpec(CATALOG.error.validation(emptyTagPoolDetail(tag))),
+      content: renderSpec(CATALOG.error.validation(emptyTagPoolDetail(tag, ownerClause))),
     });
     return;
   }

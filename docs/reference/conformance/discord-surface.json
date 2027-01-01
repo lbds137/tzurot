@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3176,
-    "sites": 7240
+    "entries": 3179,
+    "sites": 7250
   },
   "entries": [
     {
@@ -1759,20 +1759,26 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
+      "symbol": "id",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/chime-in/index.ts",
       "symbol": "setDescription",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
       "symbol": "setName",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
       "symbol": "setRequired",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
@@ -4682,7 +4688,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/random/index.ts",
       "symbol": "setDescription",
-      "count": 6
+      "count": 7
     },
     {
       "category": "client-methods",
@@ -4694,13 +4700,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/random/index.ts",
       "symbol": "setName",
-      "count": 6
+      "count": 7
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/random/index.ts",
       "symbol": "setRequired",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",
@@ -7916,7 +7922,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/character/characterTurn.ts",
       "symbol": "id",
-      "count": 8
+      "count": 9
     },
     {
       "category": "client-methods",
@@ -12313,6 +12319,12 @@
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/chime-in/index.ts",
+      "symbol": "addUserOption",
+      "count": 1
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/chime-in/index.ts",
       "symbol": "name",
       "count": 1
     },
@@ -12789,6 +12801,12 @@
       "file": "services/bot-client/src/commands/random/index.ts",
       "symbol": "addStringOption",
       "count": 3
+    },
+    {
+      "category": "command-options",
+      "file": "services/bot-client/src/commands/random/index.ts",
+      "symbol": "addUserOption",
+      "count": 1
     },
     {
       "category": "command-options",

@@ -20,6 +20,7 @@ vi.mock('node:crypto', async importActual => ({
 import { randomInt } from 'node:crypto';
 import {
   filterByTag,
+  filterByOwner,
   sampleUpTo,
   collectTagVocabulary,
   emptyTagPoolDetail,
@@ -30,7 +31,14 @@ import {
 // form so mockReturnValue takes a number rather than the callback overload's void.
 const mockedRandomInt = vi.mocked(randomInt as (max: number) => number);
 
-const makeSummary = (slug: string, opts: { displayName?: string | null; tags?: string[] } = {}) =>
+const makeSummary = (
+  slug: string,
+  opts: {
+    displayName?: string | null;
+    tags?: string[];
+    ownerDiscordId?: string | null;
+  } = {}
+) =>
   ({
     id: `id-${slug}`,
     slug,
@@ -39,7 +47,7 @@ const makeSummary = (slug: string, opts: { displayName?: string | null; tags?: s
     isOwned: true,
     isPublic: true,
     ownerId: 'user-123',
-    ownerDiscordId: 'user-123',
+    ownerDiscordId: opts.ownerDiscordId !== undefined ? opts.ownerDiscordId : 'user-123',
     tags: opts.tags ?? [],
     permissions: { canEdit: true, canDelete: true },
     // Typed so a PersonalitySummary shape change breaks this at compile time.
@@ -84,6 +92,34 @@ describe('filterByTag', () => {
 
   it('returns an empty list for a tag nobody carries', () => {
     expect(filterByTag(pool, 'western')).toEqual([]);
+  });
+});
+
+describe('filterByOwner', () => {
+  const pool = [
+    makeSummary('mine', { ownerDiscordId: 'user-123' }),
+    makeSummary('theirs', { ownerDiscordId: 'user-999' }),
+    makeSummary('orphan', { ownerDiscordId: null }),
+  ];
+
+  it('keeps only the characters owned by the given user', () => {
+    expect(filterByOwner(pool, 'user-123').map(p => p.slug)).toEqual(['mine']);
+  });
+
+  it('matches the full snowflake, never a prefix of one', () => {
+    expect(filterByOwner(pool, 'user-1')).toEqual([]);
+  });
+
+  it('excludes rows with a null ownerDiscordId — nothing owns them', () => {
+    expect(filterByOwner(pool, 'user-999').map(p => p.slug)).toEqual(['theirs']);
+  });
+
+  it('returns an empty list when nobody owns under the given id', () => {
+    expect(filterByOwner(pool, 'user-42')).toEqual([]);
+  });
+
+  it('passes an empty pool through as empty', () => {
+    expect(filterByOwner([], 'user-123')).toEqual([]);
   });
 });
 
