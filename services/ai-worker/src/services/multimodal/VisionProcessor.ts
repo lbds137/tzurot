@@ -39,6 +39,7 @@ import { readRoutedModel } from './readRoutedModel.js';
 import { getDescriptionPrompt } from '../DescriptionPromptService.js';
 import { FINISH_REASONS, resolveFinishReason } from '@tzurot/common-types/constants/finishReasons';
 import {
+  isValidEmojiCaption,
   isValidVisionDescription,
   VISION_MIN_DESCRIPTION_LENGTH,
 } from './visionDescriptionValidity.js';
@@ -752,8 +753,15 @@ export async function describeImage(
     const storedDescription = kind === 'emoji' ? capEmojiCaption(description) : description;
 
     // Cache the description for future use (Redis L1 only).
-    // Uses shared validation to prevent error-like descriptions from polluting the cache.
-    if (isValidVisionDescription(storedDescription)) {
+    // Uses shared validation to prevent error-like descriptions from polluting
+    // the cache. The emoji path validates the RAW response's error shape (the
+    // word cut can hide an error phrase) and applies the short-caption floor to
+    // the stored cut; stickers and plain images keep the archival checks.
+    const descriptionIsValid =
+      kind === 'emoji'
+        ? isValidEmojiCaption(description, storedDescription)
+        : isValidVisionDescription(storedDescription);
+    if (descriptionIsValid) {
       await visionDescriptionCache.store(cacheKeyOptions, storedDescription);
       // Write the durable tier-3 copy for shared assets (stickers AND custom
       // emoji). The store is tier-aware: it replaces an existing row only on an

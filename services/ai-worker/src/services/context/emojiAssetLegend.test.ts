@@ -73,8 +73,19 @@ describe('buildEmojiLegendSection', () => {
     ]);
 
     expect(section).toBe(
-      `<emoji_legend>\n<emoji name="Sprays">A spray bottle held up</emoji>\n<emoji name="Sprays">A waving cat</emoji>\n</emoji_legend>`
+      `<emoji_legend>\n<emoji name="Sprays" id="${STATIC_ID}">A spray bottle held up</emoji>\n<emoji name="Sprays" id="${ANIMATED_ID}">A waving cat</emoji>\n</emoji_legend>`
     );
+  });
+
+  it('renders each row’s id attribute so two emoji sharing a shortcode stay distinguishable', () => {
+    const section = buildEmojiLegendSection([
+      legendRow({ snowflake: STATIC_ID, name: 'Sprays', description: 'A spray bottle held up' }),
+      legendRow({ snowflake: ANIMATED_ID, name: 'Sprays', description: 'A waving cat' }),
+    ]);
+
+    expect(section).toContain(`<emoji name="Sprays" id="${STATIC_ID}">`);
+    expect(section).toContain(`<emoji name="Sprays" id="${ANIMATED_ID}">`);
+    expect(section.match(/<emoji /g)).toHaveLength(2);
   });
 
   it('returns an empty string for no rows', () => {

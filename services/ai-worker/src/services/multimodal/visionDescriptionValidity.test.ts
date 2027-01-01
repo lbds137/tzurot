@@ -28,9 +28,11 @@ vi.mock('@tzurot/common-types/config/config', async () => {
 
 import {
   isLikelyErrorDescription,
+  isValidEmojiCaption,
   isValidVisionDescription,
   readValidCachedDescription,
   VISION_MIN_DESCRIPTION_LENGTH,
+  VISION_MIN_EMOJI_DESCRIPTION_LENGTH,
 } from './visionDescriptionValidity.js';
 
 describe('isLikelyErrorDescription', () => {
@@ -81,6 +83,42 @@ describe('isValidVisionDescription', () => {
 
   it('rejects placeholder-marker content', () => {
     expect(isValidVisionDescription('[Image attachment: cat.png]')).toBe(false);
+  });
+
+  it('applies the short-caption floor ONLY on the emoji kind', () => {
+    const shortCaption = 'Thumbs up';
+    expect(shortCaption.length).toBeLessThan(VISION_MIN_DESCRIPTION_LENGTH);
+    expect(shortCaption.length).toBeGreaterThanOrEqual(VISION_MIN_EMOJI_DESCRIPTION_LENGTH);
+    // No kind (plain images) and the sticker kind keep the archival floor.
+    expect(isValidVisionDescription(shortCaption)).toBe(false);
+    expect(isValidVisionDescription(shortCaption, 'sticker')).toBe(false);
+    expect(isValidVisionDescription(shortCaption, 'emoji')).toBe(true);
+  });
+
+  it('rejects error-shaped content on the emoji kind too', () => {
+    expect(isValidVisionDescription('cannot view', 'emoji')).toBe(false);
+  });
+});
+
+describe('isValidEmojiCaption', () => {
+  it('accepts a short valid caption the archival floor would reject', () => {
+    expect(isValidEmojiCaption('Thumbs up', 'Thumbs up')).toBe(true);
+  });
+
+  it('rejects an error reply whose trigger words fall past the caption cut (raw checked, not the cut)', () => {
+    const raw = 'Sorry, as an AI model I am unable to view this image';
+    // The cut carries no error pattern — only the raw text does.
+    expect(isValidEmojiCaption(raw, raw.trim().split(/\s+/).slice(0, 8).join(' '))).toBe(false);
+  });
+
+  it('rejects a placeholder-prefixed raw response even when the cut drops the prefix', () => {
+    expect(isValidEmojiCaption('[Image unavailable]', 'unavailable')).toBe(false);
+  });
+
+  it('rejects an empty or single-character stored caption (the emoji floor is 2)', () => {
+    expect(isValidEmojiCaption('', '')).toBe(false);
+    expect(isValidEmojiCaption('K', 'K')).toBe(false);
+    expect(isValidEmojiCaption('OK', 'OK')).toBe(true);
   });
 });
 

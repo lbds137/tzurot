@@ -71,13 +71,14 @@ async function runEmojiDescribeBatch(refs: EmojiRef[], deps: EmojiDescribeDeps):
   const batch = refs.slice(0, EMOJI_DESCRIBE_BATCH_CAP);
   for (const ref of batch) {
     const attachment = syntheticEmojiAttachment(ref);
-    // Cheap negative-cache guard: a model that already failed this emoji with
-    // an attachment-bound failure (a 404 for a fake id) is skipped before the
-    // fetch — the gates would refuse the call anyway.
-    if (await hasHonouredCachedFailure(attachment, model)) {
-      continue;
-    }
     try {
+      // Cheap negative-cache guard: a model that already failed this emoji with
+      // an attachment-bound failure (a 404 for a fake id) is skipped before the
+      // fetch — the gates would refuse the call anyway. Inside the try so a
+      // Redis error on one ref only skips THAT ref; the batch continues.
+      if (await hasHonouredCachedFailure(attachment, model)) {
+        continue;
+      }
       await describeImageWithFallback(
         attachment,
         deps.personality,
