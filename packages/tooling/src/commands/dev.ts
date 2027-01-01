@@ -161,28 +161,41 @@ function registerUnitCloseoutCommand(cli: CAC): void {
     )
     .option('--pr <n>', 'PR number the unit merged as')
     .option('--sha <sha>', 'Merge commit SHA')
+    .option('--trailer <line>', 'Final-paragraph attribution line for the commit (none by default)')
     .example('ops unit:closeout TASK-934 --pr 2400 --sha 6bbfaeaa1faa683b91a6249095aa3ebe96bed0b7')
-    .action(async (taskId: string, options: { pr?: string | number; sha?: string }) => {
-      const pr = parseIntFlag(options.pr, '--pr', { min: 1 });
-      if (pr === undefined) {
-        throw new UsageError('--pr <n> is required');
+    .action(
+      async (
+        taskId: string,
+        options: { pr?: string | number; sha?: string; trailer?: string | number | boolean }
+      ) => {
+        const pr = parseIntFlag(options.pr, '--pr', { min: 1 });
+        if (pr === undefined) {
+          throw new UsageError('--pr <n> is required');
+        }
+        if (
+          options.trailer === true ||
+          (options.trailer !== undefined && String(options.trailer).trim().length === 0)
+        ) {
+          throw new UsageError('--trailer <line> must not be empty when passed');
+        }
+        const trailer = options.trailer === undefined ? undefined : String(options.trailer).trim();
+        // Read --sha from raw argv, not cac's parsed options: mri coerces a
+        // digit-only value to a Number before any type declaration applies, and
+        // an all-decimal SHA (rare, not impossible) would arrive as a number.
+        // Same reason gh:ci-gate reads --sha this way.
+        const rawSha = rawOptionValue(process.argv, '--sha');
+        if (rawSha === undefined || rawSha.trim().length === 0) {
+          throw new UsageError('--sha <merge-sha> is required');
+        }
+        const sha = parseShaFlag(rawSha, '--sha');
+        const { unitCloseout } = await import('../dev/unit-closeout.js');
+        const result = unitCloseout({ taskId, pr, sha, trailer });
+        if (!result.ok) {
+          console.error(`unit:closeout refused (${result.check}): ${result.reason}`);
+          process.exitCode = 1;
+        }
       }
-      // Read --sha from raw argv, not cac's parsed options: mri coerces a
-      // digit-only value to a Number before any type declaration applies, and
-      // an all-decimal SHA (rare, not impossible) would arrive as a number.
-      // Same reason gh:ci-gate reads --sha this way.
-      const rawSha = rawOptionValue(process.argv, '--sha');
-      if (rawSha === undefined || rawSha.trim().length === 0) {
-        throw new UsageError('--sha <merge-sha> is required');
-      }
-      const sha = parseShaFlag(rawSha, '--sha');
-      const { unitCloseout } = await import('../dev/unit-closeout.js');
-      const result = unitCloseout({ taskId, pr, sha });
-      if (!result.ok) {
-        console.error(`unit:closeout refused (${result.check}): ${result.reason}`);
-        process.exitCode = 1;
-      }
-    });
+    );
 }
 
 function registerTrackerCommitCommand(cli: CAC): void {
@@ -192,23 +205,36 @@ function registerTrackerCommitCommand(cli: CAC): void {
       'Commit and push dirty tracker and board files to develop from any checkout'
     )
     .option('--subject <text>', 'Commit message subject line')
+    .option('--trailer <line>', 'Final-paragraph attribution line for the commit (none by default)')
     .example('ops tracker:commit --subject "docs(backlog): file TASK-1332"')
-    .action(async (options: { subject?: string | number | boolean }) => {
-      if (
-        options.subject === undefined ||
-        options.subject === true ||
-        String(options.subject).trim().length === 0
-      ) {
-        throw new UsageError('--subject <text> is required');
+    .action(
+      async (options: {
+        subject?: string | number | boolean;
+        trailer?: string | number | boolean;
+      }) => {
+        if (
+          options.subject === undefined ||
+          options.subject === true ||
+          String(options.subject).trim().length === 0
+        ) {
+          throw new UsageError('--subject <text> is required');
+        }
+        if (
+          options.trailer === true ||
+          (options.trailer !== undefined && String(options.trailer).trim().length === 0)
+        ) {
+          throw new UsageError('--trailer <line> must not be empty when passed');
+        }
+        const trailer = options.trailer === undefined ? undefined : String(options.trailer).trim();
+        const subject = String(options.subject).trim();
+        const { trackerCommit } = await import('../dev/tracker-commit.js');
+        const result = trackerCommit({ subject, trailer });
+        if (!result.ok) {
+          console.error(`tracker:commit refused (${result.check}): ${result.reason}`);
+          process.exitCode = 1;
+        }
       }
-      const subject = String(options.subject).trim();
-      const { trackerCommit } = await import('../dev/tracker-commit.js');
-      const result = trackerCommit({ subject });
-      if (!result.ok) {
-        console.error(`tracker:commit refused (${result.check}): ${result.reason}`);
-        process.exitCode = 1;
-      }
-    });
+    );
 }
 
 function registerStaleDebugCommand(cli: CAC): void {

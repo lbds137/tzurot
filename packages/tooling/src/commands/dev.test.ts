@@ -15,6 +15,68 @@ vi.mock('../dev/worktree-transfer.js', () => ({
   transferWorktree: vi.fn(() => ({ ok: true, stat: '' })),
 }));
 
+vi.mock('../dev/tracker-commit.js', () => ({
+  trackerCommit: vi.fn(() => ({ ok: true })),
+}));
+
+describe('--trailer passthrough to the commit seam', () => {
+  let cli: ReturnType<typeof cac>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cli = cac('test');
+    registerDevCommands(cli);
+  });
+
+  // unit:closeout reads --sha from process.argv, so its args must be there.
+  async function run(...args: string[]): Promise<void> {
+    const priorArgv = process.argv;
+    process.argv = ['node', 'test', ...args];
+    try {
+      cli.parse(process.argv, { run: false });
+      await (cli.runMatchedCommand() as Promise<void>);
+    } finally {
+      process.argv = priorArgv;
+    }
+  }
+
+  it('passes the trimmed --trailer to unitCloseout', async () => {
+    const { unitCloseout } = await import('../dev/unit-closeout.js');
+
+    await run(
+      'unit:closeout',
+      'TASK-1',
+      '--pr',
+      '5',
+      '--sha',
+      'abc1234',
+      '--trailer',
+      '  Co-Authored-By: Test Session <test@example.com>  '
+    );
+
+    expect(unitCloseout).toHaveBeenCalledWith(
+      expect.objectContaining({ trailer: 'Co-Authored-By: Test Session <test@example.com>' })
+    );
+  });
+
+  it('passes the trimmed --trailer to trackerCommit', async () => {
+    const { trackerCommit } = await import('../dev/tracker-commit.js');
+
+    await run(
+      'tracker:commit',
+      '--subject',
+      'docs(backlog): file TASK-1',
+      '--trailer',
+      '  Co-Authored-By: Test Session <test@example.com>  '
+    );
+
+    expect(trackerCommit).toHaveBeenCalledWith({
+      subject: 'docs(backlog): file TASK-1',
+      trailer: 'Co-Authored-By: Test Session <test@example.com>',
+    });
+  });
+});
+
 describe('dev:stale-debug --max-age-days validation', () => {
   let cli: ReturnType<typeof cac>;
 
