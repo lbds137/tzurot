@@ -12,7 +12,8 @@
  * reply so participants can see the pick was random rather than directed.
  *
  * `tag` narrows the pool to characters carrying a discovery tag before the
- * pick; it composes with the other two pool filters as an AND.
+ * pick; the pool filters (`exclude-private`, `only-mine`, `owner`, `tag`)
+ * compose as an AND.
  */
 
 import { SlashCommandBuilder, type AutocompleteInteraction } from 'discord.js';
@@ -79,6 +80,14 @@ export default defineCommand({
       option
         .setName('only-mine')
         .setDescription('Only consider characters you own (composable with exclude-private)')
+        .setRequired(false)
+    )
+    .addUserOption(option =>
+      option
+        .setName('owner')
+        .setDescription(
+          'Only consider characters owned by this user (composable with the other filters)'
+        )
         .setRequired(false)
     )
     .addStringOption(option =>

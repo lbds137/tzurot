@@ -230,6 +230,8 @@ describe('Character Turn Engine (push delivery)', () => {
         getBoolean: vi.fn((name: string) =>
           name === 'incognito' ? (summonOptions.incognito ?? null) : null
         ),
+        // The generated randomOptions reader calls this for its owner option.
+        getUser: vi.fn(() => null),
       },
       replied: false,
       deferred: true,

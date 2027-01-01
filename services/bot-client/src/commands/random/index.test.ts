@@ -47,7 +47,7 @@ describe('/random command', () => {
     it('has every option optional (bare /random reads the room)', () => {
       const json = randomCommand.data.toJSON();
       const names = json.options?.map(opt => opt.name).sort();
-      expect(names).toEqual(['as', 'exclude-private', 'message', 'only-mine', 'tag']);
+      expect(names).toEqual(['as', 'exclude-private', 'message', 'only-mine', 'owner', 'tag']);
       expect(json.options?.every(opt => opt.required !== true)).toBe(true);
     });
 
@@ -72,6 +72,19 @@ describe('/random command', () => {
       const json = randomCommand.data.toJSON();
       const tagOption = json.options?.find(opt => opt.name === 'tag');
       expect(tagOption).toMatchObject({ autocomplete: true });
+    });
+
+    it('offers an optional user-typed owner option (Discord native mention picker)', () => {
+      const json = randomCommand.data.toJSON();
+      const ownerOption = json.options?.find(opt => opt.name === 'owner');
+      // Type 6 is Discord's APPLICATION_COMMAND_OPTION_TYPE USER — the mention
+      // picker, not a string input.
+      expect(ownerOption).toMatchObject({ type: 6 });
+      expect(ownerOption?.required).not.toBe(true);
+      expect(ownerOption).toMatchObject({
+        description:
+          'Only consider characters owned by this user (composable with the other filters)',
+      });
     });
   });
 

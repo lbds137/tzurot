@@ -52,6 +52,21 @@ export function filterByTag(pool: PersonalitySummary[], tag: string): Personalit
 }
 
 /**
+ * Characters from `pool` owned by `ownerDiscordId`.
+ *
+ * Equality against `PersonalitySummary.ownerDiscordId` — a stored Discord
+ * snowflake, compared with no normalization (both sides are id strings the
+ * gateway already fixed). Rows whose `ownerDiscordId` is null never match:
+ * nothing owns them.
+ */
+export function filterByOwner(
+  pool: PersonalitySummary[],
+  ownerDiscordId: string
+): PersonalitySummary[] {
+  return pool.filter(p => p.ownerDiscordId === ownerDiscordId);
+}
+
+/**
  * Up to `cap` items chosen uniformly at random, without replacement.
  *
  * Partial Fisher-Yates over a copy: each of the first `cap` positions draws
