@@ -22,6 +22,7 @@ import type {
   FactForPrompt,
 } from './ConversationalRAGTypes.js';
 import { layoutSections } from './prompt/sections.js';
+import type { AssetDescriptionRow } from './multimodal/AssetDescriptionStore.js';
 import {
   VIEWER_TURN_WRAPPER_TAGS,
   VOLATILE_SECTION_AUDIENCE,
@@ -775,6 +776,7 @@ describe('PromptBuilder', () => {
         context?: ConversationContext;
         referencedMessagesFormatted?: string;
         serializedHistory?: string;
+        emojiLegendRows?: AssetDescriptionRow[];
       } = {}
     ): { system: string; prefix: string } {
       const personality = opts.personality ?? minimalPersonality;
@@ -791,6 +793,7 @@ describe('PromptBuilder', () => {
         referencedMessagesFormatted: opts.referencedMessagesFormatted,
         facts: opts.facts,
         relevantMemories: opts.relevantMemories,
+        emojiLegendRows: opts.emojiLegendRows,
       });
       return { system, prefix };
     }
@@ -1012,6 +1015,18 @@ describe('PromptBuilder', () => {
       });
     });
 
+    // A durable emoji-caption row shaped like AssetDescriptionRow; both the
+    // classification and the ordering tests below render the legend from it.
+    const emojiLegendRow: AssetDescriptionRow = {
+      snowflake: '1406074680338813041',
+      kind: 'emoji',
+      name: 'SilvervaleSprays',
+      description: 'A spray bottle held up',
+      model: 'paid-model',
+      tier: 2,
+      createdAt: new Date(0),
+    };
+
     describe('volatile section classification', () => {
       it('wraps every section in a tag named by its id, and classifies every id', () => {
         vi.mocked(layoutSections).mockClear();
@@ -1027,6 +1042,7 @@ describe('PromptBuilder', () => {
           ],
           referencedMessagesFormatted:
             '<contextual_references>Referenced content</contextual_references>',
+          emojiLegendRows: [emojiLegendRow],
         });
         const sections = vi.mocked(layoutSections).mock.calls[0][0];
 
@@ -1302,7 +1318,7 @@ describe('PromptBuilder', () => {
         expect(participants).toBeLessThan(chatLog);
       });
 
-      it('orders the volatile prefix context → facts → recent_days → memories → references → voice_anchor', () => {
+      it('orders the volatile prefix context → facts → recent_days → memories → references → emoji_legend → voice_anchor', () => {
         const guildEnvironment: DiscordEnvironment = {
           type: 'guild',
           guild: { id: 'guild-1', name: 'Test Server' },
@@ -1335,6 +1351,7 @@ describe('PromptBuilder', () => {
           },
           referencedMessagesFormatted:
             '<contextual_references>Referenced content</contextual_references>',
+          emojiLegendRows: [emojiLegendRow],
         });
 
         const contextPos = prefix.indexOf('<context>');
@@ -1342,6 +1359,7 @@ describe('PromptBuilder', () => {
         const recentDaysPos = prefix.indexOf('<recent_days');
         const memoriesPos = prefix.indexOf('<memory_archive');
         const referencesPos = prefix.indexOf('<contextual_references>');
+        const legendPos = prefix.indexOf('<emoji_legend>');
         const anchorPos = prefix.indexOf('<voice_anchor>');
 
         expect(contextPos).toBe(0);
@@ -1349,13 +1367,53 @@ describe('PromptBuilder', () => {
         expect(factsPos).toBeLessThan(recentDaysPos);
         expect(recentDaysPos).toBeLessThan(memoriesPos);
         expect(memoriesPos).toBeLessThan(referencesPos);
+        expect(referencesPos).toBeLessThan(legendPos);
         // voice_anchor renders LAST, nearest the generation point.
-        expect(referencesPos).toBeLessThan(anchorPos);
+        expect(legendPos).toBeLessThan(anchorPos);
         expect(prefix.trimEnd().endsWith('</voice_anchor>')).toBe(true);
         // Location and the roster moved to the system message; neither may
         // re-appear here, where they would churn the volatile container.
         expect(prefix).not.toContain('<location');
         expect(prefix).not.toContain('<participants>');
+      });
+
+      it('renders the emoji legend once per distinct emoji, beside the references and before the anchor', () => {
+        const rows: AssetDescriptionRow[] = [
+          {
+            ...emojiLegendRow,
+            snowflake: '1406074680338813041',
+            name: 'Sprays',
+            description: 'A spray bottle held up',
+          },
+          {
+            ...emojiLegendRow,
+            snowflake: '1306074680338813042',
+            name: 'BlobCat',
+            description: 'A cat-like blob face',
+          },
+        ];
+        const { prefix } = buildContainers({
+          referencedMessagesFormatted:
+            '<contextual_references>Referenced content</contextual_references>',
+          emojiLegendRows: rows,
+        });
+
+        expect(prefix.match(/<emoji_legend>/g)).toHaveLength(1);
+        expect(prefix).toContain('<emoji name="Sprays">A spray bottle held up</emoji>');
+        expect(prefix).toContain('<emoji name="BlobCat">A cat-like blob face</emoji>');
+        // The inline markup stays untouched — the legend ADDS captions, it
+        // does not rewrite the refs the emoji appeared in.
+        expect(prefix).toContain('<contextual_references>');
+        const legendStart = prefix.indexOf('<emoji_legend>');
+        const legendEnd = prefix.indexOf('</emoji_legend>');
+        expect(legendStart).toBeGreaterThan(prefix.indexOf('<contextual_references>'));
+        expect(legendEnd).toBeLessThan(prefix.indexOf('<voice_anchor>'));
+      });
+
+      it('omits the emoji legend entirely when no rows are passed', () => {
+        const { prefix } = buildContainers({});
+
+        expect(prefix).not.toContain('emoji_legend');
       });
 
       it('omits <recent_days> entirely when recentDaysDigest is undefined', () => {

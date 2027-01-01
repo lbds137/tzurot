@@ -72,6 +72,22 @@ export const attachmentMetadataSchema = z.object({
    */
   isSticker: z.boolean().optional(),
   /**
+   * True when this entry is a Discord CUSTOM EMOJI minted as a synthetic
+   * attachment (built from a `<a?:name:id>` ref, URL constructed on the
+   * emoji CDN path) rather than a real message attachment.
+   *
+   * Load-bearing like `isSticker` is: (1) the caption is a permanently-reusable
+   * artifact keyed by the emoji's immutable snowflake, so the describe runs
+   * instance-funded on the system key; (2) it selects the SHORT legend-caption
+   * instruction instead of the archival image-description instruction
+   * (`buildVisionMessageContent`); (3) it is what routes the durable
+   * write-through and the describe gates' durable read (`assetKind`) to a
+   * `kind: 'emoji'` row. Emoji describes are background work, not
+   * attachment-pipeline work: the trigger mints this shape directly (no
+   * enqueue, no prompt-facing placeholder).
+   */
+  isEmoji: z.boolean().optional(),
+  /**
    * True when this entry is an image Discord auto-generated as an embed/link
    * preview, minted as a synthetic attachment by `extractEmbedImages` rather
    * than uploaded by anyone.

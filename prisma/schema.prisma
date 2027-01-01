@@ -1730,9 +1730,9 @@ model UserGuildInfo {
 ///
 /// Keyed by the asset snowflake, not an attachment URL: Discord mints a new
 /// attachment id per upload while the sticker/emoji snowflake is stable for
-/// the asset's lifetime, so the key never needs invalidation. Built for both
-/// sticker and custom-emoji rows; emoji rows arrive with the emoji caption
-/// work. The store creates the row, and a later write replaces name,
+/// the asset's lifetime, so the key never needs invalidation. Both kinds are
+/// live: sticker rows come from the attachment describe chain, emoji rows
+/// from the background legend describe. The store creates the row, and a later write replaces name,
 /// description, model and tier only when its tier is at least the row's, so a
 /// row is never downgraded. No updatedAt: the table is not synced and nothing
 /// reads a modification time.

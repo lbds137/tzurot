@@ -47,6 +47,8 @@ import {
 import * as tokenCounters from './prompt/TokenCounters.js';
 import { buildSearchQuery } from './prompt/SearchQueryBuilder.js';
 import { logDetailedPromptAssembly } from './prompt/PromptLogger.js';
+import { buildEmojiLegendSection } from './context/emojiAssetLegend.js';
+import type { AssetDescriptionRow } from './multimodal/AssetDescriptionStore.js';
 
 const logger = createLogger('PromptBuilder');
 
@@ -86,6 +88,12 @@ interface BuildVolatilePrefixOptions {
   /** Distilled active facts for the `<facts>` block (empty/absent = no block). */
   facts?: FactForPrompt[];
   relevantMemories?: MemoryDocument[];
+  /**
+   * Durable captions for the window's custom emoji, newest ref first, read by
+   * ContextStep off `discord_asset_descriptions`. Absent/empty renders no
+   * `<emoji_legend>` section at all.
+   */
+  emojiLegendRows?: AssetDescriptionRow[];
 }
 
 /**
@@ -498,6 +506,15 @@ ${formatCurrentLocationLine(context.environment)}
       { id: 'recent_days', tier: 'V', render: () => recentDaysContext },
       { id: 'memory_archive', tier: 'V', render: () => memoryContext },
       { id: 'contextual_references', tier: 'V', render: () => referencesContext },
+      // Captions for the window's custom emoji — one short line per distinct
+      // emoji with a durable row, beside the chat log the markup appears in.
+      // Empty when the window carries no described emoji (layoutSections omits
+      // the section).
+      {
+        id: 'emoji_legend',
+        tier: 'V',
+        render: () => buildEmojiLegendSection(options.emojiLegendRows ?? []),
+      },
       { id: 'voice_anchor', tier: 'V', render: () => voiceAnchor },
     ];
 

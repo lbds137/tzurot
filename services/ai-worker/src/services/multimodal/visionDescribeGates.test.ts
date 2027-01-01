@@ -406,7 +406,7 @@ describe('runDescribeImageGates', () => {
     expect(mockEnterSingleFlight).not.toHaveBeenCalled();
   });
 
-  describe('durable sticker read (tier-3 fallthrough)', () => {
+  describe('durable asset read (tier-3 fallthrough: stickers and emoji)', () => {
     const stickerAttachment: AttachmentMetadata = {
       id: '123456789012345679',
       url: 'https://cdn.discordapp.com/stickers/sticker.png',
@@ -608,6 +608,61 @@ describe('runDescribeImageGates', () => {
       const findUnique = registerStoreWith(vi.fn().mockResolvedValue(durableRow));
 
       const result = await runDescribeImageGates(baseInput());
+
+      expect(findUnique).not.toHaveBeenCalled();
+      expect(result.kind).toBe('proceed');
+    });
+
+    it('an emoji attachment consults the durable store and a hit resolves with the row description', async () => {
+      const emojiAttachment: AttachmentMetadata = {
+        id: '1406074680338813041',
+        url: 'https://cdn.discordapp.com/emojis/1406074680338813041.gif',
+        name: 'spray',
+        contentType: 'image/gif',
+        isEmoji: true,
+      };
+      const emojiRow = {
+        ...durableRow,
+        snowflake: emojiAttachment.id,
+        kind: 'emoji',
+        name: 'spray',
+      };
+      const findUnique = registerStoreWith(vi.fn().mockResolvedValue(emojiRow));
+      const notifyAttribution = vi.fn();
+
+      const result = await runDescribeImageGates(
+        baseInput({
+          cacheKeyOptions: {
+            attachmentId: emojiAttachment.id,
+            url: emojiAttachment.url,
+            model: 'caller-model',
+          },
+          attachment: emojiAttachment,
+          notifyAttribution,
+        })
+      );
+
+      expect(findUnique).toHaveBeenCalledWith({ where: { snowflake: emojiAttachment.id } });
+      expect(result).toEqual({ kind: 'resolved', description: emojiRow.description });
+      expect(notifyAttribution).toHaveBeenCalledWith({ model: 'paid-model', fromCache: true });
+    });
+
+    it('an emoji with no attachment id cannot key the durable read and proceeds', async () => {
+      const noIdEmoji: AttachmentMetadata = {
+        id: undefined,
+        url: 'https://cdn.discordapp.com/emojis/1406074680338813041.gif',
+        name: 'spray',
+        contentType: 'image/gif',
+        isEmoji: true,
+      };
+      const findUnique = registerStoreWith(vi.fn().mockResolvedValue(durableRow));
+
+      const result = await runDescribeImageGates(
+        baseInput({
+          cacheKeyOptions: { url: noIdEmoji.url, model: 'caller-model' },
+          attachment: noIdEmoji,
+        })
+      );
 
       expect(findUnique).not.toHaveBeenCalled();
       expect(result.kind).toBe('proceed');

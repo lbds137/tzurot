@@ -10,6 +10,11 @@ import { isFreeModel } from '@tzurot/common-types/constants/ai';
  * everything else tier 2. The free-vs-paid split is exactly what drives the
  * free-tier cache-miss bug this fixes; split into finer tiers later if a real
  * quality ordering among paid models ever matters.
+ *
+ * These VALUES are persisted in `discord_asset_descriptions.tier`, so they
+ * must only grow over time (or be migrated along with the table): a
+ * renumbering that lowers PAID's number would let old rows outrank callers
+ * they should not.
  */
 export const VISION_MODEL_TIER = {
   FREE: 1,

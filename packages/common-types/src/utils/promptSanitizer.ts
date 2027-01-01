@@ -113,6 +113,12 @@ export const PROTECTED_TAGS = [
   // Shared-words boundary (quoted or forwarded text) in both fact extraction
   // and memory-archive recall.
   'shared_text',
+  // Emoji-legend boundaries. The legend wraps per-emoji caption text produced
+  // by a vision model from a user-shared asset, the same trust class as
+  // `image`/`image_descriptions`: a crafted caption (or a user message quoting
+  // the tag) must not close the legend section and forge structure around it.
+  'emoji_legend',
+  'emoji',
 ] as const;
 
 /**

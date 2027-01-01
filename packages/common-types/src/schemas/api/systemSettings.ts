@@ -49,6 +49,8 @@ export const SystemSettingsSchema = z.object({
   zaiFreeTierEnabled: z.boolean(),
   /** Vision-describe rasterizable stickers (instance-funded, cached per snowflake). */
   stickerVisionEnabled: z.boolean(),
+  /** Vision-caption custom emoji into the per-prompt legend (instance-funded, cached per snowflake; gates new describes only, never the legend render). */
+  emojiVisionEnabled: z.boolean(),
   /** Episodes per (channel, personality) before an extraction batch enqueues. */
   extractionBatchThreshold: z.number().int().min(1).max(50),
   /** Background-work engine (fact extraction AND roster blurbs) — switching models MUST re-run `pnpm eval:extraction` first. */

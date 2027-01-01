@@ -23,6 +23,7 @@ import type { EffectiveTier, KeyProvenance } from '../../../services/effectiveTi
 import type { ProcessedAttachment } from '../../../services/MultimodalProcessor.js';
 import type { FallbackRoute } from '../../../services/ProviderRouter.js';
 import type { QuotaFallbackCategory, QuotaFallbackInfo } from '../../../services/quotaFallback.js';
+import type { AssetDescriptionRow } from '../../../services/multimodal/AssetDescriptionStore.js';
 
 /**
  * Conversation history entry (raw format from job data)
@@ -238,6 +239,15 @@ export interface PreparedContext {
    * and both passes must see identical input.
    */
   recentDaysDigest?: string;
+  /**
+   * Durable captions for the window's distinct custom emoji, newest ref first.
+   * Read in ContextStep off `discord_asset_descriptions` (the same scan the
+   * prompt renders); undefined = the window carries no described emoji, and no
+   * legend section renders. Fetched here rather than at render time for the
+   * same reason as characterBlurbs — the volatile prefix renders twice per
+   * turn and both passes must see identical input.
+   */
+  emojiLegendRows?: AssetDescriptionRow[];
 }
 
 /**

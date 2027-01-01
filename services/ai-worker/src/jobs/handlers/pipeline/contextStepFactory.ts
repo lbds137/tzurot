@@ -17,6 +17,7 @@
 import { recordGuildMemberInfos } from '@tzurot/common-types/services/guildMemberInfoStore';
 import { type PrismaClient } from '@tzurot/common-types/services/prisma';
 import { getOrCreatePersonaResolver, getOrCreateUserService } from '@tzurot/identity';
+import type { ApiKeyResolver } from '../../../services/ApiKeyResolver.js';
 import { PrismaContextDataSource } from '../../../services/context/PrismaContextDataSource.js';
 import { ContextAssembler } from '../../../services/context/ContextAssembler.js';
 import { ContextStep } from './steps/ContextStep.js';
@@ -29,8 +30,16 @@ import { ContextStep } from './steps/ContextStep.js';
  * The data source goes to BOTH: the assembler owns the history merge, and the
  * step reads it directly for the sibling roster's generated blurbs (a lookup
  * over the assembled history, so it has no place inside assembly).
+ *
+ * `apiKeyResolver` reaches the step's background emoji-describe trigger, which
+ * resolves the system key through the same resolver the rest of the pipeline
+ * uses. Optional so tests and direct dispatch can build the step without one —
+ * the legend still renders durable rows, no describes fire.
  */
-export function buildContextStep(prisma: PrismaClient): ContextStep {
+export function buildContextStep(
+  prisma: PrismaClient,
+  apiKeyResolver?: ApiKeyResolver
+): ContextStep {
   const dataSource = new PrismaContextDataSource(prisma);
   const assembler = new ContextAssembler({
     dataSource,
@@ -43,5 +52,5 @@ export function buildContextStep(prisma: PrismaClient): ContextStep {
       record: (guildId, observations) => recordGuildMemberInfos(prisma, guildId, observations),
     },
   });
-  return new ContextStep(assembler, dataSource);
+  return new ContextStep(assembler, dataSource, apiKeyResolver);
 }
