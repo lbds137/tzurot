@@ -10,7 +10,9 @@
  * checks out and dynamically imports `services/ai-worker/src/` from `<git-ref>`,
  * while workspace packages (`@tzurot/common-types`, `@tzurot/identity`, etc.)
  * resolve via symlinked `node_modules` / `dist` from the main checkout's `HEAD`
- * (recorded in `rebuildMeta.workspacePackagesCommit`).
+ * (recorded in `rebuildMeta.workspacePackagesCommit`; that SHA is the main
+ * tree's committed state only — uncommitted edits and unbuilt `dist` are not
+ * captured, so a clean, freshly built main tree is assumed).
  *
  * Output is LOCAL-ONLY (`reports/`, mode 0700 dir / 0600 file). Never targets
  * production. Never prints prompt content or user IDs.
