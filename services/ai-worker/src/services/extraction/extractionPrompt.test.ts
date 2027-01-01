@@ -180,6 +180,10 @@ describe('buildExtractionPrompt', () => {
     );
     expect(prompt).toContain('A name the user rejected or ignored is NOT a form of address.');
     expect(prompt).toContain('"{assistant} promised to teach {user} to bake bread"');
+    expect(prompt).toContain(
+      '"{assistant} and {user} share a running joke about the cursed garden gnome"'
+    );
+    expect(prompt).toContain('it must survive to be honored or kept consistent');
     expect(prompt).toContain('Keep the literal "{assistant}" placeholder as the subject.');
     expect(prompt).toContain('"commitment:promise"');
     expect(prompt).toContain('ALWAYS "commitment:address"');
