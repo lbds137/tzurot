@@ -1,11 +1,14 @@
 ---
 id: TASK-2037
-title: >-
-  digestDryRun script has no unit test
-status: To Do
-assignee: []
+title: digestDryRun script has no unit test
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2027-01-01T05:18:47Z'
-updated_date: '2027-01-01T05:18:47Z'
+updated_date: '2027-01-01T19:20:51Z'
+field_updated_at:
+  status: '2027-01-01T19:20:51.734Z'
+  assignee: '2027-01-01T19:20:51.734Z'
 labels:
   - area:ai-worker
   - size:S
@@ -13,6 +16,10 @@ labels:
 dependencies: []
 priority: low
 ordinal: 1994000
+workflow_history:
+  - at: '2027-01-01T19:20:51Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
