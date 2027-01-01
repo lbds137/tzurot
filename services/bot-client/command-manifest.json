@@ -1196,11 +1196,13 @@
       "handlers": {
         "execute": true,
         "autocomplete": true,
-        "selectMenu": false,
+        "selectMenu": true,
         "button": true,
         "modal": true
       },
-      "componentPrefixes": [],
+      "componentPrefixes": [
+        "history-browse"
+      ],
       "data": {
         "options": [
           {
@@ -1263,6 +1265,20 @@
                 "name": "persona",
                 "description": "Which persona (defaults to your active persona)",
                 "required": false
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "name": "browse",
+            "description": "Browse your conversation history with this character in this channel",
+            "options": [
+              {
+                "autocomplete": true,
+                "type": 3,
+                "name": "character",
+                "description": "Which character",
+                "required": true
               }
             ]
           },

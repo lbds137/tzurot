@@ -1939,6 +1939,46 @@ export class UserClient {
   /**
    * @safeRead Server-side has no observable mutation — safe to cache client-side.
    */
+  async listHistory(options: { personalitySlug: string; channelId: string; personaId?: string; limit?: string; offset?: string }): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.listHistory.output>>> {
+    const fullPath = '/api/user/history/list' + buildQueryString([['personalitySlug', options.personalitySlug], ['channelId', options.channelId], ['personaId', options.personaId], ['limit', options.limit], ['offset', options.offset]]);
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'GET',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      outputSchema: ROUTE_MANIFEST.listHistory.output,
+    });
+  }
+
+  /**
+   * @safeRead Server-side has no observable mutation — safe to cache client-side.
+   */
+  async getHistoryRow(rowId: string, options: { personalitySlug: string; channelId: string; personaId?: string }): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getHistoryRow.output>>> {
+    const fullPath = `/api/user/history/rows/${encodeURIComponent(rowId)}` + buildQueryString([['personalitySlug', options.personalitySlug], ['channelId', options.channelId], ['personaId', options.personaId]]);
+    return callGateway({
+      baseUrl: this.baseUrl,
+      serviceSecret: this.serviceSecret,
+      method: 'GET',
+      path: fullPath,
+      headers: {
+        'X-User-Id': this.actor,
+        'X-User-Username': encodeURIComponent(this.user.username),
+        'X-User-DisplayName': encodeURIComponent(this.user.displayName),
+        'X-User-Is-Bot': String(this.user.isBot),
+      },
+      outputSchema: ROUTE_MANIFEST.getHistoryRow.output,
+    });
+  }
+
+  /**
+   * @safeRead Server-side has no observable mutation — safe to cache client-side.
+   */
   async getStats(options: { personalityId: string }): Promise<GatewayResult<z.infer<typeof ROUTE_MANIFEST.getStats.output>>> {
     const fullPath = '/api/user/memory/stats' + buildQueryString([['personalityId', options.personalityId]]);
     return callGateway({

@@ -1178,6 +1178,20 @@
       ]
     },
     {
+      "id": "client:api-gateway:getHistoryRow",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "GET /history/rows/:rowId",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
       "id": "client:api-gateway:getHistoryStats",
       "kind": "http-route",
       "producer": "client",
@@ -1673,6 +1687,20 @@
       "producer": "client",
       "consumer": "api-gateway",
       "schemaRef": "GET /tts-config",
+      "mechanism": "route-conformance",
+      "requiredTiers": [
+        "component"
+      ],
+      "actualTiers": [
+        "component"
+      ]
+    },
+    {
+      "id": "client:api-gateway:listHistory",
+      "kind": "http-route",
+      "producer": "client",
+      "consumer": "api-gateway",
+      "schemaRef": "GET /history/list",
       "mechanism": "route-conformance",
       "requiredTiers": [
         "component"

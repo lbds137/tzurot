@@ -6,6 +6,7 @@
  * - /history clear <character> - Soft reset conversation context
  * - /history undo <character> - Restore cleared context
  * - /history stats <character> - View conversation statistics
+ * - /history browse <character> - Browse the channel's visible conversation history
  * - /history purge <character> - Permanently delete conversation history
  */
 
@@ -15,11 +16,13 @@ import {
   type AutocompleteInteraction,
   type ButtonInteraction,
   type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
 } from 'discord.js';
 import { SELECTOR_DESCRIPTION } from '@tzurot/common-types/constants/uxVocabulary';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { defineCommand } from '../../utils/defineCommand.js';
 import { createSubcommandContextRouter } from '../../utils/subcommandContextRouter.js';
+import { ackUpdate } from '../../ux/render/reply.js';
 import type {
   SafeCommandContext,
   DeferredCommandContext,
@@ -27,6 +30,16 @@ import type {
 import { handleClear } from './clear.js';
 import { handleUndo } from './undo.js';
 import { handleStats } from './stats.js';
+import {
+  handleBrowse,
+  HISTORY_BROWSE_PREFIX,
+  isHistoryBrowsePagination,
+  isHistoryBrowseSelect,
+  isHistoryBrowseBack,
+  handleHistoryBrowsePagination,
+  handleHistoryBrowseSelect,
+  handleHistoryBrowseBack,
+} from './browse.js';
 import {
   handlePurgeHistory,
   parsePurgeSlugFromFooter,
@@ -62,6 +75,7 @@ const historyRouter = createSubcommandContextRouter(
     clear: handleClear,
     undo: handleUndo,
     stats: handleStats,
+    browse: handleBrowse,
     purge: handlePurgeHistory,
   },
   { logger, logPrefix: '[History]' }
@@ -240,10 +254,23 @@ async function handlePurgeConfirm(
 
 /**
  * Handle button interactions for history command
- * Routes destructive confirmation buttons
+ * Routes browse buttons (pagination + detail back) first, then destructive
+ * confirmation buttons. The browse branch is additive: `history-browse::…`
+ * ids carry their own component prefix, so they never match the destructive
+ * `history::destructive::…` family — the ordering just keeps the read
+ * non-destructive-first.
  */
 async function handleButton(interaction: ButtonInteraction): Promise<void> {
   const customId = interaction.customId;
+
+  if (isHistoryBrowsePagination(customId)) {
+    await handleHistoryBrowsePagination(interaction);
+    return;
+  }
+  if (isHistoryBrowseBack(customId)) {
+    await handleHistoryBrowseBack(interaction);
+    return;
+  }
 
   if (DestructiveCustomIds.isDestructive(customId)) {
     const parsed = DestructiveCustomIds.parse(customId);
@@ -265,6 +292,22 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
   }
 
   logger.warn({ customId }, 'Unknown button customId');
+}
+
+/**
+ * Handle select menu interactions for history command.
+ * Ack-first (the router's only await precedes any session lookup), then
+ * branch on the browse row select.
+ */
+async function handleSelectMenu(interaction: StringSelectMenuInteraction): Promise<void> {
+  await ackUpdate(interaction);
+
+  if (isHistoryBrowseSelect(interaction.customId)) {
+    await handleHistoryBrowseSelect(interaction);
+    return;
+  }
+
+  logger.warn({ customId: interaction.customId }, 'Unknown select menu customId');
 }
 
 /**
@@ -338,6 +381,18 @@ export default defineCommand({
     )
     .addSubcommand(subcommand =>
       subcommand
+        .setName('browse')
+        .setDescription('Browse your conversation history with this character in this channel')
+        .addStringOption(option =>
+          option
+            .setName('character')
+            .setDescription(SELECTOR_DESCRIPTION.character)
+            .setRequired(true)
+            .setAutocomplete(true)
+        )
+    )
+    .addSubcommand(subcommand =>
+      subcommand
         // Literal string (the wire token HISTORY_PURGE_OPERATION is a
         // different, namespaced value) — also required because the
         // generate:command-types parser's static analysis only tracks
@@ -366,4 +421,6 @@ export default defineCommand({
   autocomplete,
   handleModal,
   handleButton,
+  handleSelectMenu,
+  componentPrefixes: [HISTORY_BROWSE_PREFIX],
 });
