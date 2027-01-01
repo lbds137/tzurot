@@ -24,3 +24,11 @@ What: call `resolveEffectiveContextWindow(personality)` in `buildSingleRebuiltTu
 
 Acceptance: a rebuilt turn with an oversized history uses the clamped budget (test pins the number), or the exclusion is documented where the mode contract lives.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Grounding corrections (2027-01-01): the card's two cites drifted. `buildSingleRebuiltTurn` lives in the CLI/DB bridge script (scripts/rebuildPromptSample.ts:271), not the engine file named here — the actual budget site is the engine's `computeHistoryBudget` (promptRebuild.ts:207-253), reached through `rebuildTurnPrompt`; the script inherits the fix. `DEV_SYNC_EXCLUSIONS` does not exist anywhere in the repo; the disclosure lives in the computeHistoryBudget docstring instead.
+
+Landed shape (PR branch fix/prompt-rebuild-window-clamp): `clampContextWindow(configured, getZaiCodingPlanContextLength(personality.model))` — production's exact clamp for every z.ai-catalog model (both resolver paths end at the pure catalog helper); the OpenRouter-cache arm is NOT mirrored (live Redis read, values drift → nondeterministic rebuilds) and is disclosed in the docstring, with `historyBudgetTokens` as the caller's lever. Three tests pin: the clamp mirror (glm-5 at 400k configured == 200k), the unclamped unknown-model boundary, and the override precedence.
+<!-- SECTION:NOTES:END -->
