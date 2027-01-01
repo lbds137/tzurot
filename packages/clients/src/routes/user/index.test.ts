@@ -19,6 +19,7 @@ import {
   userFactRoutes,
   userConfigOverrideRoutes,
   userDiagnosticRoutes,
+  userHistoryBrowseRoutes,
 } from './index.js';
 import type { AnyRouteDef } from '../types.js';
 
@@ -135,7 +136,8 @@ describe('user route manifest', () => {
         Object.keys(userMemoryRoutes).length +
         Object.keys(userFactRoutes).length +
         Object.keys(userConfigOverrideRoutes).length +
-        Object.keys(userDiagnosticRoutes).length
+        Object.keys(userDiagnosticRoutes).length +
+        Object.keys(userHistoryBrowseRoutes).length
     );
   });
 });

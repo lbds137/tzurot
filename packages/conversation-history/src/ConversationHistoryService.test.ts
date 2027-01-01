@@ -1937,4 +1937,287 @@ describe('ConversationHistoryService - Token Count Caching', () => {
       expect(meta.degraded).toBe(true);
     });
   });
+
+  describe('browse reads (listChannelHistory + getHistoryRow)', () => {
+    const BROWSE_SELECT = {
+      id: true,
+      role: true,
+      content: true,
+      createdAt: true,
+      messageMetadata: true,
+      persona: { select: { name: true, preferredName: true } },
+      personality: { select: { name: true } },
+    };
+
+    const rawUserRow = {
+      id: 'row-user-1',
+      role: 'user',
+      content: 'Hello character',
+      createdAt: new Date('2026-01-15T10:00:00Z'),
+      messageMetadata: null,
+      persona: { name: 'Persona Name', preferredName: null },
+      personality: { name: 'Lilith' },
+    };
+
+    const rawAssistantRow = {
+      id: 'row-assistant-1',
+      role: 'assistant',
+      content: 'Hello human',
+      createdAt: new Date('2026-01-15T10:01:00Z'),
+      messageMetadata: null,
+      persona: { name: 'Persona Name', preferredName: null },
+      personality: { name: 'Lilith' },
+    };
+
+    describe('listChannelHistory', () => {
+      it('shares ONE where object between the count and the fetch', async () => {
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(2);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+          rawAssistantRow,
+          rawUserRow,
+        ]);
+
+        await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 0,
+          personaId: 'persona-789',
+        });
+
+        const countCall = mockPrismaClient.conversationHistory.count.mock.calls[0][0];
+        const fetchCall = mockPrismaClient.conversationHistory.findMany.mock.calls[0][0];
+        // The seam under test: count and fetch describe the same row set. A
+        // drifted copy would count one set and page another, undetected.
+        expect(fetchCall.where).toEqual(countCall.where);
+        expect(fetchCall.select).toEqual(BROWSE_SELECT);
+        expect(fetchCall.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
+      });
+
+      it('pins the visible-row predicate: deletedAt null, visible roles only, channel + personality + persona scope', async () => {
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(0);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+
+        await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 0,
+          personaId: 'persona-789',
+        });
+
+        const where = mockPrismaClient.conversationHistory.count.mock.calls[0][0].where;
+        expect(where).toEqual({
+          channelId: 'channel-123',
+          deletedAt: null,
+          personalityId: 'personality-456',
+          personaId: 'persona-789',
+          role: { in: ['user', 'assistant'] },
+        });
+      });
+
+      it('scopes to the caller: two personas in one channel — A sees only their own turns and the replies to them', async () => {
+        // One channel, two personas. B's stored rows (their turn, the reply to
+        // it, and one of B's incognito turns) are present in the store; A's
+        // personaId in the where keeps them out. The mocked Prisma hands back
+        // what a DB honoring that where would return — the where-object
+        // assertion below is the seam proof; this test's row/total assertions
+        // pin the shape the caller receives.
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(2);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+          rawAssistantRow, // reply to A's turn (stored personaId: A)
+          rawUserRow, // A's own turn
+        ]);
+
+        const { rows, total } = await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 0,
+          personaId: 'persona-A',
+        });
+
+        const where = mockPrismaClient.conversationHistory.count.mock.calls[0][0].where;
+        expect(where.personaId).toBe('persona-A');
+        expect(rows.map(r => r.id)).toEqual(['row-assistant-1', 'row-user-1']);
+        expect(total).toBe(2);
+      });
+
+      it('excludes the epoch with `gt` (the epoch boundary is the stats parity), not `gte`', async () => {
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(0);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([]);
+
+        const epoch = new Date('2026-01-01T00:00:00Z');
+        await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 0,
+          contextEpoch: epoch,
+          personaId: 'persona-789',
+        });
+
+        const where = mockPrismaClient.conversationHistory.count.mock.calls[0][0].where;
+        expect(where.createdAt).toEqual({ gt: epoch });
+      });
+
+      it('pages with skip/take and maps rows newest first', async () => {
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(25);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+          rawAssistantRow,
+          rawUserRow,
+        ]);
+
+        const { rows, total } = await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 20,
+          personaId: 'persona-789',
+        });
+
+        const fetchCall = mockPrismaClient.conversationHistory.findMany.mock.calls[0][0];
+        expect(fetchCall.skip).toBe(20);
+        expect(fetchCall.take).toBe(10);
+        expect(total).toBe(25);
+        expect(rows).toHaveLength(2);
+        expect(rows[0].id).toBe('row-assistant-1');
+      });
+
+      it('attributes speakers: user rows carry the persona name, assistant rows the CHARACTER name', async () => {
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(2);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+          rawAssistantRow,
+          rawUserRow,
+        ]);
+
+        const { rows } = await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 0,
+          personaId: 'persona-789',
+        });
+
+        const assistant = rows.find(r => r.role === 'assistant');
+        const user = rows.find(r => r.role === 'user');
+        // personaId rides BOTH roles (it is the invoker's), so attribution
+        // must come from the role, not the persona relation.
+        expect(assistant?.speakerName).toBe('Lilith');
+        expect(user?.speakerName).toBe('Persona Name');
+      });
+
+      it('prefers the persona preferredName for user rows, falling back to name then "You"', async () => {
+        mockPrismaClient.conversationHistory.count.mockResolvedValue(3);
+        mockPrismaClient.conversationHistory.findMany.mockResolvedValue([
+          { ...rawUserRow, persona: { name: 'Fallback', preferredName: 'Lila' } },
+          { ...rawUserRow, id: 'row-user-2', persona: { name: 'Fallback', preferredName: null } },
+          {
+            ...rawUserRow,
+            id: 'row-user-3',
+            persona: { name: null, preferredName: null },
+            personality: { name: null },
+          },
+        ]);
+
+        const { rows } = await service.listChannelHistory('channel-123', 'personality-456', {
+          limit: 10,
+          offset: 0,
+          personaId: 'persona-789',
+        });
+
+        expect(rows[0].speakerName).toBe('Lila');
+        expect(rows[1].speakerName).toBe('Fallback');
+        expect(rows[2].speakerName).toBe('You');
+      });
+    });
+
+    describe('getHistoryRow', () => {
+      it('scopes the lookup by row id AND channel AND personality AND persona, with deletedAt null and visible roles', async () => {
+        mockPrismaClient.conversationHistory.findFirst.mockResolvedValue(rawAssistantRow);
+
+        await service.getHistoryRow('row-assistant-1', {
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          personaId: 'persona-789',
+        });
+
+        expect(mockPrismaClient.conversationHistory.findFirst).toHaveBeenCalledWith({
+          where: {
+            id: 'row-assistant-1',
+            channelId: 'channel-123',
+            deletedAt: null,
+            personalityId: 'personality-456',
+            personaId: 'persona-789',
+            role: { in: ['user', 'assistant'] },
+          },
+          select: BROWSE_SELECT,
+        });
+      });
+
+      it("another user's row id under this caller's persona scope matches nothing (existence-hiding)", async () => {
+        mockPrismaClient.conversationHistory.findFirst.mockResolvedValue(null);
+
+        const row = await service.getHistoryRow('row-of-B', {
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          personaId: 'persona-A',
+        });
+
+        // A real DB filters B's row out via the personaId in the where (the
+        // seam assertion above pins it); the null → 404 collapse is the
+        // route's contract.
+        const where = mockPrismaClient.conversationHistory.findFirst.mock.calls[0][0].where;
+        expect(where.personaId).toBe('persona-A');
+        expect(row).toBeNull();
+      });
+
+      it('hides a row sitting exactly on the epoch with `gt`', async () => {
+        mockPrismaClient.conversationHistory.findFirst.mockResolvedValue(rawAssistantRow);
+
+        const epoch = new Date('2026-01-01T00:00:00Z');
+        await service.getHistoryRow('row-assistant-1', {
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          personaId: 'persona-789',
+          contextEpoch: epoch,
+        });
+
+        const where = mockPrismaClient.conversationHistory.findFirst.mock.calls[0][0].where;
+        expect(where.createdAt).toEqual({ gt: epoch });
+      });
+
+      it('omits the createdAt bound entirely when no epoch is given', async () => {
+        mockPrismaClient.conversationHistory.findFirst.mockResolvedValue(rawAssistantRow);
+
+        await service.getHistoryRow('row-assistant-1', {
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          personaId: 'persona-789',
+        });
+
+        const where = mockPrismaClient.conversationHistory.findFirst.mock.calls[0][0].where;
+        expect(where.createdAt).toBeUndefined();
+      });
+
+      it('returns null when no row matches (existence-hiding)', async () => {
+        mockPrismaClient.conversationHistory.findFirst.mockResolvedValue(null);
+
+        const row = await service.getHistoryRow('missing-row', {
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          personaId: 'persona-789',
+        });
+
+        expect(row).toBeNull();
+      });
+
+      it('maps a matched assistant row to the CHARACTER speaker', async () => {
+        mockPrismaClient.conversationHistory.findFirst.mockResolvedValue(rawAssistantRow);
+
+        const row = await service.getHistoryRow('row-assistant-1', {
+          channelId: 'channel-123',
+          personalityId: 'personality-456',
+          personaId: 'persona-789',
+        });
+
+        expect(row).toEqual({
+          id: 'row-assistant-1',
+          role: 'assistant',
+          content: 'Hello human',
+          createdAt: rawAssistantRow.createdAt,
+          speakerName: 'Lilith',
+          incognito: false,
+        });
+      });
+    });
+  });
 });

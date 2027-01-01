@@ -6,7 +6,8 @@
  *   - configs.ts: timezone, LLM/TTS config + overrides, model override, STT override
  *   - ownership.ts: personality, persona, persona-override CRUD
  *   - resources.ts: channel, wallet, voice resolution, voices CRUD,
- *     usage, NSFW, history
+ *     usage, NSFW, history (write-side + stats)
+ *   - history.ts: history-browse reads (list + single row)
  *   - memory.ts: memory CRUD + incognito mode
  *   - config-overrides.ts: user-tier + personality-tier config cascade overrides
  *   - diagnostics.ts: /diagnostic/* GETs (acceptsSubject for owner inspection)
@@ -28,6 +29,7 @@ import { userFeedbackRoutes } from './feedback.js';
 import { userConfigRoutes } from './configs.js';
 import { userOwnershipRoutes } from './ownership.js';
 import { userResourceRoutes } from './resources.js';
+import { userHistoryBrowseRoutes } from './history.js';
 import { userMemoryRoutes } from './memory.js';
 import { userFactRoutes } from './facts.js';
 import { userConfigOverrideRoutes } from './config-overrides.js';
@@ -39,6 +41,7 @@ export const userRoutes = {
   ...userConfigRoutes,
   ...userOwnershipRoutes,
   ...userResourceRoutes,
+  ...userHistoryBrowseRoutes,
   ...userMemoryRoutes,
   ...userFactRoutes,
   ...userConfigOverrideRoutes,
@@ -52,6 +55,7 @@ export {
   userConfigRoutes,
   userOwnershipRoutes,
   userResourceRoutes,
+  userHistoryBrowseRoutes,
   userMemoryRoutes,
   userFactRoutes,
   userConfigOverrideRoutes,
