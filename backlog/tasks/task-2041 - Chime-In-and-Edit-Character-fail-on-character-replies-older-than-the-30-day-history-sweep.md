@@ -3,12 +3,15 @@ id: TASK-2041
 title: >-
   Chime In and Edit Character fail on character replies older than the 30-day
   history sweep
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2027-01-01T19:36:44Z'
-updated_date: '2027-01-01T19:39:50Z'
+updated_date: '2027-01-01T23:33:08Z'
 field_updated_at:
   content: '2027-01-01T19:39:50.380Z'
+  status: '2027-01-01T23:33:08.724Z'
+  assignee: '2027-01-01T23:33:08.725Z'
 labels:
   - area:bot-client
   - size:M
@@ -20,6 +23,9 @@ ordinal: 1998000
 workflow_history:
   - at: '2027-01-01T19:36:47Z'
     status: To Do
+  - at: '2027-01-01T23:33:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
