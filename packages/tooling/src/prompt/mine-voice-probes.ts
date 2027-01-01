@@ -265,12 +265,29 @@ function toHistoryEntry(row: WindowRow): VoiceProbeHistoryEntry {
   };
 }
 
+/** The rejection gates of {@link tryBuildProbe}, in validation order. */
+type ProbeGateName =
+  'short-window' | 'trigger-not-user' | 'non-owner-persona' | 'no-trace-row' | 'missing-anchor-row';
+
+type ProbeBuildResult = { ok: true; probe: VoiceProbe } | { ok: false; gate: ProbeGateName };
+
+/** Fixed iteration order for the stderr rejection report (deterministic output). */
+const PROBE_GATE_ORDER: ProbeGateName[] = [
+  'short-window',
+  'trigger-not-user',
+  'non-owner-persona',
+  'no-trace-row',
+  'missing-anchor-row',
+];
+
 /**
  * Validate one anchor candidate into a probe: the window must be full (depth+1
  * rows), the immediately-preceding row must be the triggering USER turn, and —
  * the privacy gate — every row's persona must belong to the owner. Assistant
  * rows carry the persona being replied to, so the ownership check covers both
- * roles uniformly. A window holding any no-trace row is rejected whole.
+ * roles uniformly. A window holding any no-trace row is rejected whole. A
+ * rejection names its gate ({@link ProbeGateName}) instead of hiding as null,
+ * so the caller can count how many windows each gate ate.
  */
 async function tryBuildProbe(
   prisma: PrismaClient,
@@ -278,19 +295,19 @@ async function tryBuildProbe(
   depth: number,
   personality: PersonalityPick,
   ownerPersonaIds: Set<string>
-): Promise<VoiceProbe | null> {
+): Promise<ProbeBuildResult> {
   const windowRows = await fetchWindowRows(prisma, anchor, depth);
   if (windowRows.length < depth + 1) {
-    return null;
+    return { ok: false, gate: 'short-window' };
   }
   if (windowRows[0].role !== 'user') {
-    return null;
+    return { ok: false, gate: 'trigger-not-user' };
   }
   if (windowRows.some(row => !ownerPersonaIds.has(row.persona_id))) {
-    return null;
+    return { ok: false, gate: 'non-owner-persona' };
   }
   if (windowRows.some(row => leavesNoTrace(row.message_metadata))) {
-    return null;
+    return { ok: false, gate: 'no-trace-row' };
   }
   const anchorRows = await prisma.$queryRaw<AnchorRow[]>`
     SELECT id, content, guild_id, created_at
@@ -299,57 +316,67 @@ async function tryBuildProbe(
   `;
   const anchorRow = anchorRows[0];
   if (anchorRow === undefined) {
-    return null;
+    return { ok: false, gate: 'missing-anchor-row' };
   }
   const trigger = toHistoryEntry(windowRows[0]);
   const priorHistory = windowRows.slice(1).reverse().map(toHistoryEntry);
   return {
-    probeId: anchor.id,
-    depth,
-    channelId: anchor.channelId,
-    guildId: anchorRow.guild_id,
-    personality: {
-      id: personality.id,
-      slug: personality.slug,
-      name: personality.name,
-      protocolFormat: personality.protocolFormat,
-    },
-    trigger,
-    priorHistory,
-    referenceReply: {
-      id: anchorRow.id,
-      content: anchorRow.content,
-      createdAt: new Date(anchorRow.created_at).toISOString(),
+    ok: true,
+    probe: {
+      probeId: anchor.id,
+      depth,
+      channelId: anchor.channelId,
+      guildId: anchorRow.guild_id,
+      personality: {
+        id: personality.id,
+        slug: personality.slug,
+        name: personality.name,
+        protocolFormat: personality.protocolFormat,
+      },
+      trigger,
+      priorHistory,
+      referenceReply: {
+        id: anchorRow.id,
+        content: anchorRow.content,
+        createdAt: new Date(anchorRow.created_at).toISOString(),
+      },
     },
   };
 }
 
-/** Fill each depth stratum with the first candidate that validates. */
+/** Fill each depth stratum with the first candidate that validates. Counts
+ * rejected anchors per gate across the strata's candidate lists. */
 async function collectProbesForPersonality(
   prisma: PrismaClient,
   personality: PersonalityPick,
   anchors: AnchorCandidate[],
   depths: number[],
   ownerPersonaIds: Set<string>
-): Promise<{ probes: VoiceProbe[]; unfilled: number[] }> {
+): Promise<{
+  probes: VoiceProbe[];
+  unfilled: number[];
+  gateDrops: Partial<Record<ProbeGateName, number>>;
+}> {
   const strata = assignDepthStrata(anchors, depths, STRATUM_OVER_SAMPLE, pickEvenlySpaced);
   const probes: VoiceProbe[] = [];
   const unfilled: number[] = [];
+  const gateDrops: Partial<Record<ProbeGateName, number>> = {};
   for (const depth of depths) {
     let filled = false;
     for (const anchor of strata.get(depth) ?? []) {
-      const probe = await tryBuildProbe(prisma, anchor, depth, personality, ownerPersonaIds);
-      if (probe !== null) {
-        probes.push(probe);
+      const result = await tryBuildProbe(prisma, anchor, depth, personality, ownerPersonaIds);
+      if (result.ok) {
+        probes.push(result.probe);
         filled = true;
         break;
       }
+      gateDrops[result.gate] = (gateDrops[result.gate] ?? 0) + 1;
     }
     if (!filled) {
       unfilled.push(depth);
     }
   }
-  return { probes, unfilled };
+  return { probes, unfilled, gateDrops };
 }
 
 /** Resolve the personality set: explicit slugs (hard-error on unknowns) or the
@@ -411,6 +438,7 @@ export async function mineVoiceProbes(options: MineVoiceProbesOptions): Promise<
     }
 
     const probes: VoiceProbe[] = [];
+    const gateDrops: Partial<Record<ProbeGateName, number>> = {};
     for (const personality of picked) {
       const anchors = await fetchAnchorCandidates(prisma, personality.id, cutoff, ownerPersonaIds);
       const collected = await collectProbesForPersonality(
@@ -421,12 +449,28 @@ export async function mineVoiceProbes(options: MineVoiceProbesOptions): Promise<
         ownerPersonaIds
       );
       probes.push(...collected.probes);
+      for (const gate of PROBE_GATE_ORDER) {
+        gateDrops[gate] = (gateDrops[gate] ?? 0) + (collected.gateDrops[gate] ?? 0);
+      }
       const unfilledNote =
         collected.unfilled.length > 0 ? ` (unfilled depths: ${collected.unfilled.join(', ')})` : '';
       console.log(
         `${personality.slug} [${personality.protocolFormat}] ` +
           `activity=${personality.assistantTurns}: ${collected.probes.length}/${depths.length} probes${unfilledNote}`
       );
+    }
+
+    // Rejection report goes to STDERR (stdout stays operator/JSON-adjacent).
+    // Counts and gate names only — never window text (privacy scope above).
+    const totalDropped = PROBE_GATE_ORDER.reduce((sum, gate) => sum + (gateDrops[gate] ?? 0), 0);
+    for (const gate of PROBE_GATE_ORDER) {
+      const count = gateDrops[gate] ?? 0;
+      if (count > 0) {
+        console.error(`mine-voice-probes: dropped ${count} window(s) at gate ${gate}`);
+      }
+    }
+    if (totalDropped > 0) {
+      console.error(`mine-voice-probes: dropped ${totalDropped} window(s)`);
     }
 
     const file: VoiceProbeFile = {
