@@ -26,6 +26,7 @@ import type { SummonAnonymity } from '@tzurot/common-types/types/summon-anonymit
 import type { StructuredHistoryEntry } from '../jobs/utils/conversationTypes.js';
 import type { HeaderIdTagMap } from '../jobs/utils/participantUtils.js';
 import type { EffectiveTier, KeyProvenance } from './effectiveTier.js';
+import type { AssetDescriptionRow } from './multimodal/AssetDescriptionStore.js';
 import type { ProcessedAttachment } from './MultimodalProcessor.js';
 import type { SectionDescription } from './prompt/sections.js';
 
@@ -219,6 +220,9 @@ export interface ConversationContext {
   /** The pair's recent-days digest text, when the render gate passed. Rendered
    *  as its own volatile-prefix section; undefined omits it. */
   recentDaysDigest?: string;
+  /** Durable captions for the window's distinct custom emoji, newest ref
+   *  first (see PreparedContext); undefined omits the legend section. */
+  emojiLegendRows?: AssetDescriptionRow[];
   rawConversationHistory?: StructuredHistoryEntry[];
   oldestHistoryTimestamp?: number;
   /** Oldest timestamp over refs + cross-channel only (see PreparedContext). */

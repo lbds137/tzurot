@@ -95,5 +95,6 @@ export function buildConversationContext(
     crossChannelHistory: preparedContext.crossChannelHistory,
     characterBlurbs: preparedContext.characterBlurbs,
     recentDaysDigest: preparedContext.recentDaysDigest,
+    emojiLegendRows: preparedContext.emojiLegendRows,
   };
 }

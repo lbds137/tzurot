@@ -257,7 +257,7 @@ export class LLMGenerationHandler {
       // Handler (and thus this pipeline) is constructed once at worker
       // startup — the data source, assembler, and their wrapped services are
       // constructed once here, not re-allocated per job.
-      buildContextStep(prisma),
+      buildContextStep(prisma, apiKeyResolver),
       new GenerationStep(ragService, prisma, embeddingService, quotaFallbackDeps, {
         freeTierQuota: freeTierRequestQuota,
         onZaiFreeTierFailure: zaiFreeTierFailureReactor,

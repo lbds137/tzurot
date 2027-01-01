@@ -9,7 +9,7 @@
  * (which the bot no longer ships).
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Job } from 'bullmq';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 import { JobType } from '@tzurot/common-types/constants/queue';
@@ -21,21 +21,34 @@ import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/disc
 import type { GenerationContext, ResolvedConfig } from '../types.js';
 
 // Use vi.hoisted to create mock functions before they're used in vi.mock
-const { mockExtractParticipants, mockTranscribeAudio, mockLogger, settingsState } = vi.hoisted(
-  () => ({
-    mockExtractParticipants: vi.fn(),
-    mockTranscribeAudio: vi.fn(),
-    // Module-level mock logger so tests can assert call shape on warn/info
-    mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-    settingsState: {
-      rosterBlurbEnabled: false,
-      recentDaysDigestEnabled: false,
-      recentDaysDigestForEveryone: false,
-      recentDaysDigestPersonalities: [] as string[],
-      characterMemorySwitches: {} as Record<string, { recap?: 'on' | 'off' }>,
-    },
-  })
-);
+const {
+  mockExtractParticipants,
+  mockTranscribeAudio,
+  mockLogger,
+  settingsState,
+  mockEmojiDescribeWithFallback,
+  mockEmojiHasCachedFailure,
+  mockEmojiAssetStore,
+} = vi.hoisted(() => ({
+  mockExtractParticipants: vi.fn(),
+  mockTranscribeAudio: vi.fn(),
+  // Module-level mock logger so tests can assert call shape on warn/info
+  mockLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  settingsState: {
+    rosterBlurbEnabled: false,
+    recentDaysDigestEnabled: false,
+    recentDaysDigestForEveryone: false,
+    recentDaysDigestPersonalities: [] as string[],
+    characterMemorySwitches: {} as Record<string, { recap?: 'on' | 'off' }>,
+    emojiVisionEnabled: true,
+  },
+  // The emoji-legend describe seam (the fallback-chain entry) and its two
+  // collaborators, mocked so the hook tests can run the REAL trigger while
+  // faking only the model boundary.
+  mockEmojiDescribeWithFallback: vi.fn(),
+  mockEmojiHasCachedFailure: vi.fn(),
+  mockEmojiAssetStore: { getManyBySnowflakes: vi.fn().mockResolvedValue([]) },
+}));
 
 // Mock common-types logger — use the hoisted mockLogger so tests can inspect
 // log calls for race-window telemetry assertions.
@@ -65,6 +78,24 @@ vi.mock('@tzurot/common-types/services/SystemSettingsService', () => ({
   getSystemSetting: (key: string) =>
     key in settingsState ? settingsState[key as keyof typeof settingsState] : undefined,
 }));
+
+// The emoji-legend collaborator modules, overridden on top of their actual
+// implementations so the rest of the import graph stays real.
+vi.mock('../../../../services/multimodal/AssetDescriptionStore.js', async importOriginal => {
+  const actual =
+    await importOriginal<
+      typeof import('../../../../services/multimodal/AssetDescriptionStore.js')
+    >();
+  return { ...actual, getAssetDescriptionStore: () => mockEmojiAssetStore };
+});
+vi.mock('../../../../services/multimodal/describeImageWithFallback.js', () => ({
+  describeImageWithFallback: mockEmojiDescribeWithFallback,
+}));
+vi.mock('../../../../services/multimodal/visionDescribeGates.js', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../../../services/multimodal/visionDescribeGates.js')>();
+  return { ...actual, hasHonouredCachedFailure: mockEmojiHasCachedFailure };
+});
 
 const TEST_PERSONALITY: LoadedPersonality = {
   id: 'personality-123',
@@ -1666,5 +1697,210 @@ describe('ContextStep recent-days digest', () => {
     const prepared = await run(new ContextStep({ assembleCore } as never));
 
     expect(prepared?.recentDaysDigest).toBeUndefined();
+  });
+
+  describe('emoji legend hydration', () => {
+    const EMOJI_A = '123456789012345678';
+    const EMOJI_B = '133456789012345679';
+    const EMOJI_C = '143456789012345670';
+    const EMOJI_D = '153456789012345671';
+    const EMOJI_E = '163456789012345672';
+
+    const mockResolver = { resolveApiKey: vi.fn() } as never;
+
+    const legendRow = (snowflake: string, description: string) => ({
+      snowflake,
+      kind: 'emoji',
+      name: 'Shortcode',
+      description,
+      model: 'paid-model',
+      tier: 2,
+      createdAt: new Date(0),
+    });
+
+    /** A ContextStep wired for emoji describes, over an assembler returning `overrides`. */
+    function emojiStep(overrides: Record<string, unknown> = {}) {
+      const assembleCore = vi.fn().mockResolvedValue(makeAssembled(overrides));
+      const step = new ContextStep({ assembleCore } as never, undefined, mockResolver);
+      const job = createMockJob({});
+      const runLocal = async () =>
+        (await step.process({ job, config } as unknown as GenerationContext)).preparedContext;
+      return { runLocal };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      settingsState.emojiVisionEnabled = true;
+      mockEmojiAssetStore.getManyBySnowflakes.mockReset();
+      mockEmojiHasCachedFailure.mockReset();
+      mockEmojiHasCachedFailure.mockResolvedValue(false);
+      mockEmojiDescribeWithFallback.mockReset();
+      mockEmojiDescribeWithFallback.mockResolvedValue({ description: 'cap', attribution: null });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Flush the fire-and-forget describe batch. */
+    const flush = () => vi.runAllTimersAsync();
+
+    it('a warm ref renders its durable row and fires NO describe', async () => {
+      mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([
+        legendRow(EMOJI_A, 'A spray bottle held up'),
+      ]);
+      const { runLocal } = emojiStep({
+        history: [
+          {
+            role: 'user',
+            content: `nice <:BlobCat:${EMOJI_A}>`,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+
+      const prepared = await runLocal();
+      await flush();
+
+      expect(prepared?.emojiLegendRows).toEqual([legendRow(EMOJI_A, 'A spray bottle held up')]);
+      expect(mockEmojiDescribeWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('an undescribed ref fires exactly ONE background describe on the emoji CDN seam', async () => {
+      mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([]);
+      const { runLocal } = emojiStep({
+        history: [
+          {
+            role: 'user',
+            content: `look <a:Sprays:${EMOJI_A}>`,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+
+      const prepared = await runLocal();
+      await flush();
+
+      expect(prepared?.emojiLegendRows).toEqual([]);
+      expect(mockEmojiDescribeWithFallback).toHaveBeenCalledTimes(1);
+      const [attachment, , authOptions, describeOptions] =
+        mockEmojiDescribeWithFallback.mock.calls[0];
+      expect(attachment).toMatchObject({
+        id: EMOJI_A,
+        url: `https://cdn.discordapp.com/emojis/${EMOJI_A}.gif`,
+        isEmoji: true,
+      });
+      expect(authOptions).toMatchObject({ userId: undefined, isGuestMode: true });
+      expect(Object.hasOwn(describeOptions, 'userApiKey')).toBe(false);
+    });
+
+    it('a static ref constructs the .png URL', async () => {
+      mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([]);
+      const { runLocal } = emojiStep({
+        history: [
+          { role: 'user', content: `look <:Blob:${EMOJI_A}>`, createdAt: '2026-01-01T00:00:00Z' },
+        ],
+      });
+
+      await runLocal();
+      await flush();
+
+      expect(mockEmojiDescribeWithFallback.mock.calls[0]?.[0]).toMatchObject({
+        url: `https://cdn.discordapp.com/emojis/${EMOJI_A}.png`,
+      });
+    });
+
+    it('scans newest-first: the current turn, then history newest→oldest', async () => {
+      mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([]);
+      const { runLocal } = emojiStep({
+        history: [
+          { role: 'user', content: `old <:Oldest:${EMOJI_D}>`, createdAt: '2026-01-01T00:00:00Z' },
+          { role: 'user', content: `new <:Newest:${EMOJI_C}>`, createdAt: '2026-01-02T00:00:00Z' },
+        ],
+        // applyAssembledContext writes the ASSEMBLED messageContent over
+        // job.data.message — the current-turn text the prompt renders is this.
+        messageContent: `live <:Current:${EMOJI_B}>`,
+      });
+
+      await runLocal();
+      await flush();
+
+      const describedIds = mockEmojiDescribeWithFallback.mock.calls.map(
+        call => (call[0] as { id: string }).id
+      );
+      expect(describedIds).toEqual([EMOJI_B, EMOJI_C, EMOJI_D]);
+    });
+
+    it('caps the cold-start batch at 3 describes for 5 undescribed refs', async () => {
+      mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([]);
+      const { runLocal } = emojiStep({
+        history: [
+          {
+            role: 'user',
+            content: `<:One:${EMOJI_A}><:Two:${EMOJI_B}><:Three:${EMOJI_C}><:Four:${EMOJI_D}><:Five:${EMOJI_E}>`,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+
+      await runLocal();
+      await flush();
+
+      expect(mockEmojiDescribeWithFallback).toHaveBeenCalledTimes(3);
+      const describedIds = mockEmojiDescribeWithFallback.mock.calls.map(
+        call => (call[0] as { id: string }).id
+      );
+      expect(describedIds).toEqual([EMOJI_A, EMOJI_B, EMOJI_C]);
+    });
+
+    it('kill switch off: zero describes, the legend still renders existing rows', async () => {
+      settingsState.emojiVisionEnabled = false;
+      mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([
+        legendRow(EMOJI_A, 'kept caption'),
+      ]);
+      const { runLocal } = emojiStep({
+        history: [
+          {
+            role: 'user',
+            content: `<:Blob:${EMOJI_A}> <:Ghost:${EMOJI_B}>`,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+
+      const prepared = await runLocal();
+      await flush();
+
+      expect(mockEmojiDescribeWithFallback).not.toHaveBeenCalled();
+      expect(prepared?.emojiLegendRows).toEqual([legendRow(EMOJI_A, 'kept caption')]);
+    });
+
+    it('a rejecting store read degrades to no legend and the turn proceeds', async () => {
+      mockEmojiAssetStore.getManyBySnowflakes.mockRejectedValue(new Error('database hiccup'));
+      const { runLocal } = emojiStep({
+        history: [
+          { role: 'user', content: `<:Blob:${EMOJI_A}>`, createdAt: '2026-01-01T00:00:00Z' },
+        ],
+      });
+
+      const prepared = await runLocal();
+      await flush();
+
+      expect(prepared?.emojiLegendRows).toEqual([]);
+      expect(mockEmojiDescribeWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('no refs in the window: no store read and no describes', async () => {
+      const { runLocal } = emojiStep({
+        history: [{ role: 'user', content: 'plain text', createdAt: '2026-01-01T00:00:00Z' }],
+      });
+
+      const prepared = await runLocal();
+      await flush();
+
+      expect(mockEmojiAssetStore.getManyBySnowflakes).not.toHaveBeenCalled();
+      expect(mockEmojiDescribeWithFallback).not.toHaveBeenCalled();
+      expect(prepared?.emojiLegendRows).toEqual([]);
+    });
   });
 });

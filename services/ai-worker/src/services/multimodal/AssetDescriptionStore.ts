@@ -1,7 +1,7 @@
 /**
  * AssetDescriptionStore — the tier-3 durable home for vision descriptions of
- * shared Discord assets (stickers now, custom emoji when that work lands),
- * backed by the `discord_asset_descriptions` table.
+ * shared Discord assets (stickers AND custom emoji), backed by the
+ * `discord_asset_descriptions` table.
  *
  * Why a table at all: a vision description costs a model call and the asset it
  * describes is immutable and shared across every user who ever sends it — the
@@ -79,6 +79,29 @@ export interface StoreAssetDescriptionInput {
   tier: number;
 }
 
+/**
+ * The durable-row kind for an attachment: `'emoji'` for a synthetic emoji
+ * attachment, `'sticker'` for a sticker, `undefined` when the attachment is
+ * neither and stays outside the durable layer. The ONE discriminator for the
+ * write-through (`VisionProcessor`) and the describe gates' durable read —
+ * both import it from here so the two conditionals cannot drift. `isEmoji`
+ * wins over `isSticker` on purpose: the two flags never co-occur, and a fixed
+ * precedence keeps the classification deterministic if a future mint ever
+ * sets both.
+ */
+export function assetKind(attachment: {
+  isSticker?: boolean;
+  isEmoji?: boolean;
+}): 'sticker' | 'emoji' | undefined {
+  if (attachment.isEmoji === true) {
+    return 'emoji';
+  }
+  if (attachment.isSticker === true) {
+    return 'sticker';
+  }
+  return undefined;
+}
+
 export class AssetDescriptionStore {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -96,6 +119,35 @@ export class AssetDescriptionStore {
         'Durable asset-description read failed — proceeding without the durable copy'
       );
       return null;
+    }
+  }
+
+  /**
+   * The durable rows for several assets at once, keyed lookup by primary key.
+   * `ids` arrive already validated (the emoji-ref extractor vets the snowflake
+   * shape); the caller bounds the batch (the legend hook passes at most the
+   * prompt window's distinct refs). A Prisma failure degrades to `[]` — the
+   * caller renders no legend and proceeds as if the durable layer had never
+   * heard of any of these assets.
+   */
+  async getManyBySnowflakes(ids: string[]): Promise<AssetDescriptionRow[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    try {
+      return await this.prisma.discordAssetDescription.findMany({
+        where: { snowflake: { in: ids } },
+        // The in-list is already the bound (at most one row per id); `take`
+        // states it explicitly so the query carries the repo's bounded-findMany
+        // shape.
+        take: ids.length,
+      });
+    } catch (error) {
+      logger.warn(
+        { err: error, snowflakeCount: ids.length },
+        'Durable asset-description batch read failed — proceeding without the durable copies'
+      );
+      return [];
     }
   }
 
