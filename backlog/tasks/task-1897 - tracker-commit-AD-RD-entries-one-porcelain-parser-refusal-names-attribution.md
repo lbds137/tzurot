@@ -26,9 +26,9 @@ What:
 
 - [ ] TASK-1340: tracker:commit: AD/RD entries, shared porcelain parser, accurate refusal names
   Acceptance: a real-git AD case passes; unit-closeout.ts and tracker-commit.ts share one parser.
-- [ ] TASK-1468: tracker:commit-built board commits get the default Claude attribution on non-Anthropic sessions
+- [x] TASK-1468: tracker:commit-built board commits get the default Claude attribution on non-Anthropic sessions
   Acceptance: a tracker:commit run from a GLM session produces a commit whose trailers name GLM-5.3-Flash (z.ai) via Claude Code, verified with git interpret-trailers.
-  → Ships via TASK-2033 / PR #3210 (both generators; decided shape 2027-01-01: optional --trailer <line>, no default). Flip this box when the PR merges.
+  → Shipped via TASK-2033 / PR #3210 (merged 2027-01-01); observed: e81982eb1 (tracker:commit) and f5809796e (unit:closeout) both carry the GLM trailer, interpret-trailers verified.
 
 Acceptance: every item above is done or declined with a reason.
 <!-- SECTION:DESCRIPTION:END -->
