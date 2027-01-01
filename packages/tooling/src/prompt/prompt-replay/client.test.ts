@@ -99,6 +99,24 @@ describe('createZaiClient — the injected fetch seam', () => {
     expect(typeof result.ms).toBe('number');
   });
 
+  it('keeps the reasoning trace string the endpoint returned', async () => {
+    const { fn } = captureFetch(jsonResponse(true, OK_BODY));
+    const client = createZaiClient('test-key', fn);
+    const result = await client.call({ model: 'glm-5.3' }, MESSAGES);
+    expect(result.reasoning).toBe(OK_BODY.choices[0]?.message.reasoning_content);
+  });
+
+  it('leaves reasoning absent when the endpoint omits reasoning_content', async () => {
+    const body = {
+      ...OK_BODY,
+      choices: [{ message: { content: 'REPLY TEXT' }, finish_reason: 'stop' }],
+    };
+    const { fn } = captureFetch(jsonResponse(true, body));
+    const client = createZaiClient('test-key', fn);
+    const result = await client.call({ model: 'glm-5.3' }, MESSAGES);
+    expect(result.reasoning).toBeUndefined();
+  });
+
   it('omits unset optional params and passes an object thinking through as-is', async () => {
     const { fn, calls } = captureFetch(jsonResponse(true, OK_BODY));
     const client = createZaiClient('test-key', fn);
