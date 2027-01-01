@@ -24,3 +24,16 @@ Surfaced 2026-07-21 (walkthrough, Qwen 3.7 Max power-user finding) — `/history
 
 **DECIDED 2026-08-14 (owner, TASK-599 digest): build /history browse on the shared browse builder (server-page mode).**
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: tzurot-b-grounding
+created: 2026-12-31T21:05:00Z
+
+---
+
+Grounding (2026-12-31, lane B): the decided shape needs a NEW gateway listing endpoint — every `/history/*` route in the clients manifest (packages/clients/src/routes/user/resources.ts:199-357) is aggregate (clear/undo/stats/hard-delete/tts-regenerate) or keyed by `:messageId`; nothing serves rows. ConversationHistoryService has getHistoryStats (counts) and getChannelHistoryWindow (cap-window), no page/offset listing — a listing method is part of this unit. Bot-client side mirrors commands/memory/browse.ts (server-page canonical): prefix `history-browse`, history's defineCommand currently has NO handleSelectMenu/componentPrefixes (wiring gap to add). Page-fetch precedent: memory list route (limit/offset). Suggested landing for the route: new file, api-gateway history.ts is 455 raw lines.
+
+---
+<!-- COMMENTS:END -->
