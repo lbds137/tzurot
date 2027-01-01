@@ -10,10 +10,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { DB_POOL_DEFAULTS } from '@tzurot/common-types/services/poolConfig';
-import { resetSystemSettingsRegistration } from '@tzurot/common-types/services/SystemSettingsService';
+import {
+  registerSystemSettings,
+  resetSystemSettingsRegistration,
+} from '@tzurot/common-types/services/SystemSettingsService';
 import type { DigestCandidatePair } from '@tzurot/common-types/services/recentDaysDigestSelection';
 import { createPrismaClient } from '@tzurot/common-types/services/prisma';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
+import { getConfig } from '@tzurot/common-types/config/config';
 import { loadDigestPairForDryRun } from '@tzurot/common-types/services/recentDaysDigestSelection';
 import { resolveSystemModelRoute } from '../services/systemModel/systemModelCall.js';
 import type { SystemModelInvoker } from '../services/systemModel/systemModelCall.js';
@@ -185,6 +189,10 @@ describe('digestDryRun main', () => {
     expect(settingsInstances).toHaveLength(1);
     expect(settingsInstances[0]?.prisma).toBe(sentinelPrisma);
     expect(settingsInstances[0]?.prime).toHaveBeenCalledTimes(1);
+    expect(registerSystemSettings).toHaveBeenCalledWith(settingsInstances[0]);
+    expect(settingsInstances[0]?.prime.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(registerSystemSettings).mock.invocationCallOrder[0]
+    );
     expect(loadDigestPairForDryRun).toHaveBeenCalledWith(sentinelPrisma, {
       personaId: pairFixture.personaId,
       personalitySlug: pairFixture.personalitySlug,
@@ -228,6 +236,26 @@ describe('digestDryRun main', () => {
     expect(dryRunDigestForPair).not.toHaveBeenCalled();
   });
 
+  it('non-zai-coding route with the ZAI key unset: missing-key refusal, exitCode 1, disposes, pair never loaded', async () => {
+    stubArgv(['--persona', pairFixture.personaId, '--personality', pairFixture.personalitySlug]);
+    // The refusal arm reads only this key off the config; the rest of the env
+    // shape is irrelevant to the arm under test.
+    vi.mocked(getConfig).mockReturnValue({
+      ZAI_CODING_API_KEY: undefined,
+    } as ReturnType<typeof getConfig>);
+    vi.mocked(resolveSystemModelRoute).mockReturnValue({ provider: AIProvider.OpenRouter });
+
+    await main();
+
+    expect(console.error).toHaveBeenCalledWith(
+      'Refusing: ZAI_CODING_API_KEY is not set in this environment.'
+    );
+    expect(process.exitCode).toBe(1);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(loadDigestPairForDryRun).not.toHaveBeenCalled();
+    expect(dryRunDigestForPair).not.toHaveBeenCalled();
+  });
+
   it('no resolvable pair: refusal to console.error, exitCode 1, disposes', async () => {
     stubArgv(['--persona', pairFixture.personaId, '--personality', pairFixture.personalitySlug]);
     stubValidRoute();
@@ -250,5 +278,34 @@ describe('digestDryRun main', () => {
     vi.mocked(dryRunDigestForPair).mockRejectedValue(new Error('dry run exploded'));
 
     await expect(main()).rejects.toThrow('dry run exploded');
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('entry invocation: a dry-run rejection reaches the entry catch — error logged, exitCode 1', async () => {
+    // Point argv[1] at the script's own absolute path so the guarded
+    // module-level `main().catch(...)` fires for real on a fresh import.
+    const scriptPath = new URL('./digestDryRun.ts', import.meta.url).pathname;
+    vi.spyOn(process, 'argv', 'get').mockReturnValue([
+      'node',
+      scriptPath,
+      '--persona',
+      pairFixture.personaId,
+      '--personality',
+      pairFixture.personalitySlug,
+    ]);
+    stubValidRoute();
+    vi.mocked(loadDigestPairForDryRun).mockResolvedValue(pairFixture);
+    const entryError = new Error('entry exploded');
+    vi.mocked(dryRunDigestForPair).mockRejectedValue(entryError);
+
+    vi.resetModules();
+    await import('./digestDryRun.js');
+
+    // `main()` runs unawaited at module level; flush its async chain here so
+    // afterEach's argv-spy restore cannot race it.
+    await vi.waitFor(() => {
+      expect(process.exitCode).toBe(1);
+    });
+    expect(console.error).toHaveBeenCalledWith(entryError);
   });
 });
