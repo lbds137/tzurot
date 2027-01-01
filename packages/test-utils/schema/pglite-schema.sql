@@ -695,6 +695,19 @@ CREATE TABLE "user_guild_infos" (
     CONSTRAINT "user_guild_infos_pkey" PRIMARY KEY ("user_id","guild_id")
 );
 
+-- CreateTable
+CREATE TABLE "discord_asset_descriptions" (
+    "snowflake" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "model" TEXT NOT NULL,
+    "tier" INTEGER NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "discord_asset_descriptions_pkey" PRIMARY KEY ("snowflake")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "users_discord_id_key" ON "users"("discord_id");
 
