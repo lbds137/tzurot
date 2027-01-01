@@ -1,18 +1,18 @@
 ---
 id: TASK-2034
 title: Add extraction goldens for the three new relationship-fact categories
-status: In Progress
-assignee:
-  - tzurot
+status: To Do
+assignee: []
 created_date: '2027-01-01T01:40:35Z'
-updated_date: '2027-01-01T18:57:14Z'
+updated_date: '2027-01-01T21:31:13Z'
 field_updated_at:
-  status: '2027-01-01T18:57:14.099Z'
-  assignee: '2027-01-01T18:57:14.099Z'
+  status: '2027-01-01T20:37:43.077Z'
+  assignee: '2027-01-01T20:37:43.077Z'
+  labels: '2027-01-01T21:31:13.461Z'
 labels:
   - area:ai-worker
   - size:M
-  - state:ready
+  - state:observable
 dependencies: []
 priority: medium
 ordinal: 1991000
@@ -20,6 +20,9 @@ workflow_history:
   - at: '2027-01-01T18:57:14Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-01T20:37:43Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
@@ -32,4 +35,6 @@ What: add goldens (episodes + expectFacts) covering each new kind — at minimum
 Acceptance: the new goldens pass scoring on the next paid `pnpm eval:extraction` run with no fabrication or transient-trap regressions, and the `$comment` describes the widened coverage.
 
 Promote when: the next paid extraction eval run is scheduled, or TASK-907's standing prod review surfaces a welcomed-name example first.
+
+Shipped (PR #3217, merged `4ab374ab0`): 65 goldens including the four new ones, a `relationship` category for the two genuinely new kinds, and the `$comment` update. Review round 1 caught measurement-validity defects (a positive-class promise scored as a violation; goldens copying the prompt's few-shot examples); six goldens reworded before merge. Round-2 review PASS with two low precision findings — a compound expectFacts on `commit-welcomed-address` and a readable standing decision in `commit-rejected-name` — riding a small follow-up PR so the paid run measures clean. Still open: the manual owner-approved `pnpm eval:extraction` run (acceptance clause 1). Parked `state:observable` — observable via that run.
 <!-- SECTION:DESCRIPTION:END -->
