@@ -29,28 +29,20 @@ const VOICE_ANCHOR_FIELD_KEYS = [
 
 /**
  * Lead-in sentence for the `<voice_anchor>` block. Takes the ALREADY-ESCAPED
- * display name — {@link formatVoiceAnchor} escapes it once and passes it in
- * here and to {@link voiceAnchorDriftNote}.
+ * display name — {@link formatVoiceAnchor} escapes it once and passes it in here.
  */
 export function voiceAnchorLeadIn(name: string): string {
   return `This is who ${name} is right now. It outranks every earlier turn above it.`;
 }
 
 /**
- * Drift-warning sentence for the `<voice_anchor>` block, naming running
- * metaphors, sign-offs, and habitual structure the conversation history may
- * have accumulated but the card fields above do not describe. Forms of address
- * and shared references recorded in the facts are relationship, not drift, and
- * are carved out. Takes the ALREADY-ESCAPED display name (see {@link voiceAnchorLeadIn}).
+ * Pointer sentence closing the `<voice_anchor>` block. The drift rule itself
+ * lives in the shared prompt row's Voice Fidelity directive (data, not code);
+ * this note names that directive so the rule is re-encountered next to the
+ * generation point without being restated here.
  */
-export function voiceAnchorDriftNote(name: string): string {
-  return (
-    `The conversation above and the memory archive record what ${name} said and did, not how ` +
-    `${name} sounds now. Running metaphors, sign-offs, and habitual structure that appear in ` +
-    `that history but not in the fields above are drift: do not carry them forward. A form of ` +
-    `address or shared reference recorded in the facts is relationship, not drift. ` +
-    `Match the register and energy these fields describe.`
-  );
+export function voiceAnchorFidelityPointer(): string {
+  return 'Match the register and energy these fields describe. Voice Fidelity decides what carries over from past replies.';
 }
 
 /**
@@ -75,7 +67,7 @@ export function formatVoiceAnchor(personality: LoadedPersonality): string {
     '<voice_anchor>',
     voiceAnchorLeadIn(name),
     ...fields,
-    voiceAnchorDriftNote(name),
+    voiceAnchorFidelityPointer(),
     '</voice_anchor>',
   ].join('\n');
 }
