@@ -16,7 +16,9 @@
  * projection, zero model calls) · VOICE_EVAL_TZ (context timezone, default
  * UTC) · VOICE_EVAL_MAX_TOKENS (per-generation cap, default 1024) ·
  * VOICE_EVAL_OMIT_ENRICHMENTS=1 (skip characterBlurbs + recentDaysDigest) ·
- * VOICE_EVAL_BYPASS_GATES=0 (enforce live ContextStep system-setting gates;
+ * VOICE_EVAL_BYPASS_GATES=0 (enforce ContextStep system-setting gates —
+ * getSystemSetting serves registry fallback constants here, not the dev DB's
+ * admin_settings rows, because this file registers no SystemSettingsService;
  * defaults to ungated so offline voice evals exercise stored enrichments and
  * record `enrichmentStatus.ungated: true`).
  *

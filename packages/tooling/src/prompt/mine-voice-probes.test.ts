@@ -146,7 +146,9 @@ function writtenFile(): VoiceProbeFile {
 }
 
 /** The text of a mocked tagged-template call with nested SQL fragments inlined
- * (a fragment arrives as a VALUE, so joining the outer strings misses it). */
+ * (a fragment arrives as a VALUE, so joining the outer strings misses it).
+ * One nesting level deep only: a fragment nested inside another fragment's
+ * strings is not recursed into. */
 function inlinedSql(call: unknown[]): string {
   const [strings, ...values] = call as [string[], ...unknown[]];
   return strings.reduce((text, part, index) => {
