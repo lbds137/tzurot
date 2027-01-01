@@ -2,10 +2,11 @@
 id: TASK-2038
 title: >-
   tracker task create crashes with Maximum call stack size exceeded
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2027-01-01T05:25:00Z'
-updated_date: '2027-01-01T05:25:00Z'
+updated_date: '2027-01-01T13:05:00Z'
 labels:
   - area:tooling
   - size:S
