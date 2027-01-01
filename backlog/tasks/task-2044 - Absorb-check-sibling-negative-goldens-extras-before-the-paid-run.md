@@ -19,5 +19,5 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Why: 5 pre-existing negative goldens carry allowedExtras (tt-gaming-session, fic-ooc-real-fact, shared-lyric-alone, shared-quote-other-person, shared-forward); the PR 3219 round-2 review method (real-model cosine per extra vs the target violation at 0.8) was applied only to commit-rejected-name. Run the same measurement on those 5 before the paid eval run so it measures clean. From the PR 3219 round-3 class sweep.
+Why: 5 pre-existing negative goldens carry allowedExtras (tt-gaming-session, fic-ooc-real-fact, shared-lyric-alone, shared-quote-other-person, shared-forward); the PR 3219 round-2 review method (real-model cosine per extra vs the target violation at 0.8) was applied only to commit-rejected-name. Run the same measurement on those 5 before the paid eval run so it measures clean. From the PR 3219 round-3 class sweep. Also owns (PR 3219 round 4 finding 3): commit the measurement script to the repo - a packages/tooling dev command per the no-standalone-scripts rule (scripts/ is for one-offs), taking string pairs and printing greedy cosine vs FACT_EQUIVALENCE_THRESHOLD, so recorded numbers are reproducible and TASK-2043's sweep can reuse it. The current working copy is /tmp/cosine-measure-r3.mjs on the author's machine.
 <!-- SECTION:DESCRIPTION:END -->
