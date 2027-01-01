@@ -119,6 +119,7 @@ import { handleSetWalletKeyRouting } from '../wallet/setRouting.js';
 import { handleTestWalletKey } from '../wallet/testKey.js';
 import { handleGetVoiceResolution } from '../user/voice-resolution.js';
 import { handleListVoices, handleListVoiceModels, handleClearVoices, handleDeleteVoice } from '../user/voices.js';
+import { handleListHistory, handleGetHistoryRow } from '../user/historyList.js';
 import { handleGetStats } from '../user/memory.js';
 import { handleList } from '../user/memoryList.js';
 import { handleSearch } from '../user/memorySearch.js';
@@ -268,6 +269,7 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/user/voices', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListVoices(deps));
   app.get('/api/user/voices/models', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListVoiceModels(deps));
   app.post('/api/user/voices/clear', requireUserAuth(), requireProvisionedUser(deps.prisma), handleClearVoices(deps));
+  app.get('/api/user/history/list', requireUserAuth(), requireProvisionedUser(deps.prisma), handleListHistory(deps));
   app.get('/api/user/memory/stats', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetStats(deps));
   app.get('/api/user/memory/list', requireUserAuth(), requireProvisionedUser(deps.prisma), handleList(deps));
   app.post('/api/user/memory/search', requireUserAuth(), requireProvisionedUser(deps.prisma), handleSearch(deps));
@@ -330,6 +332,7 @@ export function mountUserRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/user/history/message/:messageId/reroll-abort', requireUserAuth(), requireProvisionedUser(deps.prisma), handleAbortRerollAssistantMessage(deps));
   app.delete('/api/user/wallet/:provider', requireUserAuth(), requireProvisionedUser(deps.prisma), handleRemoveWalletKey(deps));
   app.patch('/api/user/wallet/:provider/routing', requireUserAuth(), requireProvisionedUser(deps.prisma), handleSetWalletKeyRouting(deps));
+  app.get('/api/user/history/rows/:rowId', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetHistoryRow(deps));
   app.get('/api/user/memory/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleGetMemory(deps));
   app.patch('/api/user/memory/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleUpdateMemory(deps));
   app.delete('/api/user/memory/:id', requireUserAuth(), requireProvisionedUser(deps.prisma), handleDeleteMemory(deps));

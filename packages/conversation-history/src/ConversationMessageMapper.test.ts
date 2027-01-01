@@ -3,9 +3,12 @@ import {
   parseMessageMetadata,
   mapToConversationMessage,
   mapToConversationMessages,
+  mapToHistoryBrowseRow,
   conversationHistorySelect,
+  historyBrowseSelect,
   buildChannelHistoryWhere,
   type ConversationHistoryQueryResult,
+  type HistoryBrowseQueryResult,
 } from './ConversationMessageMapper.js';
 import { MessageRole } from '@tzurot/common-types/constants/message';
 
@@ -305,6 +308,91 @@ describe('ConversationMessageMapper', () => {
 
       expect(result.channelId).toBe('111222333444555666');
       expect(result.guildId).toBeNull();
+    });
+  });
+
+  describe('historyBrowseSelect + mapToHistoryBrowseRow', () => {
+    const createBrowseRecord = (
+      overrides: Partial<HistoryBrowseQueryResult> = {}
+    ): HistoryBrowseQueryResult => ({
+      id: 'row-uuid-1',
+      role: MessageRole.User,
+      content: 'Hello character',
+      createdAt: new Date('2026-01-15T10:00:00Z'),
+      messageMetadata: null,
+      persona: {
+        name: 'Persona Name',
+        preferredName: null,
+      },
+      personality: {
+        name: 'Lilith',
+      },
+      ...overrides,
+    });
+
+    describe('historyBrowseSelect', () => {
+      it('carries messageMetadata (the incognito derivation reads it)', () => {
+        expect(historyBrowseSelect.messageMetadata).toBe(true);
+      });
+
+      it('still omits thinkingContent, tokenCount and discordMessageId', () => {
+        expect(historyBrowseSelect).not.toHaveProperty('thinkingContent');
+        expect(historyBrowseSelect).not.toHaveProperty('tokenCount');
+        expect(historyBrowseSelect).not.toHaveProperty('discordMessageId');
+      });
+    });
+
+    describe('mapToHistoryBrowseRow', () => {
+      it('maps a user row: speaker is the persona, incognito false without metadata', () => {
+        const row = mapToHistoryBrowseRow(createBrowseRecord());
+
+        expect(row).toEqual({
+          id: 'row-uuid-1',
+          role: 'user',
+          content: 'Hello character',
+          createdAt: new Date('2026-01-15T10:00:00Z'),
+          speakerName: 'Persona Name',
+          incognito: false,
+        });
+      });
+
+      it('maps an assistant row: speaker is the CHARACTER (stored personaId is the invoker)', () => {
+        const row = mapToHistoryBrowseRow(
+          createBrowseRecord({
+            role: MessageRole.Assistant,
+            content: 'Hello human',
+            personality: { name: 'Lilith' },
+          })
+        );
+
+        expect(row.speakerName).toBe('Lilith');
+        expect(row.role).toBe('assistant');
+      });
+
+      it('marks a row incognito when messageMetadata.incognito === true', () => {
+        const row = mapToHistoryBrowseRow(
+          createBrowseRecord({ messageMetadata: { incognito: true } })
+        );
+
+        expect(row.incognito).toBe(true);
+      });
+
+      it('does NOT mark a row incognito when the flag is false or absent', () => {
+        expect(mapToHistoryBrowseRow(createBrowseRecord()).incognito).toBe(false);
+        expect(
+          mapToHistoryBrowseRow(createBrowseRecord({ messageMetadata: { incognito: false } }))
+            .incognito
+        ).toBe(false);
+        expect(mapToHistoryBrowseRow(createBrowseRecord({ messageMetadata: {} })).incognito).toBe(
+          false
+        );
+      });
+
+      it('degrades to incognito false when the metadata blob is malformed (never an unmarked incognito turn)', () => {
+        const row = mapToHistoryBrowseRow(createBrowseRecord({ messageMetadata: 'not-an-object' }));
+
+        expect(row.incognito).toBe(false);
+      });
     });
   });
 
