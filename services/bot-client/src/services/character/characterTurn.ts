@@ -354,6 +354,8 @@ export interface RandomPickFilters {
   onlyMine: boolean;
   /** Discovery-tag filter, or null when the user gave no `tag`. */
   tag?: string | null;
+  /** Discord user id of the `owner` filter, or null when the user gave none. */
+  owner?: string | null;
 }
 
 /**
@@ -369,6 +371,7 @@ function readRandomPickFilters(options: ReturnType<typeof randomOptions>): Rando
     excludePrivate: options['exclude-private']() ?? false,
     onlyMine: options['only-mine']() ?? false,
     tag: options.tag(),
+    owner: options.owner()?.id ?? null,
   };
 }
 

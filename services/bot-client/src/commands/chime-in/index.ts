@@ -16,6 +16,10 @@
  *  - `tag` — every accessible character carrying the tag weighs in, capped and
  *    randomly sampled by the admin multi-character cap (see chimeInTag.ts).
  *
+ * `owner` is a modifier on `tag`, not a selector: with `tag` it narrows the
+ * fan-out pool to that owner's characters; with `character` (or alone) it is
+ * rejected rather than silently ignored.
+ *
  * Discord has no native XOR between options, and it requires required options
  * to precede optional ones — so BOTH are declared optional and the exclusivity
  * is enforced here at runtime. This command surface owns that check: the
@@ -36,6 +40,7 @@ import { handleChimeIn } from '../../services/character/characterTurn.js';
 import {
   runTagChimeIn,
   CHIME_IN_SELECTOR_USAGE_DETAIL,
+  CHIME_IN_OWNER_USAGE_DETAIL,
 } from '../../services/character/chimeInTag.js';
 import {
   readSummonIncognito,
@@ -57,17 +62,26 @@ async function execute(ctx: SafeCommandContext): Promise<void> {
   const options = chimeInOptions(context.interaction);
   const character = options.character();
   const tag = options.tag();
+  const owner = options.owner();
 
   // XOR, written as its two satisfying arms so each narrows its own selector —
   // an `if (bothOrNeither) return;` guard would leave both still nullable.
-  if (character !== null && tag === null) {
+  if (character !== null && tag === null && owner === null) {
     await handleChimeIn(context, character);
     return;
   }
   if (tag !== null && character === null) {
     await runTagChimeIn(context, {
       tag,
+      ownerDiscordId: owner?.id ?? null,
       incognitoOption: readSummonIncognito(context.interaction),
+    });
+    return;
+  }
+  if (owner !== null) {
+    // Remaining owner case: no usable selector to narrow — error, never no-op.
+    await context.editReply({
+      content: renderSpec(CATALOG.error.validation(CHIME_IN_OWNER_USAGE_DETAIL)),
     });
     return;
   }
@@ -116,6 +130,12 @@ export default defineCommand({
         .setDescription('Have every character carrying this tag chime in instead')
         .setRequired(false)
         .setAutocomplete(true)
+    )
+    .addUserOption(option =>
+      option
+        .setName('owner')
+        .setDescription('Only consider characters owned by this user (requires tag)')
+        .setRequired(false)
     )
     // Literal on purpose: the command-options codegen reads only literal names. index.test pins it to SUMMON_AS_OPTION_NAME.
     .addStringOption(option =>

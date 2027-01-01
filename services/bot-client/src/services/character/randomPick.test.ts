@@ -56,6 +56,7 @@ const makeSummary = (
     isPublic?: boolean;
     isOwned?: boolean;
     tags?: string[];
+    ownerDiscordId?: string | null;
   } = {}
 ) =>
   ({
@@ -66,7 +67,7 @@ const makeSummary = (
     isOwned: opts.isOwned ?? true,
     isPublic: opts.isPublic ?? false,
     ownerId: 'user-123',
-    ownerDiscordId: 'user-123',
+    ownerDiscordId: opts.ownerDiscordId !== undefined ? opts.ownerDiscordId : 'user-123',
     tags: opts.tags ?? [],
     permissions: { canEdit: true, canDelete: true },
     // Typed so a shape change to PersonalitySummary breaks this fixture at
@@ -401,6 +402,102 @@ describe('resolveCharacterSlug', () => {
     const result = await resolveCharacterSlug(null, makeContext(), { tag: null });
 
     expect(result).toEqual({ kind: 'slug', slug: 'untagged', randomPick: true });
+  });
+
+  // --- owner filter (independent of the boolean filters, AND-composable) ---
+
+  it('with owner AND tag, restricts the pool to that owner AND carrying the tag (intersection)', async () => {
+    // Two owners × two tags: only the intersection cell survives.
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        makeSummary('mine-fantasy', { ownerDiscordId: 'user-123', tags: ['fantasy'] }),
+        makeSummary('mine-scifi', { ownerDiscordId: 'user-123', tags: ['sci-fi'] }),
+        makeSummary('theirs-fantasy', { ownerDiscordId: 'user-999', tags: ['fantasy'] }),
+        makeSummary('theirs-scifi', { ownerDiscordId: 'user-999', tags: ['sci-fi'] }),
+      ],
+    });
+
+    const result = await resolveCharacterSlug(null, makeContext(), {
+      owner: 'user-123',
+      tag: 'fantasy',
+    });
+
+    // randomInt defaults to 0 — the picked slug must be a member of the
+    // intersection, and the fixture's only intersection member is this one.
+    expect(result).toEqual({ kind: 'slug', slug: 'mine-fantasy', randomPick: true });
+    expect(mockedRandomInt).toHaveBeenCalledWith(1); // 1 survivor, not the 4-row pool
+  });
+
+  it('with owner alone, restricts the pool to characters owned by that user', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        makeSummary('mine', { ownerDiscordId: 'user-123' }),
+        makeSummary('theirs-1', { ownerDiscordId: 'user-999' }),
+        makeSummary('theirs-2', { ownerDiscordId: 'user-999' }),
+      ],
+    });
+
+    const result = await resolveCharacterSlug(null, makeContext(), { owner: 'user-999' });
+
+    expect(result).toEqual({ kind: 'slug', slug: 'theirs-1', randomPick: true });
+    expect(mockedRandomInt).toHaveBeenCalledWith(2); // survivors, not the full pool
+  });
+
+  it('composes owner with only-mine as an AND', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        // Flagged owned for the invoker, but the stored owner id differs —
+        // only-mine passes it, the owner filter must still drop it.
+        makeSummary('mine-flag-their-id', { isOwned: true, ownerDiscordId: 'user-999' }),
+        // The mirror case: NOT flagged owned, but the stored owner id matches
+        // the owner filter — the owner filter keeps it, only-mine must still
+        // drop it. Without a row like this the AND could pass with either
+        // filter silently missing.
+        makeSummary('unflagged-my-id', { isOwned: false, ownerDiscordId: 'user-123' }),
+        makeSummary('mine-my-id', { isOwned: true, ownerDiscordId: 'user-123' }),
+      ],
+    });
+
+    const result = await resolveCharacterSlug(null, makeContext(), {
+      onlyMine: true,
+      owner: 'user-123',
+    });
+
+    // randomInt defaults to 0, so a leaked `unflagged-my-id` survivor would be
+    // the pick; 1 survivor means only-mine actually filtered.
+    expect(result).toEqual({ kind: 'slug', slug: 'mine-my-id', randomPick: true });
+    expect(mockedRandomInt).toHaveBeenCalledWith(1);
+  });
+
+  it('names the owner filter when the intersection is empty', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [makeSummary('theirs-fantasy', { ownerDiscordId: 'user-999', tags: ['fantasy'] })],
+    });
+
+    const result = await resolveCharacterSlug(null, makeContext(), {
+      owner: 'user-123',
+      tag: 'fantasy',
+    });
+
+    expect(result.kind).toBe('error');
+    if (result.kind === 'error') {
+      expect(result.message).toContain('`owner`');
+    }
+  });
+
+  it('does not name the owner filter when no owner was given', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [makeSummary('theirs-fantasy', { ownerDiscordId: 'user-999', tags: ['fantasy'] })],
+    });
+
+    const result = await resolveCharacterSlug(null, makeContext(), { tag: 'fantasy' });
+
+    expect(result).toEqual({ kind: 'slug', slug: 'theirs-fantasy', randomPick: true });
   });
 });
 

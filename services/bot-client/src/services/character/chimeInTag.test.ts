@@ -95,7 +95,10 @@ import { runTagChimeIn, sharedReplyContext, CHIME_IN_SELECTOR_USAGE_DETAIL } fro
 
 const mockedRandomInt = vi.mocked(randomInt as (max: number) => number);
 
-const makeSummary = (slug: string, opts: { displayName?: string | null; tags?: string[] } = {}) =>
+const makeSummary = (
+  slug: string,
+  opts: { displayName?: string | null; tags?: string[]; ownerDiscordId?: string | null } = {}
+) =>
   ({
     id: `id-${slug}`,
     slug,
@@ -104,7 +107,7 @@ const makeSummary = (slug: string, opts: { displayName?: string | null; tags?: s
     isOwned: true,
     isPublic: true,
     ownerId: 'user-123',
-    ownerDiscordId: 'user-123',
+    ownerDiscordId: opts.ownerDiscordId !== undefined ? opts.ownerDiscordId : 'user-123',
     tags: opts.tags ?? [],
     permissions: { canEdit: true, canDelete: true },
   }) satisfies PersonalitySummary;
@@ -159,7 +162,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     expect(mockRunCharacterTurn).toHaveBeenCalledTimes(2);
     // Seam assertion: what crosses into the turn engine decides which character
@@ -186,7 +189,11 @@ describe('runTagChimeIn', () => {
       value: [makeSummary('a', { tags: ['fantasy'] }), makeSummary('b', { tags: ['fantasy'] })],
     });
 
-    await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: false });
+    await runTagChimeIn(makeContext(), {
+      tag: 'fantasy',
+      ownerDiscordId: null,
+      incognitoOption: false,
+    });
 
     for (const call of mockRunCharacterTurn.mock.calls) {
       expect(call[1]).toMatchObject({ incognitoOption: false });
@@ -200,7 +207,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     expect(ctx.editReply).not.toHaveBeenCalled();
     // The deferred "thinking..." indicator is still cleared, the way an
@@ -221,7 +228,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     expect(mockRunCharacterTurn).toHaveBeenCalledTimes(2);
     expect(ctx.editReply).toHaveBeenCalledWith({
@@ -241,7 +248,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: '  Sci   Fi ', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: '  Sci   Fi ', ownerDiscordId: null, incognitoOption: null });
 
     // The needle that MATCHED is the normalized one — echoing the raw input
     // would show a tag string that was never actually searched for.
@@ -261,7 +268,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
     expect(content.content).toContain('Ana');
@@ -279,7 +286,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
     expect(content.content).toContain('plain-slug');
@@ -296,7 +303,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
     expect(content.content).toContain('\\*\\*Loud\\*\\*');
@@ -315,7 +322,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
     expect(content.length).toBeLessThanOrEqual(DISCORD_LIMITS.MESSAGE_LENGTH);
@@ -335,7 +342,7 @@ describe('runTagChimeIn', () => {
     const ctx = makeContext();
     vi.mocked(ctx.editReply).mockRejectedValue(new Error('Invalid Form Body'));
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     // The notice is context, not the answer: a rejected edit must not abort the
     // fan-out before any character has spoken.
@@ -353,7 +360,11 @@ describe('runTagChimeIn', () => {
       value: [makeSummary('a', { tags: [longTag] })],
     });
 
-    await runTagChimeIn(makeContext(), { tag: longTag, incognitoOption: null });
+    await runTagChimeIn(makeContext(), {
+      tag: longTag,
+      ownerDiscordId: null,
+      incognitoOption: null,
+    });
 
     const [fields] = mockLogger.info.mock.calls[0] as [Record<string, unknown>];
     expect(fields.tagPreview).toBeUndefined();
@@ -369,7 +380,11 @@ describe('runTagChimeIn', () => {
       value: [makeSummary('a', { tags: ['fantasy'] })],
     });
 
-    await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(makeContext(), {
+      tag: 'fantasy',
+      ownerDiscordId: null,
+      incognitoOption: null,
+    });
 
     const [fields] = mockLogger.info.mock.calls[0] as [Record<string, unknown>];
     expect(fields.tagPreview).toBe('fantasy');
@@ -383,7 +398,7 @@ describe('runTagChimeIn', () => {
     const ctx = makeContext();
     vi.mocked(ctx.deleteReply).mockRejectedValue(new Error('Unknown Message'));
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     // The delete is cosmetic; the fan-out must survive its failure.
     expect(mockRunCharacterTurn).toHaveBeenCalledTimes(1);
@@ -396,7 +411,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'Fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'Fantasy', ownerDiscordId: null, incognitoOption: null });
 
     expect(mockRunCharacterTurn).not.toHaveBeenCalled();
     const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
@@ -409,7 +424,7 @@ describe('runTagChimeIn', () => {
     mockGetCachedPersonalities.mockResolvedValue({ kind: 'error', error: cause });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     expect(mockRunCharacterTurn).not.toHaveBeenCalled();
     expect(ctx.editReply).toHaveBeenCalledWith({
@@ -429,7 +444,7 @@ describe('runTagChimeIn', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     const handed = mockRunCharacterTurn.mock.calls[0][0] as DeferredCommandContext;
     expect(handed).not.toBe(ctx);
@@ -447,10 +462,66 @@ describe('runTagChimeIn', () => {
     });
     mockGetMultiTagCap.mockResolvedValue(3);
 
-    await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(makeContext(), {
+      tag: 'fantasy',
+      ownerDiscordId: null,
+      incognitoOption: null,
+    });
 
     expect(mockGetMultiTagCap).toHaveBeenCalled();
     expect(mockRunCharacterTurn).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('owner filter (tag AND owner)', () => {
+  it('fans out ONLY to characters carrying the tag and owned by that owner', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [
+        makeSummary('mine-fantasy', { ownerDiscordId: 'user-123', tags: ['fantasy'] }),
+        makeSummary('theirs-fantasy', { ownerDiscordId: 'user-999', tags: ['fantasy'] }),
+        makeSummary('mine-scifi', { ownerDiscordId: 'user-123', tags: ['sci-fi'] }),
+      ],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: 'user-123', incognitoOption: null });
+
+    // Seam assertion: exactly the intersection members get turns — neither the
+    // tag-only match owned by someone else nor the owner-only untagged one.
+    const slugs = mockRunCharacterTurn.mock.calls.map(
+      call => (call[1] as { characterArg: string }).characterArg
+    );
+    expect(slugs).toEqual(['mine-fantasy']);
+  });
+
+  it('renders the empty-pool detail naming `owner` when the intersection is empty, and runs no turns', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [makeSummary('theirs-fantasy', { ownerDiscordId: 'user-999', tags: ['fantasy'] })],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: 'user-123', incognitoOption: null });
+
+    expect(mockRunCharacterTurn).not.toHaveBeenCalled();
+    const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
+    expect(content.content).toContain('No characters carry the tag');
+    expect(content.content).toContain('`owner`');
+  });
+
+  it('leaves the pool untouched when the owner filter is null', async () => {
+    mockGetCachedPersonalities.mockResolvedValue({
+      kind: 'ok',
+      value: [makeSummary('theirs-fantasy', { ownerDiscordId: 'user-999', tags: ['fantasy'] })],
+    });
+    const ctx = makeContext();
+
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
+
+    // A stranger's character still answers when the invoker named no owner.
+    expect(mockRunCharacterTurn).toHaveBeenCalledTimes(1);
+    expect(ctx.editReply).not.toHaveBeenCalled();
   });
 });
 
@@ -470,7 +541,7 @@ describe('stranger notice (chosen as: stranger)', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: true });
 
     expect(ctx.editReply).toHaveBeenCalledTimes(1);
     const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
@@ -490,7 +561,7 @@ describe('stranger notice (chosen as: stranger)', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: true });
 
     const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
     expect(content.length).toBeLessThanOrEqual(DISCORD_LIMITS.MESSAGE_LENGTH);
@@ -505,7 +576,7 @@ describe('stranger notice (chosen as: stranger)', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: true });
 
     expect(ctx.editReply).toHaveBeenCalledTimes(1);
     expect(ctx.editReply).toHaveBeenCalledWith({ content: STRANGER_TAG_NOTICE });
@@ -519,7 +590,7 @@ describe('stranger notice (chosen as: stranger)', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: true });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: true });
 
     expect(ctx.editReply).toHaveBeenCalledWith({
       content: expect.stringContaining('🫥 **Ana was summoned as a stranger.**'),
@@ -539,7 +610,7 @@ describe('stranger notice (chosen as: stranger)', () => {
     });
     const ctx = makeContext();
 
-    await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+    await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
     const { content } = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
     expect(content).not.toContain('summoned these characters as a stranger');
@@ -557,7 +628,11 @@ describe('stranger notice (chosen as: stranger)', () => {
       ],
     });
 
-    await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: true });
+    await runTagChimeIn(makeContext(), {
+      tag: 'fantasy',
+      ownerDiscordId: null,
+      incognitoOption: true,
+    });
 
     expect(mockRunCharacterTurn).toHaveBeenCalledTimes(2);
     for (const call of mockRunCharacterTurn.mock.calls) {
@@ -586,7 +661,11 @@ describe('pre-sample gates', () => {
         isPersonalityMuted: vi.fn().mockReturnValue(false),
       });
 
-      await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(makeContext(), {
+        tag: 'fantasy',
+        ownerDiscordId: null,
+        incognitoOption: null,
+      });
 
       const slugs = mockRunCharacterTurn.mock.calls.map(
         call => (call[1] as { characterArg: string }).characterArg
@@ -618,7 +697,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = makeContext();
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       expect(ctx.editReply).not.toHaveBeenCalledWith(
         expect.objectContaining({ content: expect.stringContaining('🎲') })
@@ -645,7 +724,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = makeContext();
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
       // 3 eligible (a, c, d), 2 sampled — the denied 4th is never counted.
@@ -664,7 +743,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = makeContext();
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       expect(mockRunCharacterTurn).not.toHaveBeenCalled();
       const content = vi.mocked(ctx.editReply).mock.calls[0][0] as { content: string };
@@ -682,7 +761,11 @@ describe('pre-sample gates', () => {
         isPersonalityMuted: vi.fn().mockReturnValue(false),
       });
 
-      await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(makeContext(), {
+        tag: 'fantasy',
+        ownerDiscordId: null,
+        incognitoOption: null,
+      });
 
       expect(mockRunCharacterTurn).toHaveBeenCalledTimes(2);
     });
@@ -694,7 +777,11 @@ describe('pre-sample gates', () => {
       });
       mockGetDenylistCache.mockReturnValue(undefined);
 
-      await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(makeContext(), {
+        tag: 'fantasy',
+        ownerDiscordId: null,
+        incognitoOption: null,
+      });
 
       expect(mockRunCharacterTurn).toHaveBeenCalledTimes(2);
     });
@@ -714,7 +801,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = makeContext();
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       expect(mockRunCharacterTurn).not.toHaveBeenCalled();
       expect(mockEvaluateNsfwGate).not.toHaveBeenCalled();
@@ -732,7 +819,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = makeContext();
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       expect(ctx.editReply).toHaveBeenCalledTimes(1);
       expect(ctx.editReply).toHaveBeenCalledWith({ content: 'NSFW_PROMPT' });
@@ -749,7 +836,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = makeContext();
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       expect(ctx.editReply).toHaveBeenCalledWith({ content: 'NSFW_CHECK_FAILED' });
       expect(mockTrackPending).not.toHaveBeenCalled();
@@ -762,7 +849,11 @@ describe('pre-sample gates', () => {
         value: [makeSummary('a', { tags: ['fantasy'] }), makeSummary('b', { tags: ['fantasy'] })],
       });
 
-      await runTagChimeIn(makeContext(), { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(makeContext(), {
+        tag: 'fantasy',
+        ownerDiscordId: null,
+        incognitoOption: null,
+      });
 
       expect(mockEvaluateNsfwGate).toHaveBeenCalledTimes(1);
       expect(mockEvaluateNsfwGate).toHaveBeenCalledWith(sentinelUserClient, {
@@ -778,7 +869,7 @@ describe('pre-sample gates', () => {
       });
       const ctx = { ...makeContext(), channel: null };
 
-      await runTagChimeIn(ctx, { tag: 'fantasy', incognitoOption: null });
+      await runTagChimeIn(ctx, { tag: 'fantasy', ownerDiscordId: null, incognitoOption: null });
 
       expect(mockEvaluateNsfwGate).not.toHaveBeenCalled();
       expect(mockRunCharacterTurn).toHaveBeenCalledTimes(1);

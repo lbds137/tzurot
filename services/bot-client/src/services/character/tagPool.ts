@@ -52,6 +52,21 @@ export function filterByTag(pool: PersonalitySummary[], tag: string): Personalit
 }
 
 /**
+ * Characters from `pool` owned by `ownerDiscordId`.
+ *
+ * Equality against `PersonalitySummary.ownerDiscordId` — a stored Discord
+ * snowflake, compared with no normalization (both sides are id strings the
+ * gateway already fixed). Rows whose `ownerDiscordId` is null never match:
+ * nothing owns them.
+ */
+export function filterByOwner(
+  pool: PersonalitySummary[],
+  ownerDiscordId: string
+): PersonalitySummary[] {
+  return pool.filter(p => p.ownerDiscordId === ownerDiscordId);
+}
+
+/**
  * Up to `cap` items chosen uniformly at random, without replacement.
  *
  * Partial Fisher-Yates over a copy: each of the first `cap` positions draws
@@ -134,6 +149,20 @@ export function emptyTagPoolDetail(tag: string, extraClause = ''): string {
     `No characters carry the tag \`${escapeMarkdown(boundedTag(tag))}\`${extraClause}. ` +
     'Try a different tag — autocomplete lists the ones in use.'
   );
+}
+
+/**
+ * The "these filters are also active" clause `emptyTagPoolDetail` folds into
+ * its first sentence when filters stack on top of the tag.
+ *
+ * `''` for an empty list, so a caller folds the clause in unconditionally:
+ * `emptyTagPoolDetail(tag, activeFilterClause(filters))`. The two tag surfaces
+ * (`/random` and `/chime-in`) render stacked filters identically — "with `a`
+ * and `b` also active" — and this helper is what keeps them from drifting
+ * apart: each names its own active filters, the wording lives here once.
+ */
+export function activeFilterClause(activeFilters: string[]): string {
+  return activeFilters.length === 0 ? '' : ` with ${activeFilters.join(' and ')} also active`;
 }
 
 /**

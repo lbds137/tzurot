@@ -306,9 +306,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/chat/index.ts | setName | 3 |
 | services/bot-client/src/commands/chat/index.ts | setRequired | 2 |
 | services/bot-client/src/commands/chime-in/index.ts | addChoices | 1 |
-| services/bot-client/src/commands/chime-in/index.ts | setDescription | 4 |
-| services/bot-client/src/commands/chime-in/index.ts | setName | 4 |
-| services/bot-client/src/commands/chime-in/index.ts | setRequired | 3 |
+| services/bot-client/src/commands/chime-in/index.ts | id | 1 |
+| services/bot-client/src/commands/chime-in/index.ts | setDescription | 5 |
+| services/bot-client/src/commands/chime-in/index.ts | setName | 5 |
+| services/bot-client/src/commands/chime-in/index.ts | setRequired | 4 |
 | services/bot-client/src/commands/chimeInMessage.ts | setName | 1 |
 | services/bot-client/src/commands/chimeInMessage.ts | setType | 1 |
 | services/bot-client/src/commands/deny/add.ts | getChannel | 1 |
@@ -793,10 +794,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/preset/override/set.ts | setTitle | 1 |
 | services/bot-client/src/commands/preset/warningsEmbed.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/random/index.ts | addChoices | 1 |
-| services/bot-client/src/commands/random/index.ts | setDescription | 6 |
+| services/bot-client/src/commands/random/index.ts | setDescription | 7 |
 | services/bot-client/src/commands/random/index.ts | setMaxLength | 1 |
-| services/bot-client/src/commands/random/index.ts | setName | 6 |
-| services/bot-client/src/commands/random/index.ts | setRequired | 5 |
+| services/bot-client/src/commands/random/index.ts | setName | 7 |
+| services/bot-client/src/commands/random/index.ts | setRequired | 6 |
 | services/bot-client/src/commands/rerollMessage.ts | id | 2 |
 | services/bot-client/src/commands/rerollMessage.ts | setName | 1 |
 | services/bot-client/src/commands/rerollMessage.ts | setType | 1 |
@@ -1332,7 +1333,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/character/characterTurn.ts | displayName | 2 |
 | services/bot-client/src/services/character/characterTurn.ts | escapeMarkdown | 1 |
 | services/bot-client/src/services/character/characterTurn.ts | guild | 2 |
-| services/bot-client/src/services/character/characterTurn.ts | id | 8 |
+| services/bot-client/src/services/character/characterTurn.ts | id | 9 |
 | services/bot-client/src/services/character/characterTurn.ts | replied | 1 |
 | services/bot-client/src/services/character/characterTurn.ts | send | 3 |
 | services/bot-client/src/services/character/characterTurn.ts | user | 3 |
@@ -2070,6 +2071,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/chat/index.ts | setAutocomplete | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | SlashCommandBuilder | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | addStringOption | 3 |
+| services/bot-client/src/commands/chime-in/index.ts | addUserOption | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | name | 1 |
 | services/bot-client/src/commands/chime-in/index.ts | setAutocomplete | 2 |
 | services/bot-client/src/commands/chime-in/index.ts | value | 1 |
@@ -2150,6 +2152,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/random/index.ts | SlashCommandBuilder | 1 |
 | services/bot-client/src/commands/random/index.ts | addBooleanOption | 2 |
 | services/bot-client/src/commands/random/index.ts | addStringOption | 3 |
+| services/bot-client/src/commands/random/index.ts | addUserOption | 1 |
 | services/bot-client/src/commands/random/index.ts | name | 1 |
 | services/bot-client/src/commands/random/index.ts | setAutocomplete | 1 |
 | services/bot-client/src/commands/random/index.ts | value | 1 |
@@ -3246,4 +3249,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3176 entries across 7240 sites.
+Total: 3179 entries across 7250 sites.
