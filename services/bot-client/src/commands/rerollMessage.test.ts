@@ -81,8 +81,13 @@ describe('Reroll context-menu command', () => {
   });
 
   it('submits the turn and keeps the guard for the result handler', async () => {
-    await rerollMessageCommand.execute(makeInteraction());
+    const interaction = makeInteraction();
+    await rerollMessageCommand.execute(interaction);
 
+    expect(mocks.resolveMessageCharacterOrReply).toHaveBeenCalledWith(interaction, {
+      needIncognito: true,
+      allowFallback: false,
+    });
     expect(mocks.submitRerollTurn).toHaveBeenCalledWith(
       expect.objectContaining({ preflight, personality: { id: 'pers-1' } })
     );

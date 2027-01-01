@@ -24,7 +24,10 @@ import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { IPersonalityLoader } from '../types/IPersonalityLoader.js';
 import { lookupPersonalityFromMessage } from '../utils/gatewayServiceCalls.js';
 import { redisService } from '../redis.js';
-import { deriveBotSuffix, stripBotSuffix } from '../utils/webhookNaming.js';
+import {
+  isValidBotCharacterMessage,
+  parseCharacterDisplayName,
+} from '../utils/botCharacterMessage.js';
 
 const logger = createLogger('ReplyResolutionService');
 
@@ -59,36 +62,26 @@ export class ReplyResolutionService {
     clientUserId: string,
     isDM: boolean
   ): boolean {
-    if (isDM) {
-      if (referencedMessage.author?.id !== clientUserId) {
+    if (!isValidBotCharacterMessage(referencedMessage, clientUserId, isDM)) {
+      if (isDM) {
         logger.debug('Reply in DM is not to a bot message, skipping');
-        return false;
+      } else if (!isValidIdentifier(referencedMessage.webhookId)) {
+        logger.debug('Reply is to a non-webhook message, skipping');
+      } else {
+        logger.debug(
+          {
+            webhookApplicationId: referencedMessage.applicationId,
+            currentBotId: clientUserId,
+          },
+          'Ignoring reply to webhook from different bot instance'
+        );
       }
+      return false;
+    }
+
+    if (isDM) {
       logger.debug('DM reply to bot message detected');
-      return true;
     }
-
-    // Guild: require webhookId (personality messages are sent via webhooks)
-    if (!isValidIdentifier(referencedMessage.webhookId)) {
-      logger.debug('Reply is to a non-webhook message, skipping');
-      return false;
-    }
-
-    // Check cross-instance: prevent both dev and prod bots from responding
-    if (
-      isValidIdentifier(referencedMessage.applicationId) &&
-      referencedMessage.applicationId !== clientUserId
-    ) {
-      logger.debug(
-        {
-          webhookApplicationId: referencedMessage.applicationId,
-          currentBotId: clientUserId,
-        },
-        'Ignoring reply to webhook from different bot instance'
-      );
-      return false;
-    }
-
     return true;
   }
 
@@ -107,39 +100,16 @@ export class ReplyResolutionService {
     isDM: boolean,
     botTag: string | null
   ): string | null {
-    if (isDM && referencedMessage.content) {
-      // DM format: **DisplayName:** message content
-      const prefixMatch = /^\*\*([^:\n]+?):\*\*/.exec(referencedMessage.content);
-      if (prefixMatch) {
-        logger.debug(
-          { displayName: prefixMatch[1] },
-          'Parsed display name from DM message prefix (tier 3)'
-        );
-        return prefixMatch[1];
-      }
-    } else if (
-      !isDM &&
-      referencedMessage.author !== undefined &&
-      referencedMessage.author !== null
-    ) {
-      // Guild format: webhook username is `${personality.displayName}${botSuffix}`.
-      // Derive the suffix from the running bot's tag (rather than scanning
-      // for a hardcoded separator) so the parser stays correct even if the
-      // separator changes again; `stripBotSuffix` also falls back to the
-      // legacy ` | BotName` form for messages sent before the separator
-      // was switched.
-      const webhookUsername = referencedMessage.author.username;
-      const botSuffix = deriveBotSuffix(botTag);
-      const name = botSuffix.length > 0 ? stripBotSuffix(webhookUsername, botSuffix) : null;
-      if (name !== null) {
-        logger.debug(
-          { personalityName: name },
-          'Extracted personality name from webhook username (tier 3)'
-        );
-        return name;
-      }
+    const name = parseCharacterDisplayName(referencedMessage, isDM, botTag);
+    if (name !== null) {
+      logger.debug(
+        isDM ? { displayName: name } : { personalityName: name },
+        isDM
+          ? 'Parsed display name from DM message prefix (tier 3)'
+          : 'Extracted personality name from webhook username (tier 3)'
+      );
     }
-    return null;
+    return name;
   }
 
   /**

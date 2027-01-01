@@ -369,6 +369,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/deny/view.ts | escapeMarkdown | 2 |
 | services/bot-client/src/commands/editCharacterMessage.ts | setName | 1 |
 | services/bot-client/src/commands/editCharacterMessage.ts | setType | 1 |
+| services/bot-client/src/commands/editResponse.ts | applicationId | 3 |
 | services/bot-client/src/commands/editResponse.ts | author | 1 |
 | services/bot-client/src/commands/editResponse.ts | channelId | 1 |
 | services/bot-client/src/commands/editResponse.ts | client | 2 |
@@ -381,7 +382,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/editResponse.ts | setType | 1 |
 | services/bot-client/src/commands/editResponse.ts | targetMessage | 1 |
 | services/bot-client/src/commands/editResponse.ts | user | 2 |
-| services/bot-client/src/commands/editResponse.ts | webhookId | 1 |
+| services/bot-client/src/commands/editResponse.ts | webhookId | 2 |
 | services/bot-client/src/commands/feedback/index.ts | client | 1 |
 | services/bot-client/src/commands/feedback/index.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/feedback/index.ts | id | 1 |
@@ -1247,20 +1248,17 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/services/ReleaseFlagNagScheduler.ts | setDescription | 1 |
 | services/bot-client/src/services/ReleaseFlagNagScheduler.ts | setTimestamp | 1 |
 | services/bot-client/src/services/ReleaseFlagNagScheduler.ts | setTitle | 1 |
-| services/bot-client/src/services/ReplyResolutionService.ts | applicationId | 3 |
-| services/bot-client/src/services/ReplyResolutionService.ts | author | 4 |
+| services/bot-client/src/services/ReplyResolutionService.ts | applicationId | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | channel | 2 |
 | services/bot-client/src/services/ReplyResolutionService.ts | client | 1 |
-| services/bot-client/src/services/ReplyResolutionService.ts | content | 2 |
 | services/bot-client/src/services/ReplyResolutionService.ts | fetch | 1 |
-| services/bot-client/src/services/ReplyResolutionService.ts | id | 4 |
+| services/bot-client/src/services/ReplyResolutionService.ts | id | 3 |
 | services/bot-client/src/services/ReplyResolutionService.ts | messageId | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | messages | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | reference | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | tag | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | type | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | user | 2 |
-| services/bot-client/src/services/ReplyResolutionService.ts | username | 1 |
 | services/bot-client/src/services/ReplyResolutionService.ts | webhookId | 1 |
 | services/bot-client/src/services/SecretRotationNagScheduler.ts | setDescription | 1 |
 | services/bot-client/src/services/SecretRotationNagScheduler.ts | setFooter | 1 |
@@ -1928,9 +1926,14 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/memberJoinDescription.ts | member | 1 |
 | services/bot-client/src/utils/memberJoinDescription.ts | type | 1 |
 | services/bot-client/src/utils/memberJoinDescription.ts | username | 1 |
-| services/bot-client/src/utils/messageCharacterLookup.ts | content | 1 |
-| services/bot-client/src/utils/messageCharacterLookup.ts | id | 2 |
-| services/bot-client/src/utils/messageCharacterLookup.ts | targetMessage | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | channel | 2 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | client | 2 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | guildId | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | id | 3 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | tag | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | targetMessage | 3 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | type | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | user | 3 |
 | services/bot-client/src/utils/messageTypeUtils.ts | type | 4 |
 | services/bot-client/src/utils/mixedModeSubcommandRouter.ts | id | 1 |
 | services/bot-client/src/utils/modal/retry.ts | addComponents | 1 |
@@ -2418,6 +2421,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/forwardedMessageUtils.ts | ChannelType.DM | 1 |
 | services/bot-client/src/utils/forwardedMessageUtils.ts | MessageReferenceType.Forward | 1 |
 | services/bot-client/src/utils/memberJoinDescription.ts | MessageType.UserJoin | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | ChannelType.DM | 1 |
 | services/bot-client/src/utils/messageTypeUtils.ts | MessageType.ChatInputCommand | 1 |
 | services/bot-client/src/utils/messageTypeUtils.ts | MessageType.ContextMenuCommand | 1 |
 | services/bot-client/src/utils/messageTypeUtils.ts | MessageType.Default | 1 |
@@ -2697,7 +2701,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/dashboard/truncationGate/entityEditFlow.ts | update | 2 |
 | services/bot-client/src/utils/maintenanceResponses.ts | reply | 2 |
 | services/bot-client/src/utils/maintenanceResponses.ts | respond | 1 |
-| services/bot-client/src/utils/messageCharacterLookup.ts | editReply | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | editReply | 2 |
 | services/bot-client/src/utils/modal/retry.ts | editReply | 1 |
 | services/bot-client/src/utils/modal/retry.ts | reply | 1 |
 | services/bot-client/src/utils/modelCatalogAutocomplete.ts | respond | 2 |
@@ -3154,7 +3158,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/maintenanceResponses.ts | content | 1 |
 | services/bot-client/src/utils/maintenanceResponses.ts | flags | 1 |
-| services/bot-client/src/utils/messageCharacterLookup.ts | content | 1 |
+| services/bot-client/src/utils/messageCharacterLookup.ts | content | 2 |
 | services/bot-client/src/utils/modal/retry.ts | components | 1 |
 | services/bot-client/src/utils/modal/retry.ts | content | 2 |
 | services/bot-client/src/utils/modal/retry.ts | flags | 1 |
@@ -3259,4 +3263,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3189 entries across 7293 sites.
+Total: 3193 entries across 7302 sites.

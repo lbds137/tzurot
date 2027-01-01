@@ -5,8 +5,10 @@
  * Right-click a character's reply → Apps → Chime In. Resolves the character
  * slug and the clicked reply's incognito state from conversation_history (with
  * legacy footer + trigger-memory inference for rows predating
- * `messageMetadata.incognito`), then runs a weigh-in turn via
- * `runCharacterTurn` with that sticky incognito state.
+ * `messageMetadata.incognito`), falling back to the shared display-name parser
+ * and footer-based incognito check when the stored history row has been swept,
+ * then runs a weigh-in turn via `runCharacterTurn` with that sticky incognito
+ * state.
  *
  * The dispatcher has already deferred this interaction ephemeral (see
  * CommandHandler.handleContextMenuCommand) — replies go through editReply /

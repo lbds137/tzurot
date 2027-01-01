@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3189,
-    "sites": 7293
+    "entries": 3193,
+    "sites": 7302
   },
   "entries": [
     {
@@ -2137,6 +2137,12 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
+      "symbol": "applicationId",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "author",
       "count": 1
     },
@@ -2210,7 +2216,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "webhookId",
-      "count": 1
+      "count": 2
     },
     {
       "category": "client-methods",
@@ -7406,13 +7412,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/ReplyResolutionService.ts",
       "symbol": "applicationId",
-      "count": 3
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/ReplyResolutionService.ts",
-      "symbol": "author",
-      "count": 4
+      "count": 1
     },
     {
       "category": "client-methods",
@@ -7429,12 +7429,6 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/services/ReplyResolutionService.ts",
-      "symbol": "content",
-      "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/ReplyResolutionService.ts",
       "symbol": "fetch",
       "count": 1
     },
@@ -7442,7 +7436,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/services/ReplyResolutionService.ts",
       "symbol": "id",
-      "count": 4
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -7479,12 +7473,6 @@
       "file": "services/bot-client/src/services/ReplyResolutionService.ts",
       "symbol": "user",
       "count": 2
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/services/ReplyResolutionService.ts",
-      "symbol": "username",
-      "count": 1
     },
     {
       "category": "client-methods",
@@ -11491,20 +11479,50 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
-      "symbol": "content",
+      "symbol": "channel",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
+      "symbol": "client",
+      "count": 2
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
+      "symbol": "guildId",
       "count": 1
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
       "symbol": "id",
-      "count": 2
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
+      "symbol": "tag",
+      "count": 1
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
       "symbol": "targetMessage",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
+      "symbol": "type",
       "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
+      "symbol": "user",
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -14340,6 +14358,12 @@
     },
     {
       "category": "discord-enums",
+      "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
+      "symbol": "ChannelType.DM",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
       "file": "services/bot-client/src/utils/messageTypeUtils.ts",
       "symbol": "MessageType.ChatInputCommand",
       "count": 1
@@ -15926,7 +15950,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
       "symbol": "editReply",
-      "count": 1
+      "count": 2
     },
     {
       "category": "interaction-acks",
@@ -18608,7 +18632,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/utils/messageCharacterLookup.ts",
       "symbol": "content",
-      "count": 1
+      "count": 2
     },
     {
       "category": "message-options",

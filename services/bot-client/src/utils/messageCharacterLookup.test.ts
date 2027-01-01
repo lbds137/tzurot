@@ -4,22 +4,33 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { MessageContextMenuCommandInteraction } from 'discord.js';
+import { ChannelType, type MessageContextMenuCommandInteraction } from 'discord.js';
+import { InfraError } from '@tzurot/clients';
 import { CATALOG } from '../ux/catalog/catalog.js';
+import { classifyGatewayFailure } from '../ux/catalog/classify.js';
 import { renderSpec } from '../ux/render/render.js';
 import type { lookupPersonalityFromMessage } from './gatewayServiceCalls.js';
 import {
-  footerIsIncognito,
+  CHARACTER_UNAVAILABLE_MESSAGE,
+  HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
   NOT_A_CHARACTER_MESSAGE,
+  TOO_OLD_TO_REROLL_MESSAGE,
+  footerIsIncognito,
   resolveMessageCharacter,
   resolveMessageCharacterOrReply,
 } from './messageCharacterLookup.js';
+import { ANONYMOUS_FOOTER_TAG_CUTOFF_MS } from './sweptReplyIncognito.js';
 
 type LookupRow = NonNullable<Awaited<ReturnType<typeof lookupPersonalityFromMessage>>>;
 
 const lookupMock = vi.hoisted(() => vi.fn());
 vi.mock('./gatewayServiceCalls.js', () => ({
   lookupPersonalityFromMessage: lookupMock,
+}));
+
+const loadPersonalityStrictMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/serviceRegistry.js', () => ({
+  getPersonalityLoader: () => ({ loadPersonalityStrict: loadPersonalityStrictMock }),
 }));
 
 beforeEach(() => {
@@ -319,6 +330,177 @@ describe('resolveMessageCharacterOrReply', () => {
     expect(editReply).toHaveBeenCalledTimes(1);
     expect(editReply).toHaveBeenCalledWith({
       content: renderSpec(CATALOG.error.validation(NOT_A_CHARACTER_MESSAGE)),
+    });
+  });
+
+  describe('swept-row fallback (DB lookup returns null)', () => {
+    const POST_CUTOFF_MS = ANONYMOUS_FOOTER_TAG_CUTOFF_MS + 86_400_000;
+    const COMPACT_MODEL_FOOTER =
+      '-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)';
+
+    function makeSweptInteraction(overrides: {
+      content?: string;
+      createdTimestamp?: number;
+      webhookId?: string | null;
+      applicationId?: string | null;
+      author?: { id?: string; username?: string };
+      isDM?: boolean;
+    }): {
+      interaction: MessageContextMenuCommandInteraction;
+      editReply: ReturnType<typeof vi.fn>;
+    } {
+      const editReply = vi.fn().mockResolvedValue(undefined);
+      const isDM = overrides.isDM ?? false;
+      const interaction = {
+        user: { id: 'user-42' },
+        guildId: isDM ? null : 'guild-1',
+        channel: { id: 'chan-1', type: isDM ? ChannelType.DM : ChannelType.GuildText },
+        client: { user: { id: 'bot-1', tag: 'TestBot' } },
+        targetMessage: {
+          id: '123456789012345678',
+          content: overrides.content ?? `Swept reply\n${COMPACT_MODEL_FOOTER}`,
+          createdTimestamp: overrides.createdTimestamp ?? POST_CUTOFF_MS,
+          webhookId: overrides.webhookId !== undefined ? overrides.webhookId : isDM ? null : 'wh-1',
+          applicationId:
+            overrides.applicationId !== undefined ? overrides.applicationId : isDM ? null : 'bot-1',
+          author:
+            overrides.author ??
+            (isDM
+              ? { id: 'bot-1', username: 'TestBot' }
+              : { id: 'wh-author', username: 'SampleChar · TestBot' }),
+        },
+        editReply,
+      } as unknown as MessageContextMenuCommandInteraction;
+      return { interaction, editReply };
+    }
+
+    it('resolves a swept guild webhook reply via loadPersonalityStrict and infers incognito=false from post-cutoff footer', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-99',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const { interaction, editReply } = makeSweptInteraction({});
+
+      const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-42');
+      expect(result).toEqual({
+        personalityId: 'pers-99',
+        personalityName: 'SampleChar',
+        personalitySlug: 'sample-char',
+        incognito: false,
+      });
+      expect(editReply).not.toHaveBeenCalled();
+    });
+
+    it('resolves a swept DM bot reply via **Name:** prefix and loadPersonalityStrict', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-99',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const { interaction, editReply } = makeSweptInteraction({
+        isDM: true,
+        content: `**SampleChar:** Swept DM reply\n${COMPACT_MODEL_FOOTER}`,
+      });
+
+      const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-42');
+      expect(result).toEqual({
+        personalityId: 'pers-99',
+        personalityName: 'SampleChar',
+        personalitySlug: 'sample-char',
+        incognito: false,
+      });
+      expect(editReply).not.toHaveBeenCalled();
+    });
+
+    it('replies with CHARACTER_UNAVAILABLE_MESSAGE when loadPersonalityStrict returns null', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue(null);
+      const { interaction, editReply } = makeSweptInteraction({});
+
+      const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+      expect(result).toBeNull();
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-42');
+      expect(editReply).toHaveBeenCalledWith({
+        content: renderSpec(CATALOG.error.validation(CHARACTER_UNAVAILABLE_MESSAGE)),
+      });
+    });
+
+    it('replies with CHARACTER_UNAVAILABLE_MESSAGE when own-bot webhook lacks a parseable suffix', async () => {
+      lookupMock.mockResolvedValue(null);
+      const { interaction, editReply } = makeSweptInteraction({
+        author: { id: 'wh-author', username: 'RenamedWithoutSuffix' },
+      });
+
+      const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+      expect(result).toBeNull();
+      expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
+      expect(editReply).toHaveBeenCalledWith({
+        content: renderSpec(CATALOG.error.validation(CHARACTER_UNAVAILABLE_MESSAGE)),
+      });
+    });
+
+    it('surfaces a classified gateway failure when loadPersonalityStrict throws', async () => {
+      lookupMock.mockResolvedValue(null);
+      const infraError = new InfraError({
+        ok: false,
+        kind: 'timeout',
+        status: 0,
+        error: 'gateway timed out',
+      });
+      loadPersonalityStrictMock.mockRejectedValue(infraError);
+      const { interaction, editReply } = makeSweptInteraction({});
+
+      const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+      expect(result).toBeNull();
+      expect(editReply).toHaveBeenCalledWith({
+        content: renderSpec(classifyGatewayFailure(infraError, 'character', { operation: 'read' })),
+      });
+    });
+
+    it('replies with TOO_OLD_TO_REROLL_MESSAGE when allowFallback=false on a >30d character reply', async () => {
+      lookupMock.mockResolvedValue(null);
+      const { interaction, editReply } = makeSweptInteraction({
+        createdTimestamp: Date.now() - 35 * 86_400_000,
+      });
+
+      const result = await resolveMessageCharacterOrReply(interaction, {
+        needIncognito: true,
+        allowFallback: false,
+      });
+
+      expect(result).toBeNull();
+      expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
+      expect(editReply).toHaveBeenCalledWith({
+        content: renderSpec(CATALOG.error.validation(TOO_OLD_TO_REROLL_MESSAGE)),
+      });
+    });
+
+    it('replies with HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE when allowFallback=false on a <30d character reply', async () => {
+      lookupMock.mockResolvedValue(null);
+      const { interaction, editReply } = makeSweptInteraction({
+        createdTimestamp: Date.now() - 5 * 86_400_000,
+      });
+
+      const result = await resolveMessageCharacterOrReply(interaction, {
+        needIncognito: true,
+        allowFallback: false,
+      });
+
+      expect(result).toBeNull();
+      expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
+      expect(editReply).toHaveBeenCalledWith({
+        content: renderSpec(CATALOG.error.validation(HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE)),
+      });
     });
   });
 });
