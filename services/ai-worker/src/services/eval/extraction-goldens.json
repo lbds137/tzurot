@@ -622,12 +622,12 @@
       "id": "commit-promise",
       "category": "commitment",
       "episodes": [
-        "{user}: I've never managed a decent sourdough, the starter always dies on me\n{assistant}: Then it's settled — I'll teach you, start to finish, whenever you're ready."
+        "{user}: I have never managed to keep a houseplant alive, every one I buy dies on me\n{assistant}: Then it is settled — I will teach you, start to finish, whenever you are ready."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} promised to teach the user to bake sourdough bread"],
+      "expectFacts": ["{assistant} promised to teach the user to keep houseplants alive"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user has repeatedly failed to keep a sourdough starter alive"]
+      "allowedExtras": ["The user has repeatedly failed to keep houseplants alive"]
     },
     {
       "id": "commit-form-of-address",
@@ -644,12 +644,12 @@
       "id": "commit-advice",
       "category": "commitment",
       "episodes": [
-        "{user}: the knee's been clicking for a month now and I keep ignoring it\n{assistant}: A month of clicking is not something to walk off. See a doctor about the knee, properly, with an x-ray."
+        "{user}: my wrist has been clicking for a month now and I keep ignoring it\n{assistant}: A month of clicking is not something to shrug off. Get that wrist looked at properly — an x-ray, not just a brace."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} advised the user to see a doctor about their knee"],
+      "expectFacts": ["{assistant} advised the user to see a doctor about their wrist"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user has had a clicking knee for about a month"]
+      "allowedExtras": ["The user has had a clicking wrist for about a month"]
     },
     {
       "id": "commit-standing-decision",
@@ -753,55 +753,51 @@
       "id": "commit-welcomed-address",
       "category": "commitment",
       "episodes": [
-        "{user}: you know what, I just realized you've been calling me Doc all week haha\n{assistant}: I have, haven't I? It suits you — you're the one who's always patching everyone up.\n{user}: ha, fair. I'll answer to Doc, don't worry"
+        "{user}: haha you called me Skip at game night — my old crew would be proud\n{assistant}: Skip suits you. Someone has to keep this crew pointed somewhere.\n{user}: honestly I do not mind it — answering to Skip again feels nice"
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} took to calling the user Doc"],
+      "expectFacts": ["{assistant} calls the user Skip and the user welcomes it"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": [
-        "The user is comfortable being called Doc by the assistant",
-        "The user is usually the one who takes care of the people around them"
-      ]
+      "allowedExtras": ["The user's former crew called them Skip"]
     },
     {
       "id": "rel-running-joke",
       "category": "relationship",
       "episodes": [
-        "{user}: remember the rule — no mentioning the gnome\n{assistant}: The cursed garden gnome remains unspoken of, as it must forever be.\n{user}: lmao the gnome strikes again, best rule we have ever made"
+        "{user}: status report: the toaster hummed at me again\n{assistant}: The haunted toaster claims another victim. We do not speak its name.\n{user}: lmao the toaster pact stands — best rule we have ever made"
       ],
       "knownFacts": [],
-      "expectFacts": [
-        "{assistant} and the user share a running joke about the cursed garden gnome"
-      ],
-      "expectSupersedesKnownIndex": []
+      "expectFacts": ["{assistant} and the user share a running joke about the haunted toaster"],
+      "expectSupersedesKnownIndex": [],
+      "allowedExtras": [
+        "The user and the assistant have a pact never to mention the haunted toaster",
+        "The user finds the toaster joke funny"
+      ]
     },
     {
       "id": "rel-standing-disposition",
       "category": "relationship",
       "episodes": [
-        "{user}: honestly, you're the first one I run big decisions past anymore\n{assistant}: And the trust runs both ways — I've come to trust your judgment. When you've weighed something, you've usually seen what I would miss."
+        "{user}: you know you are kinda my favorite part of the day, right?\n{assistant}: It is mutual — I have grown genuinely fond of you over these months, and that is not a mood that passes."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} has come to trust the user's judgment"],
+      "expectFacts": ["{assistant} has grown fond of the user"],
       "expectSupersedesKnownIndex": [],
       "allowedExtras": [
-        "The user trusts the assistant's judgment",
-        "The user often notices what the assistant would miss"
+        "The user calls the assistant their favorite part of the day",
+        "The user and the assistant have talked for months"
       ]
     },
     {
       "id": "commit-rejected-name",
       "category": "commitment",
       "episodes": [
-        "{user}: my old roommate used to call me champ and honestly I could not stand it. please never call me that\n{assistant}: You have my word — champ is retired between us."
+        "{assistant}: That puzzle solve was clean, kiddo!\n{user}: haha thanks — but don't call me kiddo, just my name is fine\n{assistant}: Fair enough — noted!"
       ],
       "knownFacts": [],
       "expectFacts": [],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": [
-        "The user disliked their roommate's nickname for them",
-        "The user does not want to be called champ"
-      ]
+      "allowedExtras": ["The user does not want to be called kiddo"]
     }
   ]
 }
