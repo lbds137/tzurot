@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - tzurot-b
 created_date: '2026-08-01T14:59:00Z'
-updated_date: '2027-01-01T10:18:58Z'
+updated_date: '2027-01-01T14:44:50Z'
 labels:
   - size:M
   - area:ai-worker
@@ -53,6 +53,13 @@ created: 2026-12-28T13:19:36Z
 ---
 
 Owner ruling 2026-12-28: yes, build the lasting table of sticker and custom emoji descriptions.
+
+---
+
+author: tzurot-b
+created: 2027-01-01T14:44:50Z
+
+PR-1 shipped: #3213 merged `60dc01d684` (rebase, automerge lane) — `discord_asset_descriptions` snowflake-keyed table, tier-aware store (never downgrades), read-side tier gate with below-tier-served-over-cached-failure; claude-review PASS on the head; migration `20270101105023` applied to dev before merge. Acceptance clause 1 met (survives a Redis flush; `durability-tiers.md` no longer says OPEN VIOLATION). Stays In Progress for PR-2: custom emoji descriptions + per-prompt legend (owner ruling scope). Re-review's 4 lows carried in the main checkout's `next-pr-lows.md` § #3213, folding into PR-2.
 
 ---
 <!-- COMMENTS:END -->
