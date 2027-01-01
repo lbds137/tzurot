@@ -162,9 +162,11 @@ function asInstanceFundedAuth(base: ResolveVisionConfigOptions): ResolveVisionCo
  * The durable store is tier-aware (an equal or higher tier replaces the row;
  * pinned in `AssetDescriptionStore.test.ts`). The describe gates treat a row
  * below the caller's tier as a miss (pinned in `visionDescribeGates.test.ts`),
- * so when a higher-tier caller reaches the row it re-describes, and a successful
- * describe upgrades it. Callers at or below the row's tier are served the row's
- * description.
+ * except when the caller's model has a cached failure — then the row serves
+ * instead of the placeholder, also pinned in `visionDescribeGates.test.ts` —
+ * so when a higher-tier caller reaches the row with no cached failure it
+ * re-describes, and a successful describe upgrades it. Callers at or below the
+ * row's tier are served the row's description.
  */
 function sharedAssetVisionModel(): string {
   return getSystemSetting('fallbackVisionModel');

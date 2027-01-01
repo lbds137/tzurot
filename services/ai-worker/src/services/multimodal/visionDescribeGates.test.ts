@@ -504,6 +504,69 @@ describe('runDescribeImageGates', () => {
       expect(mockCacheStore).not.toHaveBeenCalled();
     });
 
+    it('a below-tier row serves over a cached long-TTL failure instead of the placeholder (throwOnFailure: false)', async () => {
+      // The accepted-limit case: the paid describe was refused (CONTENT_POLICY,
+      // long-TTL cached), so the only stored description is the free-tier row.
+      // Free-but-described beats undescribed — the row answers, not the placeholder.
+      registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier: 1 }));
+      mockGetFailure.mockResolvedValue({
+        category: ApiErrorCategory.CONTENT_POLICY,
+        cachedAt: '2026-04-28T18:22:42.000Z',
+      });
+      const notifyAttribution = vi.fn();
+
+      const result = await runDescribeImageGates(
+        stickerInput({ notifyAttribution, throwOnFailure: false })
+      );
+
+      expect(result).toEqual({ kind: 'resolved', description: durableRow.description });
+      expect(notifyAttribution).toHaveBeenCalledWith({ model: 'paid-model', fromCache: true });
+      expect(mockCacheStore).toHaveBeenCalledWith(
+        { ...stickerKeyOptions, model: 'paid-model' },
+        durableRow.description
+      );
+      expect(mockEnterSingleFlight).not.toHaveBeenCalled();
+    });
+
+    it('throwOnFailure: true also serves the below-tier row over a cached failure — no throw', async () => {
+      // The row wins BEFORE the throw branch, so the fallback loop keeps the
+      // pre-tier-gate behavior too (a row hit never reached the loop).
+      registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier: 1 }));
+      mockGetFailure.mockResolvedValue({
+        category: ApiErrorCategory.CONTENT_POLICY,
+        cachedAt: '2026-04-28T18:22:42.000Z',
+      });
+      const notifyAttribution = vi.fn();
+
+      const result = await runDescribeImageGates(
+        stickerInput({ notifyAttribution, throwOnFailure: true })
+      );
+
+      expect(result).toEqual({ kind: 'resolved', description: durableRow.description });
+    });
+
+    it('the below-tier-serve runs the shared seam exactly once — attribution and L1 re-promotion, nothing else', async () => {
+      registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier: 1 }));
+      mockGetFailure.mockResolvedValue({
+        category: ApiErrorCategory.CONTENT_POLICY,
+        cachedAt: '2026-04-28T18:22:42.000Z',
+      });
+      const notifyAttribution = vi.fn();
+
+      const result = await runDescribeImageGates(stickerInput({ notifyAttribution }));
+
+      expect(result).toEqual({ kind: 'resolved', description: durableRow.description });
+      expect(notifyAttribution).toHaveBeenCalledExactlyOnceWith({
+        model: 'paid-model',
+        fromCache: true,
+      });
+      expect(mockCacheStore).toHaveBeenCalledExactlyOnceWith(
+        { ...stickerKeyOptions, model: 'paid-model' },
+        durableRow.description
+      );
+      expect(mockGetFailure).toHaveBeenCalledExactlyOnceWith(stickerKeyOptions);
+    });
+
     // The tier-1 case is the one that pins "no model counts as the free tier";
     // a paid-tier row would be served under either reading.
     it.each([

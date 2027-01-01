@@ -22,10 +22,12 @@
  * `updatedAt`: it is not synced, and nothing reads a modification time.
  *
  * Replacement needs a describe that actually reaches `store`. Describes re-run
- * for higher-tier callers (the gates treat a below-tier row as a miss, pinned in
- * `visionDescribeGates.test.ts`); callers at or below the row's tier are answered
- * from the row and never re-describe, so within a tier the first description
- * stands.
+ * for higher-tier callers (a below-tier row is a miss to the gates, except when
+ * the caller's model has a cached failure — then the row serves instead of the
+ * failure answer; a `skipCache` caller bypasses the gates entirely and always
+ * describes; both pinned in `visionDescribeGates.test.ts`). Callers at or below
+ * the row's tier are otherwise answered from the row and never re-describe, so
+ * within a tier the first description stands.
  *
  * Every method is failure-tolerant: a Prisma error logs a WARN (snowflake and
  * kind only — never the name or the description text) and degrades to "no
