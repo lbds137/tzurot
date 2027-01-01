@@ -1,11 +1,13 @@
 ---
 id: TASK-2009
 title: Drop users_username_lower_idx once nothing looks users up by name
-status: In Progress
-assignee:
-  - tzurot
+status: To Do
+assignee: []
 created_date: '2026-12-28T09:22:32Z'
-updated_date: '2026-12-31T22:05:50Z'
+updated_date: '2027-01-01T22:56:33Z'
+field_updated_at:
+  status: '2027-01-01T22:56:33.718Z'
+  assignee: '2027-01-01T22:56:33.718Z'
 labels:
   - area:db
   - size:S
@@ -13,6 +15,10 @@ labels:
 dependencies: []
 priority: low
 ordinal: 1967000
+workflow_history:
+  - at: '2027-01-01T22:56:33Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
