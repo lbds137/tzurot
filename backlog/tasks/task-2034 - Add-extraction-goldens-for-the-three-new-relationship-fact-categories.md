@@ -1,11 +1,14 @@
 ---
 id: TASK-2034
-title: >-
-  Add extraction goldens for the three new relationship-fact categories
-status: To Do
-assignee: []
+title: Add extraction goldens for the three new relationship-fact categories
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2027-01-01T01:40:35Z'
-updated_date: '2027-01-01T01:40:35Z'
+updated_date: '2027-01-01T18:57:14Z'
+field_updated_at:
+  status: '2027-01-01T18:57:14.099Z'
+  assignee: '2027-01-01T18:57:14.099Z'
 labels:
   - area:ai-worker
   - size:M
@@ -13,6 +16,10 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 1991000
+workflow_history:
+  - at: '2027-01-01T18:57:14Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
