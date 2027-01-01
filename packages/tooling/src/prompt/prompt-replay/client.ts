@@ -111,6 +111,8 @@ export function createZaiClient(apiKey: string, fetchFn: typeof fetch = fetch): 
           content,
           reasoningChars:
             typeof message.reasoning_content === 'string' ? message.reasoning_content.length : 0,
+          reasoning:
+            typeof message.reasoning_content === 'string' ? message.reasoning_content : undefined,
           finish:
             typeof choices?.[0]?.finish_reason === 'string' ? choices[0].finish_reason : undefined,
           usage: (parsed.usage as Record<string, unknown> | undefined) ?? null,

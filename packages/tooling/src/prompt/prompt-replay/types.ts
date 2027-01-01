@@ -122,6 +122,8 @@ export interface CallResult {
   ok: boolean;
   content?: string;
   reasoningChars?: number;
+  /** The reasoning trace text, kept alongside its length so the run record can replay it. */
+  reasoning?: string;
   finish?: string;
   usage?: Record<string, unknown> | null;
   servedModel?: string;
