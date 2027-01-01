@@ -72,4 +72,13 @@ created: 2026-12-28T13:19:41Z
 Owner ruling 2026-12-28: saved facts decide which habits of speech a character keeps, not the user reaction in the chat. Blocked on TASK-950; after it, align the shared prompt and the voice anchor on "recorded in the facts".
 
 ---
+
+author: agent
+created: 2027-01-01T04:15:20Z
+
+---
+
+Progress 2027-01-01: dev Default row updated (Voice Fidelity = TASK-2003 report option-A wording, "recorded in the facts ... without debating it"), byte-verified. Anchor slim is PR 3208. Acceptance: 4 replay generations on the new text show zero audit/ledger register; the resolves-once trace check awaits prompt:replay keeping thinking text (TASK-2003 sub-item, in flight). Review round 1 (BLOCK, 3 findings): (1) medium — deploy order: the drift rule now lives only in the Default row; the prod row write is a stated precondition for any release carrying PR 3208 (PR body + prod-lines.md carry it); (2) low — the 3 non-Default personalities (Calinette 95927db9, Desidara bed08eea, Nevae 6a4e415d) sit on rows with NO Voice Fidelity directive; the anchor pointer names nothing for them. Recommendation: add the Default row's Voice Fidelity text to those 3 rows, dev first, prod on your word — owner call, recorded here, not silently widened. (3) low — rename voiceAnchorDriftNote to match the pointer shape; fixup in flight.
+
+---
 <!-- COMMENTS:END -->
