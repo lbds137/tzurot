@@ -65,6 +65,13 @@ export const EXCLUDED_TABLES: Record<string, string> = {
     'Environment-local 90-day salted name hashes from account deletions — each env suppresses late extraction against its own deleted accounts',
   persona_personality_digests:
     'Derived recent-days digests regenerated per environment from conversation_history by the sweep; syncing would carry one env epoch state into the other',
+
+  // Durable tier-3 asset descriptions (sticker/emoji). Rows are never deleted
+  // (no tombstone story), each env re-describes what it needs at negligible
+  // volume, and sync's newer-wins rule could replace a richer description with
+  // a poorer newer one.
+  discord_asset_descriptions:
+    'Write-once vision descriptions of shared assets — never deleted, per-env re-described, newer-wins sync could downgrade a description',
 };
 
 export interface TableSyncConfig {

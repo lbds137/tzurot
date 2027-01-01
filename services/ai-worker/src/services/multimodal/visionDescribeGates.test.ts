@@ -13,6 +13,7 @@ import {
 } from '@tzurot/common-types/constants/error';
 import { INTERVALS } from '@tzurot/common-types/constants/timing';
 import type { AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
+import type { PrismaClient } from '@tzurot/common-types/services/prisma';
 import {
   buildFailureFallback,
   hasHonouredCachedFailure,
@@ -23,11 +24,18 @@ import {
   VISION_TERMINATE_CATEGORIES,
 } from './visionDescribeGates.js';
 import { isLikelyErrorDescription } from './visionDescriptionValidity.js';
+import {
+  AssetDescriptionStore,
+  registerAssetDescriptionStore,
+  resetAssetDescriptionStoreRegistration,
+} from './AssetDescriptionStore.js';
 
 const mockGetFailure = vi.fn();
+const mockCacheStore = vi.fn();
 vi.mock('../../redis.js', () => ({
   visionDescriptionCache: {
     getFailure: (options: unknown) => mockGetFailure(options),
+    store: (options: unknown, description: string) => mockCacheStore(options, description),
   },
 }));
 
@@ -245,10 +253,13 @@ describe('runDescribeImageGates', () => {
     mockGetFailure.mockResolvedValue(null);
     mockReadValidCachedDescription.mockResolvedValue(null);
     mockEnterSingleFlight.mockResolvedValue({ acquired: true, coalesced: null });
+    mockCacheStore.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    // The durable sticker tests register a real store; clear it per-test.
+    resetAssetDescriptionStoreRegistration();
   });
 
   it('positive-cache hit resolves with the cached description and notifies attribution', async () => {
@@ -383,6 +394,145 @@ describe('runDescribeImageGates', () => {
     expect(result).toEqual({ kind: 'resolved', description: 'A cached description' });
     expect(mockGetFailure).not.toHaveBeenCalled();
     expect(mockEnterSingleFlight).not.toHaveBeenCalled();
+  });
+
+  describe('durable sticker read (tier-3 fallthrough)', () => {
+    const stickerAttachment: AttachmentMetadata = {
+      id: '123456789012345679',
+      url: 'https://cdn.discordapp.com/stickers/sticker.png',
+      name: 'Cool Sticker',
+      contentType: 'image/png',
+      isSticker: true,
+    };
+    // Caller's own model (free tier) — deliberately different from the durable
+    // row's producer so the L1 re-promotion attribution below can't pass by
+    // accident.
+    const stickerKeyOptions = {
+      attachmentId: stickerAttachment.id,
+      url: stickerAttachment.url,
+      model: 'free-model',
+    };
+    const durableRow = {
+      snowflake: '123456789012345679',
+      kind: 'sticker',
+      name: 'Cool Sticker',
+      description: 'A waving green frog sticker',
+      model: 'paid-model',
+      tier: 2,
+      createdAt: new Date(),
+    };
+
+    /**
+     * A REAL AssetDescriptionStore whose `findUnique` behaves as given — the
+     * tests drive the gates' durable read through the real registry + helper,
+     * so `findUnique` calls are the observable for "the durable layer was
+     * consulted".
+     */
+    function registerStoreWith(findUnique: ReturnType<typeof vi.fn>): ReturnType<typeof vi.fn> {
+      const prisma = {
+        discordAssetDescription: { findUnique, create: vi.fn() },
+      } as unknown as PrismaClient;
+      registerAssetDescriptionStore(new AssetDescriptionStore(prisma));
+      return findUnique;
+    }
+
+    function stickerInput(overrides: Partial<Parameters<typeof runDescribeImageGates>[0]> = {}) {
+      return baseInput({
+        cacheKeyOptions: stickerKeyOptions,
+        attachment: stickerAttachment,
+        ...overrides,
+      });
+    }
+
+    it('a durable hit outranks a primed negative cache: resolves with the row description, no negative-cache consult, no flight', async () => {
+      // The asset was described successfully once; a later transient-failure
+      // entry must not re-trigger a vision call for it — that is why the
+      // durable read sits BEFORE the negative-cache check.
+      registerStoreWith(vi.fn().mockResolvedValue(durableRow));
+      mockGetFailure.mockResolvedValue({
+        category: ApiErrorCategory.RATE_LIMIT,
+        cachedAt: '2026-04-28T18:22:42.000Z',
+      });
+      const notifyAttribution = vi.fn();
+
+      const result = await runDescribeImageGates(stickerInput({ notifyAttribution }));
+
+      expect(result).toEqual({ kind: 'resolved', description: durableRow.description });
+      expect(notifyAttribution).toHaveBeenCalledWith({ model: 'paid-model', fromCache: true });
+      expect(mockGetFailure).not.toHaveBeenCalled();
+      expect(mockEnterSingleFlight).not.toHaveBeenCalled();
+    });
+
+    it("re-promotes the L1 canonical entry under the ROW's own model, never the caller's", async () => {
+      registerStoreWith(vi.fn().mockResolvedValue(durableRow));
+
+      await runDescribeImageGates(stickerInput());
+
+      expect(mockCacheStore).toHaveBeenCalledWith(
+        { ...stickerKeyOptions, model: 'paid-model' },
+        durableRow.description
+      );
+    });
+
+    it('a non-sticker attachment never consults the durable store', async () => {
+      const findUnique = registerStoreWith(vi.fn().mockResolvedValue(durableRow));
+
+      const result = await runDescribeImageGates(baseInput());
+
+      expect(findUnique).not.toHaveBeenCalled();
+      expect(result.kind).toBe('proceed');
+    });
+
+    it('skipCache: true skips the durable read — a fresh describe is honored', async () => {
+      const findUnique = registerStoreWith(vi.fn().mockResolvedValue(durableRow));
+
+      const result = await runDescribeImageGates(stickerInput({ skipCache: true }));
+
+      expect(findUnique).not.toHaveBeenCalled();
+      expect(result.kind).toBe('proceed');
+    });
+
+    it('a durable miss falls through to the negative cache and the flight as usual', async () => {
+      registerStoreWith(vi.fn().mockResolvedValue(null));
+
+      const result = await runDescribeImageGates(stickerInput());
+
+      expect(mockGetFailure).toHaveBeenCalledWith(stickerKeyOptions);
+      expect(result.kind).toBe('proceed');
+    });
+
+    it('a dormant durable layer (no registered store) proceeds as a miss', async () => {
+      const result = await runDescribeImageGates(stickerInput());
+
+      expect(result.kind).toBe('proceed');
+      expect(mockGetFailure).toHaveBeenCalledWith(stickerKeyOptions);
+    });
+
+    it('a sticker with no attachment id cannot key the durable read and proceeds', async () => {
+      const noIdSticker: AttachmentMetadata = { ...stickerAttachment, id: undefined };
+      const findUnique = registerStoreWith(vi.fn().mockResolvedValue(durableRow));
+
+      const result = await runDescribeImageGates(
+        baseInput({
+          cacheKeyOptions: { url: noIdSticker.url, model: 'free-model' },
+          attachment: noIdSticker,
+        })
+      );
+
+      expect(findUnique).not.toHaveBeenCalled();
+      expect(result.kind).toBe('proceed');
+    });
+
+    it('a Prisma failure in the durable read degrades to a normal proceed — no throw', async () => {
+      // The store's own try/catch must convert the DB hiccup into a miss so
+      // the describe proceeds through the normal vision path.
+      registerStoreWith(vi.fn().mockRejectedValue(new Error('database hiccup')));
+
+      const result = await runDescribeImageGates(stickerInput());
+
+      expect(result.kind).toBe('proceed');
+      expect(mockCacheStore).not.toHaveBeenCalled();
+    });
   });
 });
 

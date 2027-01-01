@@ -34,6 +34,10 @@ import {
   DescriptionPromptService,
   registerDescriptionPrompt,
 } from './services/DescriptionPromptService.js';
+import {
+  AssetDescriptionStore,
+  registerAssetDescriptionStore,
+} from './services/multimodal/AssetDescriptionStore.js';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { registerProcessLifecycle } from '@tzurot/common-types/utils/processLifecycle';
 import {
@@ -264,6 +268,12 @@ async function main(): Promise<void> {
   const descriptionPrompt = new DescriptionPromptService(prisma);
   await descriptionPrompt.refresh();
   registerDescriptionPrompt(descriptionPrompt);
+
+  // Same registry contract, same reason: the durable asset-description store
+  // (sticker/emoji tier-3 rows) serves the describeImage gates, which sit far
+  // below any prisma holder. Unregistered → the durable layer is dormant:
+  // gate reads miss, writes are skipped.
+  registerAssetDescriptionStore(new AssetDescriptionStore(prisma));
 
   // Initialize local embedding service (required for both vector memory and duplicate detection)
   const localEmbeddingService = await initializeLocalEmbedding();

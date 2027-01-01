@@ -24,6 +24,8 @@ import { ApiErrorCategory, ERROR_MESSAGES } from '@tzurot/common-types/constants
 import { HttpError } from '../../utils/attachmentFetch.js';
 import { ExpiredCdnUrlError } from '../../utils/discordCdnExpiry.js';
 import { generateFromInvokeMock } from '@tzurot/test-utils/invokeMockChatModel';
+import { AssetDescriptionStore } from './AssetDescriptionStore.js';
+import { visionModelTier } from './visionModelTier.js';
 
 /**
  * Factory function to create a mock LoadedPersonality with sensible defaults.
@@ -112,6 +114,19 @@ vi.mock('../../utils/imageToDataUrl.js', () => ({
   downloadImageToDataUrl: (url: string, opts: unknown) => mockDownloadImageToDataUrl(url, opts),
 }));
 
+// The durable asset-description registry is mocked (default: dormant) so the
+// write-through tests choose per-test whether the durable layer holds a store.
+// The REAL module is spread through so the failure-tolerance test can return a
+// real AssetDescriptionStore over a rejecting prisma stub.
+const mockGetAssetDescriptionStore = vi.fn();
+vi.mock('./AssetDescriptionStore.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./AssetDescriptionStore.js')>();
+  return {
+    ...actual,
+    getAssetDescriptionStore: (...args: unknown[]) => mockGetAssetDescriptionStore(...args),
+  };
+});
+
 // A single shared logger object (vi.hoisted, so it exists before the module under
 // test calls createLogger at import time) — the routed-model instrumentation is
 // observable only on the log record, so the spies have to be reachable here.
@@ -178,6 +193,8 @@ describe('VisionProcessor', () => {
       dataUrl: 'data:image/jpeg;base64,ZmFrZQ==',
       bytes: 4,
     });
+    // Default: the durable asset-description layer is dormant.
+    mockGetAssetDescriptionStore.mockReturnValue(undefined);
   });
 
   afterEach(() => {
@@ -1117,6 +1134,108 @@ describe('VisionProcessor', () => {
         });
         // Should NOT have stored anything (API failed)
         expect(mockVisionCacheStore).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('durable sticker write-through (tier-3)', () => {
+      const stickerAttachment: AttachmentMetadata = {
+        id: '123456789012345679',
+        url: 'https://cdn.discordapp.com/stickers/sticker.png',
+        name: 'Cool Sticker',
+        contentType: 'image/png',
+        isSticker: true,
+      };
+      const mockStoreIfAbsent = vi.fn().mockResolvedValue(undefined);
+      // The gates' durable read consults the same registered store before any
+      // describe — a miss here so the tests below exercise the fresh path.
+      const mockStore = {
+        getBySnowflake: vi.fn().mockResolvedValue(null),
+        storeIfAbsent: mockStoreIfAbsent,
+      };
+
+      it('a sticker describe mints the durable row beside the Redis store, with the used model and its tier', async () => {
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        const result = await describeImage(stickerAttachment, personality);
+
+        expect(result).toBe('Mocked image description');
+        expect(mockStoreIfAbsent).toHaveBeenCalledTimes(1);
+        expect(mockStoreIfAbsent).toHaveBeenCalledWith({
+          snowflake: '123456789012345679',
+          kind: 'sticker',
+          name: 'Cool Sticker',
+          description: 'Mocked image description',
+          model: 'gpt-4-vision-preview',
+          tier: visionModelTier('gpt-4-vision-preview'),
+        });
+      });
+
+      it('a non-sticker attachment never reads the registry or writes a durable row', async () => {
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(mockAttachment, personality);
+
+        expect(mockGetAssetDescriptionStore).not.toHaveBeenCalled();
+        expect(mockStoreIfAbsent).not.toHaveBeenCalled();
+      });
+
+      it('mints the durable row regardless of skipCache — a fresh describe still durably lands', async () => {
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(stickerAttachment, personality, false, undefined, {
+          skipCache: true,
+        });
+
+        expect(mockStoreIfAbsent).toHaveBeenCalledTimes(1);
+      });
+
+      it('an error-shaped (invalid) description never mints a durable row', async () => {
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+        mockModelInvoke.mockResolvedValue({
+          content: '[Image unavailable: sticker render failed]',
+        });
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(stickerAttachment, personality);
+
+        expect(mockStoreIfAbsent).not.toHaveBeenCalled();
+      });
+
+      it('a dormant durable layer (no registered store) completes the describe', async () => {
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        const result = await describeImage(stickerAttachment, personality);
+
+        expect(result).toBe('Mocked image description');
+      });
+
+      it('a Prisma failure inside the real store degrades without failing the describe', async () => {
+        // A REAL AssetDescriptionStore over a rejecting prisma stub: the store's
+        // own try/catch must swallow the DB hiccup so the turn still ships its
+        // description.
+        const rejectingPrisma = {
+          discordAssetDescription: {
+            findUnique: vi.fn().mockResolvedValue(null),
+            create: vi.fn().mockRejectedValue(new Error('database hiccup')),
+          },
+        } as unknown as PrismaClient;
+        mockGetAssetDescriptionStore.mockReturnValue(new AssetDescriptionStore(rejectingPrisma));
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        const result = await describeImage(stickerAttachment, personality);
+
+        expect(result).toBe('Mocked image description');
+        expect(mockVisionCacheStore).toHaveBeenCalledWith(
+          {
+            attachmentId: '123456789012345679',
+            url: 'https://cdn.discordapp.com/stickers/sticker.png',
+            model: 'gpt-4-vision-preview',
+          },
+          'Mocked image description'
+        );
       });
     });
 
