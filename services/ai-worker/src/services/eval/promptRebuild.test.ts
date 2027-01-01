@@ -341,4 +341,62 @@ describe('rebuildTurnPrompt', () => {
     expect(smallCombined).not.toContain('MARKER_TURN_0');
     expect(smallCombined).toContain('MARKER_TURN_11');
   });
+
+  // Z.ai-catalog clamp mirror (computeHistoryBudget): `glm-5` is a real
+  // ZAI_MODEL_CATALOG key with contextLength 200_000; `glm-5-turbo` shares
+  // that length. The unknown-model name matches no catalog entry.
+  function personalityWithModel(model: string, contextWindowTokens: number) {
+    return createMockPersonality({
+      id: 'resp-1',
+      name: 'Test Personality',
+      systemPrompt: '<rules>Stay wry with {user}.</rules>',
+      model,
+      contextWindowTokens,
+    });
+  }
+
+  it('clamps an oversized configured window to the z.ai catalog limit, so a configured-above-limit window matches a configured-at-limit window', () => {
+    // Otherwise-identical inputs; realMessagesEnabled stays false in both runs.
+    const oversized = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel('glm-5', 400_000) })
+    );
+    const atLimit = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel('glm-5', 200_000) })
+    );
+
+    // Clamp applied: 400_000 collapses to the same effective window as 200_000.
+    expect(oversized.historyBudget).toBe(atLimit.historyBudget);
+  });
+
+  it('keeps a model outside the z.ai catalog unclamped, so its oversized window still yields a larger budget', () => {
+    const unknownModel = 'definitely-not-in-the-catalog';
+
+    const oversizedUnknown = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel(unknownModel, 400_000) })
+    );
+    const atLimitUnknown = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel(unknownModel, 200_000) })
+    );
+    const catalogOversized = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel('glm-5', 400_000) })
+    );
+
+    // Window used as-is: a bigger configured window still gives a bigger budget.
+    expect(oversizedUnknown.historyBudget).toBeGreaterThan(atLimitUnknown.historyBudget);
+    // And the oversized unknown-model budget exceeds the clamped catalog one.
+    expect(oversizedUnknown.historyBudget).toBeGreaterThan(catalogOversized.historyBudget);
+  });
+
+  it('lets an explicit historyBudgetTokens override win over the computed budget, even for an oversized z.ai-catalog model', () => {
+    const personality = personalityWithModel('glm-5', 400_000);
+
+    const overridden = rebuildTurnPrompt(
+      makeRebuildInput({ personality, historyBudgetTokens: 1_000 })
+    );
+    const computed = rebuildTurnPrompt(makeRebuildInput({ personality }));
+
+    expect(overridden.historyBudget).toBe(1_000);
+    // Dropping the override changes the budget back to the computed value.
+    expect(computed.historyBudget).not.toBe(1_000);
+  });
 });

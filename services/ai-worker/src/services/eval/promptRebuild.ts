@@ -12,9 +12,12 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { BaseMessage } from '@langchain/core/messages';
-import { AI_DEFAULTS } from '@tzurot/common-types/constants/ai';
+import { AI_DEFAULTS, getZaiCodingPlanContextLength } from '@tzurot/common-types/constants/ai';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
-import { isUsableContextWindow } from '@tzurot/common-types/utils/contextWindowCap';
+import {
+  clampContextWindow,
+  isUsableContextWindow,
+} from '@tzurot/common-types/utils/contextWindowCap';
 import type {
   ResponderIdentity,
   StructuredHistoryEntry,
@@ -204,12 +207,36 @@ interface ComputeHistoryBudgetParams {
   };
 }
 
+/**
+ * Compute the history-token budget for one rebuilt turn from the
+ * personality's context window.
+ *
+ * Mirrors production's context-window clamp for z.ai-catalog models: the
+ * configured window (or `AI_DEFAULTS.CONTEXT_WINDOW_TOKENS` when unusable) is
+ * clamped with the same `clampContextWindow` against
+ * `getZaiCodingPlanContextLength(model)` — the helper production's z.ai path
+ * ends at (`contextWindowResolver.ts`). NOT mirrored: production's
+ * OpenRouter-cache clamp for non-catalog models (`checkModelContextLength`),
+ * a live Redis read whose cached values drift, so using it here would make
+ * rebuilds nondeterministic — a non-catalog model keeps the configured window
+ * as-is. `RebuildTurnInput.historyBudgetTokens` is the compensating lever: a
+ * caller with a known clamped budget passes it and it wins over the computed
+ * value.
+ *
+ * Pins: the z.ai-catalog mirror by `rebuildTurnPrompt > "clamps an oversized
+ * configured window to the z.ai catalog limit..."`; the override precedence by
+ * `rebuildTurnPrompt > "lets an explicit historyBudgetTokens override win..."`.
+ */
 function computeHistoryBudget(params: ComputeHistoryBudgetParams): number {
   const { builder, windowManager, modules, input, contextWithHistory, responder, render } = params;
   const rawContextWindow = input.personality.contextWindowTokens;
-  const contextWindowTokens = isUsableContextWindow(rawContextWindow)
+  const configured = isUsableContextWindow(rawContextWindow)
     ? rawContextWindow
     : AI_DEFAULTS.CONTEXT_WINDOW_TOKENS;
+  const contextWindowTokens = clampContextWindow(
+    configured,
+    getZaiCodingPlanContextLength(input.personality.model)
+  );
 
   const systemPromptBaseOnly = builder.buildSystemMessage({
     personality: input.personality,
