@@ -129,7 +129,7 @@ describe('SYSTEM_SETTINGS_PAGES', () => {
     expect(counts).toEqual({
       'sys-memory': 13,
       'sys-models': 6,
-      'sys-limits': 10,
+      'sys-limits': 11,
       'sys-safety': 4,
     });
   });
