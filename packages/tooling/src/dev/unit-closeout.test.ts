@@ -14,6 +14,7 @@ import {
 import { parseTaskFile, type TrackerLoadResult, type TrackerTask } from './trackerTasks.js';
 import { CARD_TASKS_DIR } from './boardPaths.js';
 
+const TRAILER_LINE = 'Co-Authored-By: Test Session <test@example.com>';
 const FOLDED_TASK_TITLE =
   'Mechanize the worktree transfer and the unit close-out as ops commands (doc-99 lever 1)';
 
@@ -80,6 +81,7 @@ describe('unitCloseout happy path', () => {
       taskId: 'TASK-934',
       pr: 2400,
       sha,
+      trailer: TRAILER_LINE,
       runGit,
       runPnpm,
       log,
@@ -124,7 +126,7 @@ describe('unitCloseout happy path', () => {
       'Mechanize the worktree transfer and the unit close-out as ops commands (doc-99 lever 1)'
     );
     expect(message).toContain('Merged as #2400 (6bbfaea).');
-    expect(message).toContain('Co-Authored-By: Claude <noreply@anthropic.com>');
+    expect(message.endsWith(TRAILER_LINE)).toBe(true);
 
     expect(log).toHaveBeenCalledWith('~~**TASK-934**~~ DONE 2026-09-11 as #2400');
     expect(log).toHaveBeenCalledWith(
@@ -148,6 +150,32 @@ describe('unitCloseout happy path', () => {
     });
     expect(result.ok).toBe(true);
     expect(runPnpm).toHaveBeenCalledWith(['tracker', 'task', 'edit', '934', '-s', 'Done']);
+  });
+});
+
+describe('unitCloseout commit trailer', () => {
+  it('ends the commit at the generated-with line, with no Claude trailer, when no trailer is passed', () => {
+    const sha = '6bbfaeaa1faa683b91a6249095aa3ebe96bed0b7';
+    const { runGit, runPnpm, log, now, loadTasks } = happyOptions({}, sha);
+
+    const result = unitCloseout({
+      taskId: 'TASK-934',
+      pr: 2400,
+      sha,
+      runGit,
+      runPnpm,
+      log,
+      now,
+      loadTasks,
+    });
+
+    expect(result.ok).toBe(true);
+    const commitArgs = runGit.mock.calls.find(([args]) => args[0] === 'commit')?.[0] ?? [];
+    const message = commitArgs[2] ?? '';
+    expect(
+      message.endsWith('🤖 Generated with [Claude Code](https://claude.com/claude-code)')
+    ).toBe(true);
+    expect(message).not.toContain('Co-Authored-By: Claude');
   });
 });
 

@@ -24,6 +24,7 @@ const MAIN_TREE = '/repo/main';
 const WORKTREE = '/repo/.claude/worktrees/agent-abc';
 const FEATURE_BRANCH = 'worktree-agent-abc';
 const SUBJECT = 'docs(backlog): file TASK-1332 and update board';
+const TRAILER_LINE = 'Co-Authored-By: Test Session <test@example.com>';
 
 /** Build a runGit stub from a handler map keyed on `${cwd ?? ''}::${args.join(' ')}`. */
 function gitStub(handlers: Record<string, (args: string[], cwd?: string) => string>) {
@@ -81,7 +82,7 @@ describe('trackerCommit — current checkout holds develop', () => {
     });
     const log = vi.fn();
 
-    const result = trackerCommit({ subject: SUBJECT, runGit, log });
+    const result = trackerCommit({ subject: SUBJECT, trailer: TRAILER_LINE, runGit, log });
 
     expect(result).toEqual({ ok: true });
     expect(formatCalls(runGit)).toEqual([
@@ -114,7 +115,7 @@ describe('trackerCommit — current checkout holds develop', () => {
     expect(commitCallArgs).toEqual([
       'commit',
       '-m',
-      buildCommitMessage(SUBJECT),
+      buildCommitMessage(SUBJECT, TRAILER_LINE),
       '--',
       ...addCallArgs.slice(2),
     ]);
@@ -122,8 +123,39 @@ describe('trackerCommit — current checkout holds develop', () => {
     expect(commitCallArgs[2]).toContain(
       '🤖 Generated with [Claude Code](https://claude.com/claude-code)'
     );
-    expect(commitCallArgs[2]).toContain('Co-Authored-By: Claude <noreply@anthropic.com>');
+    expect(commitCallArgs[2]?.endsWith(TRAILER_LINE)).toBe(true);
     expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('ends the commit at the generated-with line, with no Claude trailer, when no trailer is passed', () => {
+    const listing = [`worktree ${MAIN_TREE}`, 'HEAD aaa111', 'branch refs/heads/develop'].join(
+      '\n'
+    );
+    const porcelain = 'M  tracker/tasks/task-1332 - Board commit command.md\0';
+
+    const runGit = gitStub({
+      '::rev-parse --show-toplevel': () => `${MAIN_TREE}\n`,
+      [`${MAIN_TREE}::worktree list --porcelain`]: () => listing,
+      [`${MAIN_TREE}::fetch origin develop`]: () => '',
+      [`${MAIN_TREE}::rev-parse --verify --quiet refs/heads/develop`]: () => 'aaa111\n',
+      [`${MAIN_TREE}::merge-base --is-ancestor origin/develop develop`]: () => '',
+      [`${MAIN_TREE}::rev-list --count origin/develop..develop`]: () => '0\n',
+      [`${MAIN_TREE}::status --porcelain -z`]: () => porcelain,
+      [`${MAIN_TREE}::add -- tracker/tasks/task-1332 - Board commit command.md`]: () => '',
+      [`${MAIN_TREE}::commit`]: () => '',
+      [`${MAIN_TREE}::reset -q -- tracker/tasks/task-1332 - Board commit command.md`]: () => '',
+      [`${MAIN_TREE}::push origin develop`]: () => '',
+    });
+
+    const result = trackerCommit({ subject: SUBJECT, runGit, log: vi.fn() });
+
+    expect(result).toEqual({ ok: true });
+    const commitCallArgs = runGit.mock.calls.find(([args]) => args[0] === 'commit')?.[0] ?? [];
+    const message = commitCallArgs[2] ?? '';
+    expect(
+      message.endsWith('🤖 Generated with [Claude Code](https://claude.com/claude-code)')
+    ).toBe(true);
+    expect(message).not.toContain('Co-Authored-By: Claude');
   });
 
   it('stages a rename entry by destination and passes both destination and source to commit', () => {

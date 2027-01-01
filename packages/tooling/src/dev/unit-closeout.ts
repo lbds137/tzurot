@@ -54,6 +54,8 @@ export interface CloseoutOptions {
   taskId: string;
   pr: number;
   sha: string;
+  /** Optional final-paragraph attribution line; no default is stamped. */
+  trailer?: string;
   runGit?: RunGit;
   runPnpm?: RunPnpm;
   log?: (line: string) => void;
@@ -129,7 +131,14 @@ function formatLocalDate(date: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function buildCommitMessage(bareId: string, pr: number, title: string, sha7: string): string {
+function buildCommitMessage(
+  bareId: string,
+  pr: number,
+  title: string,
+  sha7: string,
+  trailer?: string
+): string {
+  const trailerLine = trailer?.trim() ?? '';
   return [
     `docs(backlog): close task ${bareId}, merged as #${pr}`,
     '',
@@ -138,8 +147,7 @@ function buildCommitMessage(bareId: string, pr: number, title: string, sha7: str
     `Merged as #${pr} (${sha7}).`,
     '',
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
-    '',
-    'Co-Authored-By: Claude <noreply@anthropic.com>',
+    ...(trailerLine.length > 0 ? ['', trailerLine] : []),
   ].join('\n');
 }
 
@@ -278,7 +286,7 @@ export function unitCloseout(opts: CloseoutOptions): CloseoutResult {
     );
   }
 
-  const message = buildCommitMessage(bareId, opts.pr, title, resolvedSha.slice(0, 7));
+  const message = buildCommitMessage(bareId, opts.pr, title, resolvedSha.slice(0, 7), opts.trailer);
 
   try {
     runGit(['add', '-A', '--', CARD_TASKS_DIR]);

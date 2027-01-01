@@ -75,6 +75,8 @@ function defaultLog(line: string): void {
 
 export interface TrackerCommitOptions {
   subject: string;
+  /** Optional final-paragraph attribution line; no default is stamped. */
+  trailer?: string;
   runGit?: RunGit;
   log?: (line: string) => void;
 }
@@ -142,13 +144,13 @@ export function parsePorcelainZEntries(status: string): PorcelainZEntry[] {
 }
 
 /** @internal Exported for testing */
-export function buildCommitMessage(subject: string): string {
+export function buildCommitMessage(subject: string, trailer?: string): string {
+  const trailerLine = trailer?.trim() ?? '';
   return [
     subject,
     '',
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
-    '',
-    'Co-Authored-By: Claude <noreply@anthropic.com>',
+    ...(trailerLine.length > 0 ? ['', trailerLine] : []),
   ].join('\n');
 }
 
@@ -318,11 +320,10 @@ function stageAndCommit(
   runGit: RunGit,
   targetCwd: string,
   plan: BoardWritePlan,
-  subject: string,
+  message: string,
   log: (line: string) => void
 ): TrackerCommitResult | null {
   const { addPaths, commitPaths } = plan;
-  const message = buildCommitMessage(subject);
 
   try {
     if (addPaths.length > 0) {
@@ -355,7 +356,7 @@ function executeWriteSequence(
   runGit: RunGit,
   target: ResolvedTarget,
   plan: BoardWritePlan,
-  subject: string,
+  message: string,
   log: (line: string) => void
 ): TrackerCommitResult | null {
   const { targetCwd, recordedBranch } = target;
@@ -368,7 +369,7 @@ function executeWriteSequence(
     }
   }
 
-  let actionRefusal = stageAndCommit(runGit, targetCwd, plan, subject, log);
+  let actionRefusal = stageAndCommit(runGit, targetCwd, plan, message, log);
 
   if (actionRefusal === null) {
     try {
@@ -469,7 +470,8 @@ export function trackerCommit(opts: TrackerCommitOptions): TrackerCommitResult {
   }
 
   const plan = buildBoardWritePlan(boardEntries);
-  const writeRefusal = executeWriteSequence(runGit, target, plan, subject, log);
+  const message = buildCommitMessage(subject, opts.trailer);
+  const writeRefusal = executeWriteSequence(runGit, target, plan, message, log);
   if (writeRefusal !== null) {
     return writeRefusal;
   }
