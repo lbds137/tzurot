@@ -21,7 +21,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dayNumber, localDateString } from './cadence.js';
-import { CARD_ARCHIVE_TASKS_DIR, CARD_STORE_DIRS_ANY_REF } from './boardPaths.js';
+import {
+  CARD_ARCHIVE_TASKS_DIR,
+  CARD_COMPLETED_DIR,
+  CARD_STORE_DIRS_ANY_REF,
+} from './boardPaths.js';
 import { openTasks, parseTaskFile, type TrackerTask } from './trackerTasks.js';
 
 const TREND_GIT_TIMEOUT_MS = 15_000;
@@ -29,13 +33,20 @@ const TREND_GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const TREND_WEEKS = 4;
 const DAYS_PER_WEEK = 7;
 const MS_PER_DAY = 86_400_000;
-/** Archive prefixes of a path read from history, in either place of the store. */
-const ARCHIVE_PATH_PREFIXES = CARD_STORE_DIRS_ANY_REF.map(dir => `${dir}/archive/`);
+/**
+ * Closed-card path prefixes of a path read from history: the archive, in
+ * either place of the store, plus the 2.x-only completed directory (old refs
+ * hold the store under `tracker/` and never have `completed/`).
+ */
+const ARCHIVE_PATH_PREFIXES = [
+  ...CARD_STORE_DIRS_ANY_REF.map(dir => `${dir}/archive/`),
+  `${CARD_COMPLETED_DIR}/`,
+];
 /** Task pathspecs for a history read, in either place of the store. */
-const HISTORY_TASK_PATHSPECS = CARD_STORE_DIRS_ANY_REF.flatMap(dir => [
-  `${dir}/tasks/`,
-  `${dir}/archive/tasks/`,
-]);
+const HISTORY_TASK_PATHSPECS = [
+  ...CARD_STORE_DIRS_ANY_REF.flatMap(dir => [`${dir}/tasks/`, `${dir}/archive/tasks/`]),
+  `${CARD_COMPLETED_DIR}/`,
+];
 const REASON_NOT_A_GIT_REPO = 'not-a-git-repo' as const;
 
 /** Task-id sets observed at a single point in time (uppercased IDs). */
@@ -334,22 +345,30 @@ function buildHistoricalSnapshot(
   return { openIds, allIds };
 }
 
+/**
+ * Add every parseable card id from one closed-card directory (the archive's
+ * `tasks/`, or the 2.x `completed/` destination for archived Done cards) to
+ * `ids`. Same parse path as the live pool; closed-card directories contribute
+ * to `allIds` only.
+ */
+function addClosedDirIds(rootDir: string, dir: string, ids: Set<string>): void {
+  const abs = join(rootDir, dir);
+  if (!existsSync(abs)) {
+    return;
+  }
+  for (const name of readdirSync(abs).filter(name => name.endsWith('.md'))) {
+    const parsed = parseTaskFile(readFileSync(join(abs, name), 'utf-8'), `${dir}/${name}`);
+    if (parsed.ok) {
+      ids.add(parsed.task.id.toUpperCase());
+    }
+  }
+}
+
 function buildNowSnapshot(rootDir: string, currentTasks: readonly TrackerTask[]): TaskSnapshot {
   const openIds = new Set(openTasks([...currentTasks]).map(t => t.id.toUpperCase()));
   const allIds = new Set(currentTasks.map(t => t.id.toUpperCase()));
-  const archiveDir = join(rootDir, CARD_ARCHIVE_TASKS_DIR);
-  if (existsSync(archiveDir)) {
-    for (const name of readdirSync(archiveDir)) {
-      if (!name.endsWith('.md')) {
-        continue;
-      }
-      const file = `${CARD_ARCHIVE_TASKS_DIR}/${name}`;
-      const parsed = parseTaskFile(readFileSync(join(archiveDir, name), 'utf-8'), file);
-      if (parsed.ok) {
-        allIds.add(parsed.task.id.toUpperCase());
-      }
-    }
-  }
+  addClosedDirIds(rootDir, CARD_ARCHIVE_TASKS_DIR, allIds);
+  addClosedDirIds(rootDir, CARD_COMPLETED_DIR, allIds);
   return { openIds, allIds };
 }
 

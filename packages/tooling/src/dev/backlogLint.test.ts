@@ -15,6 +15,7 @@ import type { TrackerTask } from './trackerTasks.js';
 import {
   CARD_ARCHIVE_DIR,
   CARD_ARCHIVE_TASKS_DIR,
+  CARD_COMPLETED_DIR,
   CARD_DOCS_DIR,
   CARD_TASKS_DIR,
 } from './boardPaths.js';
@@ -846,6 +847,66 @@ describe('runBacklogLint', () => {
 
     const out = logSpy.mock.calls.flat().join('\n');
     expect(out).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-12 - Foo.md: no frontmatter block`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('fails the run when an id is BOTH live and in completed/, naming the completed/ path', async () => {
+    // backlog.md 2.x moves archived Done cards into `completed/`; a live copy
+    // that survived such a move is the same failure shape as live-vs-archive.
+    const completedCopy = VALID_TASK.replace('id: TASK-1', 'id: TASK-544').replace(
+      'status: To Do',
+      'status: Done'
+    );
+    const liveCopy = completedCopy.replace('status: Done', 'status: To Do');
+    mockFs(
+      {
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_COMPLETED_DIR}/task-544 - Some-task.md`]: completedCopy,
+      },
+      ['doc-1 - Foo.md'],
+      { 'task-544 - Some-task.md': liveCopy },
+      {},
+      { [CARD_COMPLETED_DIR]: [{ name: 'task-544 - Some-task.md' }] }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('task-544 is BOTH live and archived');
+    expect(out).toContain(`${CARD_TASKS_DIR}/task-544 - Some-task.md`);
+    expect(out).toContain(`${CARD_COMPLETED_DIR}/task-544 - Some-task.md`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('fails the run when two completed/ files share an id, naming every copy', async () => {
+    // Same failure shape as a duplicated id inside archive/tasks/ — each file
+    // parses cleanly alone, and the id lookup is ambiguous across the pair.
+    const doneCopy = (name: string): string =>
+      VALID_TASK.replace('id: TASK-1', 'id: TASK-7')
+        .replace("title: 'A valid task'", `title: '${name}'`)
+        .replace('status: To Do', 'status: Done');
+    mockFs(
+      {
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_COMPLETED_DIR}/task-7 - original.md`]: doneCopy('Original'),
+        [`${CARD_COMPLETED_DIR}/task-7 - a-copy.md`]: doneCopy('A copy'),
+      },
+      ['doc-1 - Foo.md'],
+      undefined,
+      {},
+      {
+        [CARD_COMPLETED_DIR]: [{ name: 'task-7 - original.md' }, { name: 'task-7 - a-copy.md' }],
+      }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain(`task-7 appears 2 times inside ${CARD_COMPLETED_DIR}/`);
+    expect(out).toContain('task-7 - original.md');
+    expect(out).toContain('task-7 - a-copy.md');
     expect(process.exitCode).toBe(1);
   });
 
