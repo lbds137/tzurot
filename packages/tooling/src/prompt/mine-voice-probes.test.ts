@@ -139,6 +139,15 @@ function baseFixture(): Fixture {
   };
 }
 
+/** Capture the rejection report's channel (console.error = stderr) for one test. */
+function captureStderr(): { lines: string[]; restore: () => void } {
+  const lines: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(value => String(value)).join(' '));
+  });
+  return { lines, restore: () => spy.mockRestore() };
+}
+
 function writtenFile(): VoiceProbeFile {
   const write = mockWriteFileSync.mock.calls.find(call => String(call[0]).endsWith('probes.json'));
   expect(write).toBeDefined();
@@ -355,5 +364,74 @@ describe('mineVoiceProbes', () => {
     expect(file.meta.depths).toEqual([5]);
     expect(file.meta.personalities.map(p => p.slug)).toEqual(['char-one']);
     expect(mockMkdirSync).toHaveBeenCalledWith('reports/voice-consistency', { recursive: true });
+  });
+
+  it('STDERR REPORT: counts N no-trace rejections on stderr (acceptance)', async () => {
+    const K = 3;
+    const fixture = baseFixture();
+    fixture.anchorRows = Array.from({ length: K }, (_, i) => ({
+      id: `anchor-${i + 1}`,
+      channel_id: `chan-${i + 1}`,
+      persona_id: OWNER_PERSONA,
+      created_at: new Date(Date.UTC(2026, 6, 15, 12, 0) - (i + 1) * 60_000),
+    }));
+    fixture.windowsByAnchor = Object.fromEntries(
+      fixture.anchorRows.map(anchor => [anchor.id, windowWithMetadata(3, { incognito: true })])
+    );
+    installDispatcher(fixture);
+    const { lines, restore } = captureStderr();
+    try {
+      await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+      expect(writtenFile().probes).toHaveLength(0);
+      expect(lines).toContain('mine-voice-probes: dropped 3 window(s) at gate no-trace-row');
+      expect(lines).toContain('mine-voice-probes: dropped 3 window(s)');
+    } finally {
+      restore();
+    }
+  });
+
+  it('STDERR REPORT: attributes each rejection to its gate (short-window + no-trace)', async () => {
+    const fixture = baseFixture();
+    fixture.anchorRows = [
+      {
+        id: 'anchor-short',
+        channel_id: 'chan-short',
+        persona_id: OWNER_PERSONA,
+        created_at: new Date(Date.UTC(2026, 6, 15, 11, 58)),
+      },
+      {
+        id: 'anchor-notrace',
+        channel_id: 'chan-notrace',
+        persona_id: OWNER_PERSONA,
+        created_at: new Date(Date.UTC(2026, 6, 15, 11, 57)),
+      },
+    ];
+    fixture.windowsByAnchor = {
+      'anchor-short': ownerWindow(3), // 4 rows < depth 5 + 1
+      'anchor-notrace': windowWithMetadata(0, { incognito: true }),
+    };
+    installDispatcher(fixture);
+    const { lines, restore } = captureStderr();
+    try {
+      await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+      expect(writtenFile().probes).toHaveLength(0);
+      expect(lines).toContain('mine-voice-probes: dropped 1 window(s) at gate short-window');
+      expect(lines).toContain('mine-voice-probes: dropped 1 window(s) at gate no-trace-row');
+      expect(lines).toContain('mine-voice-probes: dropped 2 window(s)');
+    } finally {
+      restore();
+    }
+  });
+
+  it('STDERR REPORT: a clean run prints no stderr rejection lines', async () => {
+    installDispatcher(baseFixture());
+    const { lines, restore } = captureStderr();
+    try {
+      await mineVoiceProbes({ env: 'dev', ownerDiscordId: OWNER_ID, depths: [5] });
+      expect(writtenFile().probes).toHaveLength(1);
+      expect(lines.filter(line => line.includes('mine-voice-probes: dropped'))).toEqual([]);
+    } finally {
+      restore();
+    }
   });
 });
