@@ -1064,6 +1064,8 @@ describe('AccountDeletionService per-table residue coverage (component, PGLite)'
       'temporary 90-day salted, pseudonymous name hashes (testable against a guessed name; no account ID) plus surviving talked-to character IDs, used to suppress late fact extraction of pre-deletion episodes',
     retention_purge_log:
       'the record that an inactive account was removed; not written by self-serve deletion',
+    discord_asset_descriptions:
+      'vision descriptions of shared Discord assets — no owner column, the asset outlives any account',
   } as const satisfies Record<string, string>;
 
   type NotErasedTable = keyof typeof NOT_ERASED;
