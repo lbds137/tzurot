@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import historyCommand from './index.js';
 
 // Destructure from default export (category is now injected by CommandHandler)
-const { data, execute, autocomplete, handleButton, handleModal } = historyCommand;
+const { data, execute, autocomplete, handleButton, handleSelectMenu, handleModal } = historyCommand;
 
 // Mock common-types
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -29,6 +29,10 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 const mockHandleClear = vi.fn();
 const mockHandleUndo = vi.fn();
 const mockHandleStats = vi.fn();
+const mockHandleBrowse = vi.fn();
+const mockHandleHistoryBrowsePagination = vi.fn();
+const mockHandleHistoryBrowseSelect = vi.fn();
+const mockHandleHistoryBrowseBack = vi.fn();
 const mockHandlePurgeHistory = vi.fn();
 const mockParsePurgeSlugFromFooter = vi.fn();
 const mockHasChannelWidePurgePermission = vi.fn((..._args: unknown[]) => true);
@@ -40,6 +44,16 @@ vi.mock('./undo.js', () => ({
 }));
 vi.mock('./stats.js', () => ({
   handleStats: (...args: unknown[]) => mockHandleStats(...args),
+}));
+vi.mock('./browse.js', () => ({
+  handleBrowse: (...args: unknown[]) => mockHandleBrowse(...args),
+  HISTORY_BROWSE_PREFIX: 'history-browse',
+  isHistoryBrowsePagination: (customId: string) => customId.startsWith('history-browse::browse'),
+  isHistoryBrowseSelect: (customId: string) => customId === 'history-browse::select',
+  isHistoryBrowseBack: (customId: string) => customId === 'history-browse::back',
+  handleHistoryBrowsePagination: (...args: unknown[]) => mockHandleHistoryBrowsePagination(...args),
+  handleHistoryBrowseSelect: (...args: unknown[]) => mockHandleHistoryBrowseSelect(...args),
+  handleHistoryBrowseBack: (...args: unknown[]) => mockHandleHistoryBrowseBack(...args),
 }));
 vi.mock('./purge.js', () => ({
   handlePurgeHistory: (...args: unknown[]) => mockHandlePurgeHistory(...args),
@@ -139,9 +153,9 @@ describe('History Command Definition', () => {
     expect(data.description).toBe('Manage your conversation history');
   });
 
-  it('should have four subcommands', () => {
+  it('should have five subcommands', () => {
     const json = data.toJSON();
-    expect(json.options).toHaveLength(4);
+    expect(json.options).toHaveLength(5);
   });
 
   it('should have clear subcommand with correct options', () => {
@@ -166,6 +180,19 @@ describe('History Command Definition', () => {
     const json = data.toJSON();
     const statsSubcommand = json.options?.find((opt: { name: string }) => opt.name === 'stats');
     expect(statsSubcommand).toBeDefined();
+  });
+
+  it('should have a browse subcommand with a REQUIRED autocomplete character option', () => {
+    const json = data.toJSON();
+    const browseSubcommand = json.options?.find(
+      (opt: { name: string }) => opt.name === 'browse'
+    ) as
+      { options?: Array<{ name: string; required?: boolean; autocomplete?: boolean }> } | undefined;
+    expect(browseSubcommand).toBeDefined();
+    expect(browseSubcommand?.options).toHaveLength(1);
+    expect(browseSubcommand?.options?.[0]?.name).toBe('character');
+    expect(browseSubcommand?.options?.[0]?.required).toBe(true);
+    expect(browseSubcommand?.options?.[0]?.autocomplete).toBe(true);
   });
 
   it('should have purge subcommand without profile option, plus a scope option', () => {
@@ -599,5 +626,85 @@ describe('handleButton', () => {
       mockInteraction,
       expect.objectContaining({ confirmationPhrase: 'DELETE LILITH' })
     );
+  });
+
+  it('routes a browse pagination button to the browse pagination handler (additive prefix)', async () => {
+    const mockInteraction = {
+      customId: 'history-browse::browse::1::all::',
+    };
+
+    await handleButton(mockInteraction as never);
+
+    expect(mockHandleHistoryBrowsePagination).toHaveBeenCalledWith(mockInteraction);
+    // The browse family must not fall through into the destructive router.
+    expect(mockHandleDestructiveCancel).not.toHaveBeenCalled();
+    expect(mockHandleDestructiveConfirmButton).not.toHaveBeenCalled();
+  });
+
+  it('routes a browse detail back button to the browse back handler', async () => {
+    const mockInteraction = {
+      customId: 'history-browse::back',
+    };
+
+    await handleButton(mockInteraction as never);
+
+    expect(mockHandleHistoryBrowseBack).toHaveBeenCalledWith(mockInteraction);
+    expect(mockHandleDestructiveCancel).not.toHaveBeenCalled();
+    expect(mockHandleDestructiveConfirmButton).not.toHaveBeenCalled();
+  });
+
+  it('STILL routes a destructive confirm id to the destructive branch beside the browse prefixes (premise-7 regression pin)', async () => {
+    mockParsePurgeSlugFromFooter.mockReturnValue('lilith');
+
+    const mockInteraction = {
+      // Same family shape the browse work must not capture: the command-name
+      // prefix `history` stays the destructive router's.
+      customId: 'history::destructive::confirm_button::history-purge::channel-123',
+      message: purgeParentMessage(),
+    };
+
+    await handleButton(mockInteraction as never);
+
+    expect(mockHandleDestructiveConfirmButton).toHaveBeenCalledWith(
+      mockInteraction,
+      expect.objectContaining({ confirmationPhrase: 'DELETE LILITH' })
+    );
+    expect(mockHandleHistoryBrowsePagination).not.toHaveBeenCalled();
+    expect(mockHandleHistoryBrowseBack).not.toHaveBeenCalled();
+  });
+});
+
+describe('handleSelectMenu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('acks first, then routes the browse row select to the browse select handler', async () => {
+    const mockDeferUpdate = vi.fn().mockResolvedValue(undefined);
+    const mockInteraction = {
+      customId: 'history-browse::select',
+      values: ['row-1'],
+      deferUpdate: mockDeferUpdate,
+    };
+
+    await handleSelectMenu(mockInteraction as never);
+
+    // Ack-first: the router's only await precedes any session lookup.
+    expect(mockDeferUpdate).toHaveBeenCalled();
+    expect(mockHandleHistoryBrowseSelect).toHaveBeenCalledWith(mockInteraction);
+  });
+
+  it('acks an unknown select id and logs without dispatching', async () => {
+    const mockDeferUpdate = vi.fn().mockResolvedValue(undefined);
+    const mockInteraction = {
+      customId: 'unknown-command::select',
+      values: ['x'],
+      deferUpdate: mockDeferUpdate,
+    };
+
+    await handleSelectMenu(mockInteraction as never);
+
+    expect(mockDeferUpdate).toHaveBeenCalled();
+    expect(mockHandleHistoryBrowseSelect).not.toHaveBeenCalled();
   });
 });

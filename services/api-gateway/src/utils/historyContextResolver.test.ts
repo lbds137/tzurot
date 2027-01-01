@@ -71,7 +71,11 @@ describe('resolveHistoryContext', () => {
 
   it('should resolve with explicit persona ID', async () => {
     mockPrisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
-    mockPrisma.personality.findUnique.mockResolvedValue({ id: 'personality-1' });
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      id: 'personality-1',
+      name: 'lilith',
+      displayName: 'Lilith',
+    });
     mockPrisma.persona.findFirst.mockResolvedValue({
       id: 'persona-1',
       name: 'Test Persona',
@@ -90,7 +94,31 @@ describe('resolveHistoryContext', () => {
       personalityId: 'personality-1',
       personaId: 'persona-1',
       personaName: 'Test Persona',
+      personalityName: 'Lilith',
     });
+  });
+
+  it('falls back to the personality name when displayName is null', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      id: 'personality-1',
+      name: 'lilith',
+      displayName: null,
+    });
+    mockPrisma.persona.findFirst.mockResolvedValue({
+      id: 'persona-1',
+      name: 'Test Persona',
+      ownerId: 'user-1',
+    });
+
+    const result = await resolveHistoryContext(
+      mockPrisma as never,
+      'discord-123',
+      'test-personality',
+      'persona-1'
+    );
+
+    expect(result?.personalityName).toBe('lilith');
   });
 
   it('should return null if explicit persona not found', async () => {

@@ -14,6 +14,7 @@ import {
   type MessageMetadata,
 } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
+import { leavesNoTrace } from '@tzurot/common-types/utils/storedTurnMode';
 
 const logger = createLogger('ConversationMessageMapper');
 
@@ -194,6 +195,83 @@ export function buildChannelHistoryWhere(
     ...(createdAt !== undefined ? { createdAt } : {}),
     ...(excluded !== undefined ? { NOT: excluded } : {}),
     ...(personalityId !== undefined ? { personalityId } : {}),
+  };
+}
+
+/**
+ * Lean select for the history-browse reads (list page + single row).
+ *
+ * Carries only what the browse wire payload needs: `id`, `role`, `content`,
+ * `createdAt`, `messageMetadata` (the raw JSONB — `mapToHistoryBrowseRow`
+ * derives the `incognito` word-mark flag from it and never ships the blob)
+ * plus the two name relations `mapToHistoryBrowseRow` resolves into
+ * `speakerName`. Deliberately omits `thinkingContent` (owner-gated),
+ * `tokenCount` and `discordMessageId`.
+ */
+export const historyBrowseSelect = {
+  id: true,
+  role: true,
+  content: true,
+  createdAt: true,
+  messageMetadata: true,
+  persona: {
+    select: {
+      name: true,
+      preferredName: true,
+    },
+  },
+  personality: {
+    select: {
+      name: true,
+    },
+  },
+} as const satisfies Prisma.ConversationHistorySelect;
+
+/** The raw database result when using {@link historyBrowseSelect}. */
+export type HistoryBrowseQueryResult = Prisma.ConversationHistoryGetPayload<{
+  select: typeof historyBrowseSelect;
+}>;
+
+/** A browse-ready history row, as it crosses to the gateway route. */
+export interface HistoryBrowseRow {
+  id: string;
+  /**
+   * Only 'user' | 'assistant' ever reaches the mapper: every browse query
+   * filters `role: { in: [User, Assistant] }`, so system rows are excluded
+   * DB-side (pinned by the service tests' seam assertions).
+   */
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: Date;
+  speakerName: string;
+  /**
+   * The turn leaves no trace — derived from the row's RESOLVED turn mode
+   * (`resolveStoredTurnMode`: the stricter of the `turnMode` field and the old
+   * `incognito` marks). Not the old mark alone: a `turnMode`-only private row
+   * (no `incognito` key) is marked, and an unknown row (no opinion from either
+   * field, or a malformed metadata blob) is not.
+   */
+  incognito: boolean;
+}
+
+/**
+ * Map a browse query result to the speaker-attributed row the browse API
+ * returns. The INVOKER's personaId is stored on BOTH roles, so the assistant
+ * rows' speaker is the CHARACTER (`personality.name`), never the persona —
+ * the persona names only the user rows.
+ */
+export function mapToHistoryBrowseRow(record: HistoryBrowseQueryResult): HistoryBrowseRow {
+  const speakerName =
+    record.role === 'user'
+      ? (record.persona.preferredName ?? record.persona.name ?? 'You')
+      : (record.personality.name ?? 'Assistant');
+  return {
+    id: record.id,
+    role: record.role === 'user' ? 'user' : 'assistant',
+    content: record.content,
+    createdAt: record.createdAt,
+    speakerName,
+    incognito: leavesNoTrace(record.messageMetadata),
   };
 }
 

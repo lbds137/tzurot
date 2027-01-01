@@ -1590,6 +1590,27 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "type": 1,
   },
   {
+    "description": "Browse your conversation history with this character in this channel",
+    "description_localizations": undefined,
+    "name": "browse",
+    "name_localizations": undefined,
+    "options": [
+      {
+        "autocomplete": true,
+        "choices": undefined,
+        "description": "Which character",
+        "description_localizations": undefined,
+        "max_length": undefined,
+        "min_length": undefined,
+        "name": "character",
+        "name_localizations": undefined,
+        "required": true,
+        "type": 3,
+      },
+    ],
+    "type": 1,
+  },
+  {
     "description": "PERMANENTLY delete conversation history (cannot be undone!)",
     "description_localizations": undefined,
     "name": "purge",
