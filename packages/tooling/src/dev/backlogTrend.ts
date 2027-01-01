@@ -17,7 +17,6 @@
  * throwing or setting a non-zero exit code.
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dayNumber, localDateString } from './cadence.js';
@@ -27,9 +26,13 @@ import {
   CARD_STORE_DIRS_ANY_REF,
 } from './boardPaths.js';
 import { openTasks, parseTaskFile, type TrackerTask } from './trackerTasks.js';
+import {
+  collectHistoricalBlobs,
+  isInsideGitWorkTree,
+  resolveCommitAtDaysAgo,
+  type TreeEntry,
+} from './backlogTrendGit.js';
 
-const TREND_GIT_TIMEOUT_MS = 15_000;
-const TREND_GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const TREND_WEEKS = 4;
 const DAYS_PER_WEEK = 7;
 const MS_PER_DAY = 86_400_000;
@@ -42,12 +45,8 @@ const ARCHIVE_PATH_PREFIXES = [
   ...CARD_STORE_DIRS_ANY_REF.map(dir => `${dir}/archive/`),
   `${CARD_COMPLETED_DIR}/`,
 ];
-/** Task pathspecs for a history read, in either place of the store. */
-const HISTORY_TASK_PATHSPECS = [
-  ...CARD_STORE_DIRS_ANY_REF.flatMap(dir => [`${dir}/tasks/`, `${dir}/archive/tasks/`]),
-  `${CARD_COMPLETED_DIR}/`,
-];
 const REASON_NOT_A_GIT_REPO = 'not-a-git-repo' as const;
+const REASON_GIT_ERROR = 'git-error' as const;
 
 /** Task-id sets observed at a single point in time (uppercased IDs). */
 export interface TaskSnapshot {
@@ -88,13 +87,8 @@ export type BacklogTrend =
     }
   | {
       readonly available: false;
-      readonly reason: 'not-a-git-repo' | 'no-history';
+      readonly reason: 'not-a-git-repo' | 'no-history' | 'git-error';
     };
-
-interface TreeEntry {
-  readonly oid: string;
-  readonly path: string;
-}
 
 interface ParsedBlobMeta {
   readonly id: string;
@@ -160,39 +154,6 @@ export function diffSnapshots(prev: TaskSnapshot, curr: TaskSnapshot): WeekDelta
   return { filed, closed, reopened, net };
 }
 
-/**
- * Parse raw stdout from `git cat-file --batch` into an `oid → utf-8 content`
- * map. Advances using byte offsets on the Buffer so multi-byte UTF-8 bodies
- * align accurately with git's byte-length headers.
- */
-export function parseCatFileBatch(buf: Buffer): Map<string, string> {
-  const blobs = new Map<string, string>();
-  let offset = 0;
-  while (offset < buf.length) {
-    const nl = buf.indexOf(0x0a, offset);
-    if (nl === -1) {
-      break;
-    }
-    const header = buf.subarray(offset, nl).toString('utf-8');
-    const parts = header.split(' ');
-    const oid = parts[0];
-    const sizeStr = parts[2];
-    const size = sizeStr !== undefined && /^\d+$/.test(sizeStr) ? Number(sizeStr) : Number.NaN;
-    if (parts.length < 3 || Number.isNaN(size)) {
-      offset = nl + 1;
-      continue;
-    }
-    const bodyStart = nl + 1;
-    const bodyEnd = bodyStart + size;
-    if (bodyEnd > buf.length) {
-      break;
-    }
-    blobs.set(oid, buf.subarray(bodyStart, bodyEnd).toString('utf-8'));
-    offset = bodyEnd + 1;
-  }
-  return blobs;
-}
-
 function formatOpenPoint(point: OpenPoint | null, daysAgo: number): string {
   if (point === null) {
     return `${daysAgo}d ago n/a`;
@@ -215,7 +176,9 @@ export function renderTrendSection(trend: BacklogTrend): string[] {
     const notice =
       trend.reason === REASON_NOT_A_GIT_REPO
         ? '- (git history unavailable)'
-        : '- (no git history before 7 days ago)';
+        : trend.reason === REASON_GIT_ERROR
+          ? '- (git history read failed — trend skipped; retry may succeed)'
+          : '- (no git history before 7 days ago)';
     return [heading, notice, ''];
   }
 
@@ -231,86 +194,6 @@ export function renderTrendSection(trend: BacklogTrend): string[] {
   }
   lines.push('');
   return lines;
-}
-
-function isInsideGitWorkTree(rootDir: string): boolean {
-  try {
-    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
-      cwd: rootDir,
-      stdio: 'ignore',
-      timeout: TREND_GIT_TIMEOUT_MS,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// `git rev-list --before` resolves by committer date (landing time on rebase-only history), not author date.
-function resolveCommitAtDaysAgo(rootDir: string, now: Date, daysAgo: number): string | null {
-  const epochSec = Math.floor((now.getTime() - daysAgo * MS_PER_DAY) / 1000);
-  try {
-    const out = execFileSync('git', ['rev-list', '-1', `--before=${epochSec}`, 'HEAD'], {
-      cwd: rootDir,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: TREND_GIT_TIMEOUT_MS,
-    }).trim();
-    return out.length > 0 ? out : null;
-  } catch {
-    return null;
-  }
-}
-
-function listTaskBlobsAtCommit(rootDir: string, sha: string): TreeEntry[] | null {
-  try {
-    const raw = execFileSync('git', ['ls-tree', '-r', '-z', sha, '--', ...HISTORY_TASK_PATHSPECS], {
-      cwd: rootDir,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: TREND_GIT_TIMEOUT_MS,
-      maxBuffer: TREND_GIT_MAX_BUFFER,
-    });
-    const entries: TreeEntry[] = [];
-    for (const record of raw.split('\0')) {
-      if (record.length === 0) {
-        continue;
-      }
-      const tab = record.indexOf('\t');
-      if (tab === -1) {
-        continue;
-      }
-      const path = record.slice(tab + 1);
-      if (!path.endsWith('.md')) {
-        continue;
-      }
-      const oid = record.slice(0, tab).split(' ')[2];
-      if (oid !== undefined && oid.length > 0) {
-        entries.push({ oid, path });
-      }
-    }
-    return entries;
-  } catch {
-    return null;
-  }
-}
-
-function fetchBlobsBatch(rootDir: string, oids: ReadonlySet<string>): Map<string, string> | null {
-  if (oids.size === 0) {
-    return new Map();
-  }
-  try {
-    const stdout = execFileSync('git', ['cat-file', '--batch'], {
-      cwd: rootDir,
-      input: `${[...oids].join('\n')}\n`,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: TREND_GIT_TIMEOUT_MS,
-      maxBuffer: TREND_GIT_MAX_BUFFER,
-    });
-    return parseCatFileBatch(stdout);
-  } catch {
-    return null;
-  }
 }
 
 function buildHistoricalSnapshot(
@@ -357,7 +240,15 @@ function addClosedDirIds(rootDir: string, dir: string, ids: Set<string>): void {
     return;
   }
   for (const name of readdirSync(abs).filter(name => name.endsWith('.md'))) {
-    const parsed = parseTaskFile(readFileSync(join(abs, name), 'utf-8'), `${dir}/${name}`);
+    // A closed-card file can vanish between readdir and read; one unreadable
+    // file is skipped (pinned by the unreadable-closed-card test) while parse
+    // problems stay on parseTaskFile's own reporting path.
+    let parsed: ReturnType<typeof parseTaskFile>;
+    try {
+      parsed = parseTaskFile(readFileSync(join(abs, name), 'utf-8'), `${dir}/${name}`);
+    } catch {
+      continue;
+    }
     if (parsed.ok) {
       ids.add(parsed.task.id.toUpperCase());
     }
@@ -409,32 +300,6 @@ function buildWeeklyTrends(
   return weeks;
 }
 
-function collectHistoricalBlobs(
-  rootDir: string,
-  shas: readonly (string | null)[]
-): { entriesBySha: Map<string, TreeEntry[]>; blobs: Map<string, string> } | null {
-  const entriesBySha = new Map<string, TreeEntry[]>();
-  const uniqueOids = new Set<string>();
-  for (const sha of shas) {
-    if (sha === null || entriesBySha.has(sha)) {
-      continue;
-    }
-    const entries = listTaskBlobsAtCommit(rootDir, sha);
-    if (entries === null) {
-      return null;
-    }
-    entriesBySha.set(sha, entries);
-    for (const entry of entries) {
-      uniqueOids.add(entry.oid);
-    }
-  }
-  const blobs = fetchBlobsBatch(rootDir, uniqueOids);
-  if (blobs === null) {
-    return null;
-  }
-  return { entriesBySha, blobs };
-}
-
 /**
  * Compute the 28-day backlog trend for `rootDir` as of `now` by inspecting
  * git history at 7, 14, 21, and 28 days before `now` and comparing against the
@@ -459,7 +324,7 @@ export function computeBacklogTrend(
 
   const fetched = collectHistoricalBlobs(rootDir, shas);
   if (fetched === null) {
-    return { available: false, reason: REASON_NOT_A_GIT_REPO };
+    return { available: false, reason: REASON_GIT_ERROR };
   }
 
   const parseCache = new Map<string, ParsedBlobMeta | null>();

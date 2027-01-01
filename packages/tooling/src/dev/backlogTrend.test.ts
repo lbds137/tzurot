@@ -9,7 +9,6 @@ import {
   computeBacklogTrend,
   diffSnapshots,
   formatSignedDelta,
-  parseCatFileBatch,
   renderTrendSection,
   shiftCalendarDate,
   type BacklogTrend,
@@ -105,40 +104,6 @@ describe('diffSnapshots', () => {
     const delta = diffSnapshots(prev, curr);
     expect(delta).toEqual({ filed: 0, closed: 1, reopened: 0, net: -1 });
     expect(delta.net).toBe(delta.filed - delta.closed + delta.reopened);
-  });
-});
-
-describe('parseCatFileBatch', () => {
-  it('parses multi-byte UTF-8 blobs, empty blobs, and skips missing entries using byte offsets', () => {
-    const utf8Body = 'Summary — em-dash, ellipsis…, emoji 🚀, 日本語\nsecond line';
-    const utf8Bytes = Buffer.from(utf8Body, 'utf-8');
-    const asciiBody = 'plain ascii';
-    const asciiBytes = Buffer.from(asciiBody, 'utf-8');
-
-    const payload = Buffer.concat([
-      Buffer.from(`oid111 blob ${utf8Bytes.length}\n`, 'utf-8'),
-      utf8Bytes,
-      Buffer.from('\n', 'utf-8'),
-      Buffer.from('oidmissing missing\n', 'utf-8'),
-      Buffer.from('oidempty blob 0\n\n', 'utf-8'),
-      Buffer.from('oidbad blob notanumber\n', 'utf-8'),
-      Buffer.from(`oid222 blob ${asciiBytes.length}\n`, 'utf-8'),
-      asciiBytes,
-      Buffer.from('\n', 'utf-8'),
-    ]);
-
-    const parsed = parseCatFileBatch(payload);
-    expect(parsed.size).toBe(3);
-    expect(parsed.get('oid111')).toBe(utf8Body);
-    expect(parsed.get('oidempty')).toBe('');
-    expect(parsed.get('oid222')).toBe(asciiBody);
-    expect(parsed.has('oidmissing')).toBe(false);
-    expect(parsed.has('oidbad')).toBe(false);
-  });
-
-  it('stops cleanly on a truncated payload without throwing', () => {
-    const truncated = Buffer.from('oid111 blob 50\nshort', 'utf-8');
-    expect(parseCatFileBatch(truncated).size).toBe(0);
   });
 });
 
@@ -301,6 +266,82 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     expect(computeBacklogTrend(dir, tasks, NOW)).toEqual({
       available: false,
       reason: 'no-history',
+    });
+  });
+
+  it('returns git-error (not not-a-git-repo) when the dir is a git repo but history plumbing fails, and the digest prints its own notice', async () => {
+    const dir = makeTempDir();
+    initRepo(dir);
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - base.md`, taskMarkdown({ id: 'TASK-1' }));
+    commitAll(dir, 'base commit', 10);
+
+    // A PATH-stub `git` that passes every subcommand through except
+    // `cat-file --batch`, so the working tree stays a real git repo while the
+    // blob fetch fails.
+    const stubBin = makeTempDir('backlog-trend-stub-bin-');
+    const realGit = execFileSync('which', ['git'], { encoding: 'utf-8' }).trim();
+    const stubScript = [
+      '#!/bin/sh',
+      'if [ "$1" = "cat-file" ]; then',
+      '  exit 1',
+      'fi',
+      `exec '${realGit}' "$@"`,
+      '',
+    ].join('\n');
+    writeFileSync(join(stubBin, 'git'), stubScript, { mode: 0o755 });
+
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${stubBin}:${prevPath ?? ''}`;
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(computeBacklogTrend(dir, [], NOW)).toEqual({
+        available: false,
+        reason: 'git-error',
+      });
+
+      await runBacklogDigest({ rootDir: dir, now: NOW });
+      const out = logSpy.mock.calls.flat().join('\n');
+      expect(out).toContain('## Trend (last 28 days — open tasks & weekly filed vs closed)');
+      expect(out).toContain('- (git history read failed — trend skipped; retry may succeed)');
+    } finally {
+      process.env.PATH = prevPath;
+    }
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('skips one unreadable closed-card file instead of aborting the trend, keeping the readable ids', () => {
+    const dir = makeTempDir();
+    initRepo(dir);
+    mkdirSync(join(dir, CARD_COMPLETED_DIR), { recursive: true });
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - live.md`, taskMarkdown({ id: 'TASK-1' }));
+    writeTask(
+      dir,
+      `${CARD_ARCHIVE_TASKS_DIR}/task-3 - readable-done.md`,
+      taskMarkdown({ id: 'TASK-3', status: 'Done' })
+    );
+    commitAll(dir, 'base commit', 10);
+
+    // readFileSync throws EISDIR on a directory, standing in for a
+    // closed-card file that vanished or became unreadable mid-scan.
+    mkdirSync(join(dir, CARD_ARCHIVE_TASKS_DIR, 'task-9 - unreadable.md'));
+
+    const { tasks } = loadTrackerTasks(dir);
+    const trend = computeBacklogTrend(dir, tasks, NOW);
+    expect(trend).toEqual({
+      available: true,
+      nowOpen: 1,
+      sevenDaysAgo: { daysAgo: 7, date: '2026-12-12', openCount: 1, delta: 0 },
+      twentyEightDaysAgo: null,
+      weeks: [
+        {
+          startDate: '2026-12-12',
+          endDate: '2026-12-19',
+          filed: 0,
+          closed: 0,
+          reopened: 0,
+          net: 0,
+        },
+      ],
     });
   });
 
