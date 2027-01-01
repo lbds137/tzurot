@@ -1,11 +1,10 @@
 ---
 id: TASK-949
 title: Voice anchor and the Internal Consistency directive contradict on register
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2026-09-13T01:19:00Z'
-updated_date: '2027-01-01T02:48:56Z'
+updated_date: '2027-01-01T06:08:07Z'
 labels:
   - area:ai-worker
   - size:S
@@ -79,6 +78,17 @@ created: 2027-01-01T04:15:20Z
 ---
 
 Progress 2027-01-01: dev Default row updated (Voice Fidelity = TASK-2003 report option-A wording, "recorded in the facts ... without debating it"), byte-verified. Anchor slim is PR 3208. Acceptance: 4 replay generations on the new text show zero audit/ledger register; the resolves-once trace check awaits prompt:replay keeping thinking text (TASK-2003 sub-item, in flight). Review round 1 (BLOCK, 3 findings): (1) medium — deploy order: the drift rule now lives only in the Default row; the prod row write is a stated precondition for any release carrying PR 3208 (PR body + prod-lines.md carry it); (2) low — the 3 non-Default personalities (Calinette 95927db9, Desidara bed08eea, Nevae 6a4e415d) sit on rows with NO Voice Fidelity directive; the anchor pointer names nothing for them. Recommendation: add the Default row's Voice Fidelity text to those 3 rows, dev first, prod on your word — owner call, recorded here, not silently widened. (3) low — rename voiceAnchorDriftNote to match the pointer shape; fixup in flight.
+
+---
+
+ACCEPTED 2027-01-01 (evidence: `reports/prompt-replay/run-task949-accept3/`, rebuilt from develop 15e8ba2ba + the updated dev row, model glm-5.3-flash):
+
+- Payloads: 20/20 rebuilt Emily turns carry the aligned row text ("recorded in the facts ... without debating it") and the anchor pointer ("Voice Fidelity decides what carries over from past replies"); the old 4-sentence anchor drift note is gone (0 hits on its distinctive sentences). Remaining "drift" words in payloads are the directive's own rule and conversation content.
+- Register: 4/4 generations (slice turns 322c5a55, 8caddf0f, both noise-floor arms) carry zero audit/ledger/directive words; established pet names and sign-offs (love, sweetheart, 💜) are kept per the facts carve-out; no unrecorded habits carried forward.
+- Trace (resolves once): every trace settles the drift question in the aligned direction — 3 of 4 touch it lightly (≤4 mentions), the heaviest resolves it once early plus one brief re-check on a specific case (💜), and none shows the repeated re-litigation the 2026-12-28 friction report documented. `prompt:replay run` records keep the reasoning text since PR 3209 (merged ba9cc48b1), which made this check possible.
+- Scope note: slice turn 17d5d09f never generated (6/6 attempts dropped at ~60s across two runs on different days; the smallest payload of the three, so not size — suspected content-triggered upstream drop, unverified server-side). Sample = 2 of 3 turns, 4 generations.
+- Shipped: PR 3208 (anchor slim; review rounds 1–3 PASS; merged 15e8ba2ba) + PR 3209 (thinking capture; PASS; merged ba9cc48b1; its three review lows carried in docs/local/next-pr-lows.md). Round-2/3 lows closed: deploy-order precondition now in planning/now.md (86107cc96) so the release cut sees it; PR body renamed to voiceAnchorFidelityPointer (round 3 caught that the first rename push was a no-op — the sed had run inside a gate-blocked chain; fixed and verified on the live body).
+- REMAINING (owner): the prod Default row write (docs/local/task-949/prod-lines.md) — the deploy-order precondition for any release carrying 3208; and the owner call on adding Voice Fidelity text to the Calinette/Desidara/Nevae custom rows (round-1 finding 2, unchanged).
 
 ---
 <!-- COMMENTS:END -->
