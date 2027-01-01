@@ -28,6 +28,7 @@ What:
   Acceptance: a real-git AD case passes; unit-closeout.ts and tracker-commit.ts share one parser.
 - [ ] TASK-1468: tracker:commit-built board commits get the default Claude attribution on non-Anthropic sessions
   Acceptance: a tracker:commit run from a GLM session produces a commit whose trailers name GLM-5.3-Flash (z.ai) via Claude Code, verified with git interpret-trailers.
+  → Ships via TASK-2033 / PR #3210 (both generators; decided shape 2027-01-01: optional --trailer <line>, no default). Flip this box when the PR merges.
 
 Acceptance: every item above is done or declined with a reason.
 <!-- SECTION:DESCRIPTION:END -->

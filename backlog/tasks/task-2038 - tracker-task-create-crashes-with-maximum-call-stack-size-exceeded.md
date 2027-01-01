@@ -22,6 +22,8 @@ Why: `pnpm tracker task create` (the pinned `backlog.md` CLI, 1.57.4) crashes wi
 
 What: first candidate — bump `backlog.md` (pinned 1.57.4 in package.json:88; upstream latest is 2.1.1) and verify the store migrates plus `task create` works (a major bump: check the changelog for store-format migration before running it against ~200 task files, and keep the bump in its own PR). Second candidate if the bump is heavy or does not fix it: report upstream with the repro.
 
+Widened 2027-01-01 (during TASK-2033 grounding): `pnpm tracker doc search <term>` crashes the same way (Maximum call stack size exceeded, exit 1), so the surface is wider than create alone — the bump-then-upstream plan covers both call paths.
+
 Acceptance: `pnpm tracker task create` lands a real task without crashing, on the pinned version, and the store round-trips through `pnpm ops backlog` clean.
 
 Promote when: the next time a session needs to file a task and the hand-written fallback is error-prone, or when a backlog.md 2.x migration is otherwise scheduled.
