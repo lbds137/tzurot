@@ -3,8 +3,9 @@
  *
  * `hydrateEmojiLegend` scans the prompt-visible window newest-first (live
  * turn, history newest→oldest, referenced messages), reads the distinct
- * custom-emoji refs' rows off the durable store, re-orders the rows back into
- * the refs' scan order, and fires the background describe trigger for the
+ * custom-emoji refs' rows off the durable store, keeps only emoji-kind rows,
+ * overlays the ref's CURRENT shortcode onto each row, re-orders the rows back
+ * into the refs' scan order, and fires the background describe trigger for the
  * refs the store has no row for — gated by the `emojiVisionEnabled` switch
  * and the presence of an API-key resolver.
  *
@@ -172,8 +173,14 @@ describe('hydrateEmojiLegend', () => {
       EMOJI_HISTORY_OLD,
       EMOJI_REFERENCED,
     ]);
-    // Returned rows are distinct per ref and follow the refs' order.
-    expect(rows).toEqual([liveRow, historyNewRow, historyOldRow, referencedRow]);
+    // Returned rows are distinct per ref and follow the refs' order, each
+    // carrying the ref's CURRENT (scan-time) name, not the stored shortcode.
+    expect(rows).toEqual([
+      { ...liveRow, name: 'Live' },
+      { ...historyNewRow, name: 'New' },
+      { ...historyOldRow, name: 'Old' },
+      { ...referencedRow, name: 'Quoted' },
+    ]);
   });
 
   it('returns rows in the refs’ order, not the store’s', async () => {
@@ -187,7 +194,10 @@ describe('hydrateEmojiLegend', () => {
       })
     );
 
-    expect(rows).toEqual([rowA, rowB]);
+    expect(rows).toEqual([
+      { ...rowA, name: 'First' },
+      { ...rowB, name: 'Second' },
+    ]);
   });
 
   it('fires exactly one describe for the ref missing a row, leaving described refs out', async () => {
@@ -208,7 +218,66 @@ describe('hydrateEmojiLegend', () => {
       personality: TEST_PERSONALITY,
       jobId: 'job-1',
     });
-    expect(rows).toEqual([warmRow]);
+    expect(rows).toEqual([{ ...warmRow, name: 'Warm' }]);
+  });
+
+  it('a sticker row for a scanned id is excluded from the legend and does not block its id from an emoji describe', async () => {
+    const warmEmojiRow = legendRow(EMOJI_LIVE, 'emoji caption');
+    const stickerRow: AssetDescriptionRow = {
+      ...legendRow(EMOJI_HISTORY_NEW, 'sticker archival description'),
+      kind: 'sticker',
+    };
+    mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([warmEmojiRow, stickerRow]);
+
+    const rows = await hydrateEmojiLegend(
+      makeWindow({
+        // A user typed `<:x:<sticker snowflake>>`: the PK lookup resolves the
+        // sticker row, which must not render as an emoji legend line nor block
+        // a describe for that id.
+        message: `<:Warm:${EMOJI_LIVE}> <a:Mistyped:${EMOJI_HISTORY_NEW}> <:Cold:${EMOJI_COLD}>`,
+      })
+    );
+
+    expect(rows).toEqual([{ ...warmEmojiRow, name: 'Warm' }]);
+    expect(mockDescribeEmojiRefs).toHaveBeenCalledTimes(1);
+    const [refs] = mockDescribeEmojiRefs.mock.calls[0];
+    // The sticker row's id is in the describe-miss set alongside the truly
+    // cold ref; only the emoji-described id is left out.
+    expect(refs).toEqual([
+      { animated: true, name: 'Mistyped', id: EMOJI_HISTORY_NEW },
+      { animated: false, name: 'Cold', id: EMOJI_COLD },
+    ]);
+  });
+
+  it('a renamed emoji renders the window’s current shortcode, not the stored describe-time name', async () => {
+    const staleNamedRow = legendRow(EMOJI_LIVE, 'the caption');
+    expect(staleNamedRow.name).toBe('Shortcode');
+    mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([staleNamedRow]);
+
+    const rows = await hydrateEmojiLegend(
+      makeWindow({
+        message: `<:RenamedSince:${EMOJI_LIVE}>`,
+      })
+    );
+
+    expect(rows).toEqual([{ ...staleNamedRow, name: 'RenamedSince' }]);
+  });
+
+  it('two emoji sharing one shortcode (different ids) both render, each with the current name', async () => {
+    const rowA = legendRow(EMOJI_LIVE, 'first caption');
+    const rowB = legendRow(EMOJI_HISTORY_NEW, 'second caption');
+    mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([rowA, rowB]);
+
+    const rows = await hydrateEmojiLegend(
+      makeWindow({
+        message: `<a:Sprays:${EMOJI_LIVE}> <:Sprays:${EMOJI_HISTORY_NEW}>`,
+      })
+    );
+
+    expect(rows).toEqual([
+      { ...rowA, name: 'Sprays' },
+      { ...rowB, name: 'Sprays' },
+    ]);
   });
 
   it('kill switch off: zero describes, existing rows still returned', async () => {
@@ -223,7 +292,7 @@ describe('hydrateEmojiLegend', () => {
     );
 
     expect(mockDescribeEmojiRefs).not.toHaveBeenCalled();
-    expect(rows).toEqual([keptRow]);
+    expect(rows).toEqual([{ ...keptRow, name: 'Warm' }]);
   });
 
   it('no resolver: zero describes, existing rows still returned', async () => {
@@ -238,7 +307,7 @@ describe('hydrateEmojiLegend', () => {
     );
 
     expect(mockDescribeEmojiRefs).not.toHaveBeenCalled();
-    expect(rows).toEqual([keptRow]);
+    expect(rows).toEqual([{ ...keptRow, name: 'Warm' }]);
   });
 
   it('a rejecting store read degrades to no legend with no describe and no throw', async () => {
@@ -270,6 +339,9 @@ describe('hydrateEmojiLegend', () => {
     );
 
     expect(storeCallIds()).toEqual([EMOJI_HISTORY_NEW, EMOJI_REFERENCED]);
-    expect(rows).toEqual([historyRow, referencedRow]);
+    expect(rows).toEqual([
+      { ...historyRow, name: 'New' },
+      { ...referencedRow, name: 'Quoted' },
+    ]);
   });
 });

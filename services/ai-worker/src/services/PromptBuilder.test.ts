@@ -1399,8 +1399,12 @@ describe('PromptBuilder', () => {
         });
 
         expect(prefix.match(/<emoji_legend>/g)).toHaveLength(1);
-        expect(prefix).toContain('<emoji name="Sprays">A spray bottle held up</emoji>');
-        expect(prefix).toContain('<emoji name="BlobCat">A cat-like blob face</emoji>');
+        expect(prefix).toContain(
+          '<emoji name="Sprays" id="1406074680338813041">A spray bottle held up</emoji>'
+        );
+        expect(prefix).toContain(
+          '<emoji name="BlobCat" id="1306074680338813042">A cat-like blob face</emoji>'
+        );
         // The inline markup stays untouched — the legend ADDS captions, it
         // does not rewrite the refs the emoji appeared in.
         expect(prefix).toContain('<contextual_references>');

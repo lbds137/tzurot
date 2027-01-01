@@ -140,6 +140,36 @@ describe('describeEmojiRefsInBackground', () => {
     expect(mockDescribeWithFallback.mock.calls[0]?.[0]).toMatchObject({ id: ANIMATED_ID });
   });
 
+  it('a negative-cache CHECK failure skips only that ref; the rest of the batch still describes', async () => {
+    // One Redis error inside hasHonouredCachedFailure rejects for the first
+    // ref only — the batch loop must keep going, still describing the healthy
+    // ref (the guard sits INSIDE the per-ref try).
+    mockHasHonouredCachedFailure.mockImplementation(async (attachment: { id: string }) => {
+      if (attachment.id === STATIC_ID) {
+        throw new Error('redis unavailable');
+      }
+      return false;
+    });
+
+    expect(() =>
+      describeEmojiRefsInBackground(
+        [
+          { animated: false, name: 'A', id: STATIC_ID },
+          { animated: false, name: 'B', id: ANIMATED_ID },
+        ],
+        makeDeps()
+      )
+    ).not.toThrow();
+
+    await vi.runAllTimersAsync();
+
+    expect(mockDescribeWithFallback).toHaveBeenCalledTimes(1);
+    expect(mockDescribeWithFallback.mock.calls[0]?.[0]).toMatchObject({ id: ANIMATED_ID });
+    const warnFields = mockLogger.warn.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(warnFields.snowflake).toBe(STATIC_ID);
+    expect(warnFields.kind).toBe('emoji');
+  });
+
   it('swallows a describe failure and keeps the rest of the batch going', async () => {
     mockDescribeWithFallback.mockImplementation(async (attachment: { id: string }) => {
       if (attachment.id === STATIC_ID) {

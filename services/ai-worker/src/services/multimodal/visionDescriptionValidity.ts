@@ -24,6 +24,15 @@ const logger = createLogger('VisionDescriptionValidity');
 export const VISION_MIN_DESCRIPTION_LENGTH = 10;
 
 /**
+ * Length floor for the emoji caption path, applied to the value actually
+ * stored (the word-capped caption). The legend's ask invites short factual
+ * phrases ("Thumbs up") that the archival 10-char floor would reject forever,
+ * so emoji only drops empty and single-character noise — the placeholder and
+ * error-pattern checks carry the real quality weight there.
+ */
+export const VISION_MIN_EMOJI_DESCRIPTION_LENGTH = 2;
+
+/**
  * The canonical prefix of a failure-placeholder "description" ('[Image ...').
  * Shared contract between the placeholder renderer (buildFailureFallback),
  * the validity check below, and ImageDescriptionJob's failure counting —
@@ -72,13 +81,35 @@ export function isLikelyErrorDescription(description: string): boolean {
 /**
  * Validate that a vision description is a genuine image description, not an
  * error message (error-shaped text must never enter the positive cache).
+ * `kind` narrows the length floor: `'emoji'` uses the short-caption floor so
+ * a correct brief caption is stored instead of re-described every turn;
+ * stickers and plain images keep the archival floor (the default when `kind`
+ * is omitted or undefined).
  */
-export function isValidVisionDescription(description: string): boolean {
+export function isValidVisionDescription(description: string, kind?: 'emoji' | 'sticker'): boolean {
   const trimmed = description.trim();
+  const minLength =
+    kind === 'emoji' ? VISION_MIN_EMOJI_DESCRIPTION_LENGTH : VISION_MIN_DESCRIPTION_LENGTH;
   return (
-    trimmed.length >= VISION_MIN_DESCRIPTION_LENGTH &&
+    trimmed.length >= minLength &&
     !trimmed.startsWith(VISION_PLACEHOLDER_PREFIX) &&
     !isLikelyErrorDescription(trimmed)
+  );
+}
+
+/**
+ * Emoji-path validity for `describeImage`'s write-through. The error-shape and
+ * placeholder checks run on the RAW model response — the 8-word caption cut can
+ * truncate an error phrase so its trigger words fall past the cut and the
+ * remainder passes as a "caption" — while the length floor runs on the value
+ * actually stored (the cut caption, via the kind-aware floor above).
+ */
+export function isValidEmojiCaption(raw: string, stored: string): boolean {
+  const rawTrimmed = raw.trim();
+  return (
+    !rawTrimmed.startsWith(VISION_PLACEHOLDER_PREFIX) &&
+    !isLikelyErrorDescription(rawTrimmed) &&
+    isValidVisionDescription(stored, 'emoji')
   );
 }
 

@@ -78,15 +78,18 @@ export function extractEmojiRefs(text: string): EmojiRef[] {
 export const EMOJI_LEGEND_MAX_ENTRIES = 12;
 
 /**
- * Render the `<emoji_legend>` section: one `<emoji name="…">caption</emoji>`
- * line per row, capped at {@link EMOJI_LEGEND_MAX_ENTRIES}. Short and factual
- * — no prose around it. Empty input renders `''` (the section omits itself via
- * `layoutSections`). Rows arrive in newest-first ref order and are kept in it.
+ * Render the `<emoji_legend>` section: one
+ * `<emoji name="…" id="…">caption</emoji>` line per row, capped at
+ * {@link EMOJI_LEGEND_MAX_ENTRIES}. Short and factual — no prose around it.
+ * Empty input renders `''` (the section omits itself via `layoutSections`).
+ * Rows arrive in newest-first ref order and are kept in it.
  *
  * `name` is entity-escaped for the attribute (it is `\w+` by the pattern's
  * construction, so this is belt-and-suspenders) and `description` — model
  * output — goes through `escapeXmlContent` so it cannot close the legend or
- * any protected section.
+ * any protected section. The `id` attribute is the row's snowflake (digits
+ * only, XML-attribute safe): the hydration step overlays the ref's CURRENT
+ * name onto each row, so two emoji sharing one shortcode stay distinguishable.
  */
 export function buildEmojiLegendSection(rows: AssetDescriptionRow[]): string {
   if (rows.length === 0) {
@@ -95,7 +98,10 @@ export function buildEmojiLegendSection(rows: AssetDescriptionRow[]): string {
   const lines = rows
     .slice(0, EMOJI_LEGEND_MAX_ENTRIES)
     .map(
-      row => `<emoji name="${escapeXml(row.name)}">${escapeXmlContent(row.description)}</emoji>`
+      row =>
+        `<emoji name="${escapeXml(row.name)}" id="${row.snowflake}">${escapeXmlContent(
+          row.description
+        )}</emoji>`
     );
   return `<emoji_legend>\n${lines.join('\n')}\n</emoji_legend>`;
 }

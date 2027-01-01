@@ -1433,6 +1433,86 @@ describe('VisionProcessor', () => {
       });
     });
 
+    describe('emoji caption validity (short captions stored, error replies rejected on the raw text)', () => {
+      const emojiAttachment: AttachmentMetadata = {
+        id: '1406074680338813041',
+        url: 'https://cdn.discordapp.com/emojis/1406074680338813041.png',
+        name: 'spray',
+        contentType: 'image/png',
+        isEmoji: true,
+      };
+      const stickerAttachment: AttachmentMetadata = {
+        id: '123456789012345679',
+        url: 'https://cdn.discordapp.com/stickers/sticker.png',
+        name: 'Cool Sticker',
+        contentType: 'image/png',
+        isSticker: true,
+      };
+      let mockStoreWrite: ReturnType<typeof vi.fn>;
+      let mockStore: {
+        getBySnowflake: ReturnType<typeof vi.fn>;
+        store: ReturnType<typeof vi.fn>;
+      };
+
+      beforeEach(() => {
+        mockStoreWrite = vi.fn().mockResolvedValue(undefined);
+        mockStore = {
+          getBySnowflake: vi.fn().mockResolvedValue(null),
+          store: mockStoreWrite,
+        };
+        mockGetAssetDescriptionStore.mockReturnValue(mockStore);
+      });
+
+      it('a short valid emoji caption ("Thumbs up", under the archival floor) is stored at both seams', async () => {
+        mockModelInvoke.mockResolvedValue({ content: 'Thumbs up' });
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        const result = await describeImage(emojiAttachment, personality);
+
+        expect(result).toBe('Thumbs up');
+        expect(mockVisionCacheStore).toHaveBeenCalledWith(
+          expect.objectContaining({ attachmentId: emojiAttachment.id }),
+          'Thumbs up'
+        );
+        expect(mockStoreWrite).toHaveBeenCalledTimes(1);
+        expect(mockStoreWrite).toHaveBeenCalledWith({
+          snowflake: emojiAttachment.id,
+          kind: 'emoji',
+          name: 'spray',
+          description: 'Thumbs up',
+          model: 'gpt-4-vision-preview',
+          tier: visionModelTier('gpt-4-vision-preview'),
+        });
+      });
+
+      it('a short description for a STICKER keeps the archival floor and stores nothing', async () => {
+        mockModelInvoke.mockResolvedValue({ content: 'Thumbs up' });
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        await describeImage(stickerAttachment, personality);
+
+        expect(mockVisionCacheStore).not.toHaveBeenCalled();
+        expect(mockStoreWrite).not.toHaveBeenCalled();
+      });
+
+      it('an error reply whose trigger words fall past the 8-word cut is rejected on the RAW text — nothing stored at either seam', async () => {
+        // The 8-word cut leaves "Sorry, as an AI model I am unable" — no error
+        // pattern survives the cut, so only the raw-text check catches it.
+        const errorReply = 'Sorry, as an AI model I am unable to view this image';
+        const cut = 'Sorry, as an AI model I am unable';
+        mockModelInvoke.mockResolvedValue({ content: errorReply });
+        const personality = createMockPersonality({ visionModel: 'gpt-4-vision-preview' });
+
+        const result = await describeImage(emojiAttachment, personality);
+
+        // The cut is still what the caller sees (nothing else to show), but
+        // neither write seam fires — a permanent row must not hold error text.
+        expect(result).toBe(cut);
+        expect(mockVisionCacheStore).not.toHaveBeenCalled();
+        expect(mockStoreWrite).not.toHaveBeenCalled();
+      });
+    });
+
     describe('captioning instruction (emoji legend vs archival)', () => {
       const emojiAttachment: AttachmentMetadata = {
         id: '1406074680338813041',

@@ -1708,10 +1708,12 @@ describe('ContextStep recent-days digest', () => {
 
     const mockResolver = { resolveApiKey: vi.fn() } as never;
 
-    const legendRow = (snowflake: string, description: string) => ({
+    // `name` is the CURRENT shortcode the hydration overlay carries (the
+    // window ref's name), not the describe-time name a stored row would hold.
+    const legendRow = (snowflake: string, description: string, name: string) => ({
       snowflake,
       kind: 'emoji',
-      name: 'Shortcode',
+      name,
       description,
       model: 'paid-model',
       tier: 2,
@@ -1747,7 +1749,7 @@ describe('ContextStep recent-days digest', () => {
 
     it('a warm ref renders its durable row and fires NO describe', async () => {
       mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([
-        legendRow(EMOJI_A, 'A spray bottle held up'),
+        legendRow(EMOJI_A, 'A spray bottle held up', 'StoredOldName'),
       ]);
       const { runLocal } = emojiStep({
         history: [
@@ -1762,7 +1764,9 @@ describe('ContextStep recent-days digest', () => {
       const prepared = await runLocal();
       await flush();
 
-      expect(prepared?.emojiLegendRows).toEqual([legendRow(EMOJI_A, 'A spray bottle held up')]);
+      expect(prepared?.emojiLegendRows).toEqual([
+        legendRow(EMOJI_A, 'A spray bottle held up', 'BlobCat'),
+      ]);
       expect(mockEmojiDescribeWithFallback).not.toHaveBeenCalled();
     });
 
@@ -1856,7 +1860,7 @@ describe('ContextStep recent-days digest', () => {
     it('kill switch off: zero describes, the legend still renders existing rows', async () => {
       settingsState.emojiVisionEnabled = false;
       mockEmojiAssetStore.getManyBySnowflakes.mockResolvedValue([
-        legendRow(EMOJI_A, 'kept caption'),
+        legendRow(EMOJI_A, 'kept caption', 'StoredOldName'),
       ]);
       const { runLocal } = emojiStep({
         history: [
@@ -1872,7 +1876,7 @@ describe('ContextStep recent-days digest', () => {
       await flush();
 
       expect(mockEmojiDescribeWithFallback).not.toHaveBeenCalled();
-      expect(prepared?.emojiLegendRows).toEqual([legendRow(EMOJI_A, 'kept caption')]);
+      expect(prepared?.emojiLegendRows).toEqual([legendRow(EMOJI_A, 'kept caption', 'Blob')]);
     });
 
     it('a rejecting store read degrades to no legend and the turn proceeds', async () => {

@@ -84,6 +84,15 @@ export async function hydrateEmojiLegend(
   // the referenced messages in their array order. The live turn is narrowed
   // first: the emoji-ref scan reads text, and a non-string message payload
   // contributes none.
+  //
+  // Window boundary (documented, not aligned): this scan runs over the
+  // pre-trim history window and does not see `crossChannelHistory`, which the
+  // prompt may still render — emoji appearing only there get no legend line
+  // and no cold-start describe until another scanned surface shows them.
+  // The rendered legend stays bounded by EMOJI_LEGEND_MAX_ENTRIES (newest
+  // first), but describes fired from this window land permanent rows, so a
+  // pre-trim window can mint rows the post-trim prompt never asked about.
+  // Worth revisiting when the legend's post-deploy prompt-token read lands.
   const texts: string[] = [
     typeof message === 'string' ? message : '',
     ...[...historyEntries].reverse().map(entry => entry.content),
@@ -99,7 +108,14 @@ export async function hydrateEmojiLegend(
       return [];
     }
     const rows = await store.getManyBySnowflakes(refs.map(ref => ref.id));
-    const describedIds = new Set(rows.map(row => row.snowflake));
+    // The legend renders emoji captions only. The store lookup is a bare PK
+    // read, so a user-typed `<:name:<sticker snowflake>>` can resolve to a
+    // STICKER row; filter here rather than in the store `where`, so the store
+    // stays a pure PK read for every kind and the emoji-only semantics live at
+    // the emoji legend's own seam. Filtering before `describedIds` also keeps
+    // a sticker row from blocking its id's emoji describe.
+    const emojiRows = rows.filter(row => row.kind === 'emoji');
+    const describedIds = new Set(emojiRows.map(row => row.snowflake));
     if (
       getSystemSetting('emojiVisionEnabled') !== false &&
       emojiDescribeApiKeyResolver !== undefined
@@ -114,11 +130,15 @@ export async function hydrateEmojiLegend(
       );
     }
     // Keep the legend in the refs' newest-first order, not the store's
-    // findMany order.
-    const byId = new Map(rows.map(row => [row.snowflake, row]));
+    // findMany order. Each returned row spreads onto the ref's CURRENT name:
+    // `row.name` is the shortcode at describe time, and an emoji renamed since
+    // (or two distinct emoji sharing a shortcode — the renderer also carries
+    // the id to keep those distinguishable) must not render stale. The store
+    // returns fresh objects per read, so copying without mutating is safe.
+    const byId = new Map(emojiRows.map(row => [row.snowflake, row]));
     return refs.flatMap(ref => {
       const row = byId.get(ref.id);
-      return row !== undefined ? [row] : [];
+      return row !== undefined ? [{ ...row, name: ref.name }] : [];
     });
   } catch (error) {
     logger.warn({ err: error, jobId }, 'Emoji legend hydration failed — rendering no legend');
