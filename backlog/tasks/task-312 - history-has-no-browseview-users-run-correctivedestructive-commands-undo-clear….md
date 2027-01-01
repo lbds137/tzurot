@@ -1,14 +1,15 @@
 ---
 id: TASK-312
 title: /history has no browse/view (destructive commands run blind)
-status: To Do
-assignee: []
-created_date: '2026-07-21 00:00'
-updated_date: '2026-08-14 22:31'
+status: In Progress
+assignee:
+  - tzurot-b
+created_date: '2026-07-21T00:00:00Z'
+updated_date: '2027-01-01T04:21:43Z'
 labels:
-  - 'area:bot-client'
-  - 'size:M'
-  - 'state:ready'
+  - area:bot-client
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 312000
