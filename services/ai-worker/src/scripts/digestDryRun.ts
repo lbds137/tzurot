@@ -13,6 +13,8 @@
  * and fails the guard closed (pinned by check-prompt-tags.test.ts).
  */
 
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createPrismaClient } from '@tzurot/common-types/services/prisma';
 import { DB_POOL_DEFAULTS } from '@tzurot/common-types/services/poolConfig';
 import {
@@ -37,7 +39,7 @@ import { parseDryRunArgs } from '../services/recentDaysDigest/recentDaysDigestDr
  * runs to completion, and Node exits with that code once the event loop
  * empties.
  */
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const parsed = parseDryRunArgs(process.argv.slice(2));
   if (!parsed.ok) {
     console.error(
@@ -86,7 +88,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const isEntry =
+  process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (isEntry) {
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
