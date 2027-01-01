@@ -1,11 +1,13 @@
 ---
 id: TASK-2036
 title: mine-voice-probes drops no-trace windows without printing how many
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2027-01-01T05:18:47Z'
-updated_date: '2027-01-01T17:49:24Z'
+updated_date: '2027-01-01T19:42:38Z'
+field_updated_at:
+  status: '2027-01-01T19:42:38.026Z'
+  assignee: '2027-01-01T19:42:38.026Z'
 labels:
   - area:tooling
   - size:S
@@ -13,6 +15,10 @@ labels:
 dependencies: []
 priority: low
 ordinal: 1993000
+workflow_history:
+  - at: '2027-01-01T19:42:38Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description

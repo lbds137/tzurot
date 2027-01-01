@@ -12,9 +12,12 @@ descriptions in a DB keyed by the asset's snowflake so nothing is re-described.
 That instinct is right, and the grounding below makes it cheaper than expected._
 
 **PR-1 SHIPPED 2026-07-30 as #1872** — the sticker half is done and on develop
-as the beta.187 capstone. The emoji half is permanently ruled out (council 4/4,
-below). PR-2 (durable snowflake-keyed table) is NOT built; it remains the only
-outstanding piece of this doc.
+as the beta.187 capstone. The emoji half, ruled out below (council 4/4), was
+REVERSED by the owner on 2026-12-28 (reversal recorded at the proposed-shape
+paragraph below), and PR-2 (durable snowflake-keyed table) SHIPPED with it:
+`discord_asset_descriptions` landed in PR #3213 and the emoji captions +
+per-prompt legend in PR #3215 (both merged 2027-01-01). Both halves are built;
+nothing is outstanding in this doc.
 
 ## Corrections to this doc, found by building it (#1872)
 
@@ -225,4 +228,6 @@ Two council arguments read weaker against this case than in the abstract: (1) "w
 
 Owner's own proposal the same day: a DB table of emoji descriptions keyed by emoji id, plus an image checksum for re-description. The table is this doc's unbuilt PR-2; the checksum is unnecessary per grounded fact 1 above (an image change mints a new snowflake), so the id is the write-once key.
 
-**Proposed shape if the owner reverses**: build PR-2 (`discord_asset_descriptions`, also making sticker descriptions durable), describe custom emoji into it with a short caption on the system key, render as a per-prompt legend rather than inline, and read the prompt-token delta on Emily's channel from the `Generated response` line (TASK-996). Record the reversal reason here at the moment of the ruling. **Not yet ruled.**
+**Proposed shape if the owner reverses**: build PR-2 (`discord_asset_descriptions`, also making sticker descriptions durable), describe custom emoji into it with a short caption on the system key, render as a per-prompt legend rather than inline, and read the prompt-token delta on Emily's channel from the `Generated response` line (TASK-996).
+
+**REVERSED 2026-12-28** — the owner approved this shape: emoji captions into the write-once table with a per-prompt legend (privacy-policy wording approved the same day; the policy's Changes section names the release-notes channel for the announcement, lifted by the release carrying PR #3215). Built as PR #3213 (table) + PR #3215 (captions, legend, kind-aware validity), both merged 2027-01-01.

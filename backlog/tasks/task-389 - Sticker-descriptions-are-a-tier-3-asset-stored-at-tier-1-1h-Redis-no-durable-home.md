@@ -3,11 +3,13 @@ id: TASK-389
 title: >-
   Sticker descriptions are a tier-3 asset stored at tier 1 (1h Redis, no durable
   home)
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-08-01T14:59:00Z'
-updated_date: '2027-01-01T14:44:50Z'
+updated_date: '2027-01-01T19:42:57Z'
+field_updated_at:
+  status: '2027-01-01T19:42:57.106Z'
+  assignee: '2027-01-01T19:42:57.106Z'
 labels:
   - size:M
   - area:ai-worker
@@ -15,6 +17,10 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 389000
+workflow_history:
+  - at: '2027-01-01T19:42:57Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
