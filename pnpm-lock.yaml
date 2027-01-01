@@ -92,8 +92,8 @@ importers:
         specifier: ^1.6.28
         version: 1.6.28(@typescript-eslint/eslint-plugin@8.76.0(@typescript-eslint/parser@8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)(vitest@4.1.12)
       backlog.md:
-        specifier: 1.57.4
-        version: 1.57.4
+        specifier: 2.1.1
+        version: 2.1.1
       dependency-cruiser:
         specifier: ^18.9.1
         version: 18.9.1
@@ -3758,38 +3758,38 @@ packages:
     resolution: {integrity: sha512-GAwkz0AihzY5bkwIY5QDR+LvsRQgB/B+1foMPvi0FZPMl5fjD7ICiznUiBdLYMH1QYe6vqu4gWYytZOccLouFw==}
     engines: {node: '>= 10.0.0'}
 
-  backlog.md-darwin-arm64@1.57.4:
-    resolution: {integrity: sha512-roYON7NIWMLnVzxIMG8O7A9E5nx9Sk7VINQ2fdlNsOoYW2I9ykQfwvptWwSa7z5Q6odLSPZT77VXNRJkeq2gfg==}
+  backlog.md-darwin-arm64@2.1.1:
+    resolution: {integrity: sha512-wKovheGkA5MGyhWwbAUh5vm/Q+5y4Pr8SOpR1Czz9vYi/WJQUqLcZYTXCkHcpIM1FvGb3dM9OHF+jQQEqHMWBg==}
     cpu: [arm64]
     os: [darwin]
 
-  backlog.md-darwin-x64@1.57.4:
-    resolution: {integrity: sha512-/YeaB1WzsZYVJw/2FYvGtxkRf0bG16RSoNCO784Qv/cnp4DWssDuQYjey0HSPvrEsWcocQwDHrWg9P6JzXlYlg==}
+  backlog.md-darwin-x64@2.1.1:
+    resolution: {integrity: sha512-rDCCHvNIpf1YxH/MwttwcqnJ97VzPA0l2dZ1+/iRQcimT6UlWnwxqTgYDqnrTK/IOwuJ50PqzisgUhM+AHQsLQ==}
     cpu: [x64]
     os: [darwin]
 
-  backlog.md-linux-arm64@1.57.4:
-    resolution: {integrity: sha512-nO865UkuU/pDlKA+e0Jj4dEnKps8zOHaZCS1sJe6YyTx41a0jSxU+URqiKSveDFLqgqFeTIDSCNBlTDWjVDgaw==}
+  backlog.md-linux-arm64@2.1.1:
+    resolution: {integrity: sha512-/JtPjnerFZxkvNc0XjhLS2uadDvOZrohVxq8kKho3lbvw5jc2m2d6PswH01AMVVkjK3WuTHfzqDCSfAgaOdEyg==}
     cpu: [arm64]
     os: [linux]
 
-  backlog.md-linux-x64@1.57.4:
-    resolution: {integrity: sha512-HngZXajSA83Fmzg32J+U18t1h/xcCkWur2x5g3HPlOHFATveXJFbpP2vXiP8lYvV/MGrfkzpxuI9+phFlhRTkg==}
+  backlog.md-linux-x64@2.1.1:
+    resolution: {integrity: sha512-IDl7F/o1bqZ3ECVrCLju5b4pTQWEGzjzxv4PeVfhVufEj5CEiJ0uJrkQGtTszJD4kgxv6HY9UazySQAMKet1Hw==}
     cpu: [x64]
     os: [linux]
 
-  backlog.md-windows-arm64@1.57.4:
-    resolution: {integrity: sha512-txS56lZ9aRRLBVcCiIT4nm/QdFiGNjSZAM8cAyGNzHQrcBIRkMGJkKDhlW1ETLN2Nnosv+UZzWHO+oQEgVn55A==}
+  backlog.md-windows-arm64@2.1.1:
+    resolution: {integrity: sha512-/5qT3GSMRf3QOcwvEpXcaKFQYw79YxAeq+i91MlHEvIAS9jdgQDzibjO8KYYgEJa0C9fu92/xLXatxpWgP1KQw==}
     cpu: [arm64]
     os: [win32]
 
-  backlog.md-windows-x64@1.57.4:
-    resolution: {integrity: sha512-t8g/hmweO92R2dZvtjxqsTSExkoFMQ8+Rbffnb6GBI7fWUZ5NO8HofMmKUCWQtiDVhuUtyyBRhAVs7A2VqUppQ==}
+  backlog.md-windows-x64@2.1.1:
+    resolution: {integrity: sha512-Ol7xvJYqXMKivk7/T5iUoievx8WoVesSX4QG8NJ2pmm8fokX7g0paGtGixuHrvxHrDtrPtNDLChY1WhnkATZDA==}
     cpu: [x64]
     os: [win32]
 
-  backlog.md@1.57.4:
-    resolution: {integrity: sha512-o7zCT2cXwIcTTPqIxuemrAK7bRmU56KEK8VxnbkCafXqbPVO3bBT4Dpnkpr+M8U4LI5aeYuBSyCnOseob34yTA==}
+  backlog.md@2.1.1:
+    resolution: {integrity: sha512-NydPm9xSskHbsVK4190uKiitF9oG9K7rCbusFQR3WOsuaBXBYl+JwbbhqHvnA4GF4Qno6gBYb/KZ2FQU7O9WuQ==}
     hasBin: true
 
   badgen@3.3.2:
@@ -10035,32 +10035,32 @@ snapshots:
     dependencies:
       '@babel/types': 7.29.20
 
-  backlog.md-darwin-arm64@1.57.4:
+  backlog.md-darwin-arm64@2.1.1:
     optional: true
 
-  backlog.md-darwin-x64@1.57.4:
+  backlog.md-darwin-x64@2.1.1:
     optional: true
 
-  backlog.md-linux-arm64@1.57.4:
+  backlog.md-linux-arm64@2.1.1:
     optional: true
 
-  backlog.md-linux-x64@1.57.4:
+  backlog.md-linux-x64@2.1.1:
     optional: true
 
-  backlog.md-windows-arm64@1.57.4:
+  backlog.md-windows-arm64@2.1.1:
     optional: true
 
-  backlog.md-windows-x64@1.57.4:
+  backlog.md-windows-x64@2.1.1:
     optional: true
 
-  backlog.md@1.57.4:
+  backlog.md@2.1.1:
     optionalDependencies:
-      backlog.md-darwin-arm64: 1.57.4
-      backlog.md-darwin-x64: 1.57.4
-      backlog.md-linux-arm64: 1.57.4
-      backlog.md-linux-x64: 1.57.4
-      backlog.md-windows-arm64: 1.57.4
-      backlog.md-windows-x64: 1.57.4
+      backlog.md-darwin-arm64: 2.1.1
+      backlog.md-darwin-x64: 2.1.1
+      backlog.md-linux-arm64: 2.1.1
+      backlog.md-linux-x64: 2.1.1
+      backlog.md-windows-arm64: 2.1.1
+      backlog.md-windows-x64: 2.1.1
 
   badgen@3.3.2: {}
 

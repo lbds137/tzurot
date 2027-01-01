@@ -85,7 +85,7 @@
     "@typescript-eslint/parser": "^8.76.0",
     "@vitest/coverage-v8": "^4.1.12",
     "@vitest/eslint-plugin": "^1.6.28",
-    "backlog.md": "1.57.4",
+    "backlog.md": "2.1.1",
     "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",
     "eslint-formatter-pretty": "^7.1.0",
