@@ -1,10 +1,10 @@
 ---
 id: TASK-2005
 title: Accounts that already exist for people who were only nearby
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-28T07:30:09Z'
-updated_date: '2026-12-28T13:19:33Z'
+updated_date: '2027-01-01T00:03:24Z'
 labels:
   - area:identity
   - size:S
@@ -36,6 +36,28 @@ created: 2026-12-28T13:19:33Z
 ---
 
 Owner ruling 2026-12-28: one read-only production count is approved. What happens to the rows is a separate question once the number is known.
+
+---
+
+author: agent
+created: 2026-12-31T23:54:06Z
+
+---
+
+Count run 2026-12-31 (owner-approved in session; read-only SELECT, 60s timeout; exact rule and query: `docs/local/task-2005-nearby-count.sql`). Rule: NOT DELIBERATE_USE (the eight arms verbatim from `services/api-gateway/src/services/retention/eligibility.ts:106-115`) AND no row in any wider own-use signal (user_credentials, user_personality_configs, user_persona_history_configs, command_events by discord_id, job_results, preset_change_notices, import_jobs, export_jobs), excluding superusers and retention-exempt.
+
+Results: nearby_only_total **61** · purge_eligible_now **0** · created_before_3157 **60** · already_notified **0**.
+
+Reading: the legacy population is 61 accounts (60 pre-#3157, one newer edge). None has crossed the 180-day inactivity bar yet and none was ever notified (bystanders are never notified by design). Grounding found the retention cleanup already reaches exactly this cohort by itself — the bystander arm purges without notice, cascading the persona and guild-info rows — so each row clears within 180 days of its last nearby touch. A dedicated cleanup would remove at most 61 rows.
+
+---
+
+author: owner-ruling
+created: 2027-01-01T00:03:24Z
+
+---
+
+Owner ruling 2026-12-31 (in session): leave the rows to the inactivity cleanup — no early deletion, nothing to build. Card acceptance met; Done.
 
 ---
 <!-- COMMENTS:END -->
