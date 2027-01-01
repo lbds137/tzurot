@@ -91,6 +91,7 @@ separately; not a tier violation, an incomplete backfill.
 | What                 | System of record             | Notes                                                                                                              |
 | -------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Sticker descriptions | `discord_asset_descriptions` | tier 3 by the test; the 1h Redis canonical cache (`VisionDescriptionCache`) is the read-through L1 above the table |
+| Emoji captions       | `discord_asset_descriptions` | same table and keys as stickers; the same 1h Redis canonical L1 sits above it                                      |
 | Cloned voice IDs     | **the TTS provider**         | `CloneCacheKernel` is a 30-min in-memory L1 with no local durable copy — which LOOKS like a violation and is not   |
 
 **Sticker descriptions** were this audit's one open violation — tier 3 by the
@@ -101,6 +102,10 @@ it only on an equal or higher vision tier. A Redis flush or a >1h cache gap
 falls through to the table instead of re-billing the vision call, provided the
 row's tier is at least the caller's. A row below the caller's tier is read as a
 miss: the caller re-describes, and a successful describe upgrades the row.
+Custom emoji share the same table, keys and describe gates: a caption is
+described on the system key as a short phrase and rendered once per prompt as a
+`<emoji_legend>` section beside the chat log (the inline `<a?:name:id>` markup
+is untouched).
 Stickers still ride the ordinary
 attachment → download → vision → describe chain (deliberately, to inherit the
 CDN allowlist, size caps, model cascade and failure fallbacks); the describe
@@ -112,6 +117,8 @@ only if the check would serve a cached failure — free-but-described beats
 undescribed (pinned in `visionDescribeGates.test.ts`); with no cached failure it
 is re-described, so the first upgrade window for a below-tier row opens at L1
 expiry — the canonical L1 answers model-agnostically before the row is consulted.
+For a poor-but-valid description at the top tier, `skipCache` (and manual SQL
+for ops) is the only repair path: every tier-gated read serves the row as-is.
 
 Worth noting why the reasoning that removed the vision L2 does not extend here:
 that Postgres tier was dropped because Discord attachment URLs are ephemeral, so
