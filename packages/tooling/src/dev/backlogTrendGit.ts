@@ -14,6 +14,8 @@ import { CARD_COMPLETED_DIR, CARD_STORE_DIRS_ANY_REF } from './boardPaths.js';
 
 const TREND_GIT_TIMEOUT_MS = 15_000;
 const TREND_GIT_MAX_BUFFER = 64 * 1024 * 1024;
+/** Milliseconds in one day — the unit of every days-ago computation here and in `backlogTrend.ts`. */
+export const MS_PER_DAY = 86_400_000;
 /** Task pathspecs for a history read, in either place of the store. */
 const HISTORY_TASK_PATHSPECS = [
   ...CARD_STORE_DIRS_ANY_REF.flatMap(dir => [`${dir}/tasks/`, `${dir}/archive/tasks/`]),
@@ -73,7 +75,7 @@ export function isInsideGitWorkTree(rootDir: string): boolean {
 
 // `git rev-list --before` resolves by committer date (landing time on rebase-only history), not author date.
 export function resolveCommitAtDaysAgo(rootDir: string, now: Date, daysAgo: number): string | null {
-  const epochSec = Math.floor((now.getTime() - daysAgo * 86_400_000) / 1000);
+  const epochSec = Math.floor((now.getTime() - daysAgo * MS_PER_DAY) / 1000);
   try {
     const out = execFileSync('git', ['rev-list', '-1', `--before=${epochSec}`, 'HEAD'], {
       cwd: rootDir,

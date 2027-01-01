@@ -378,7 +378,7 @@ ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
 git -C "$ROOT" rev-parse --verify --quiet origin/develop >/dev/null 2>&1 || return 0
 
 # The card store is read at both of its folder names, tracker/ and backlog/.
-TASK_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/tasks/ tracker/archive/tasks/ backlog/tasks/ backlog/archive/tasks/ 2>/dev/null) || return 0
+TASK_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/tasks/ tracker/archive/tasks/ backlog/tasks/ backlog/archive/tasks/ backlog/completed/ 2>/dev/null) || return 0
 DOC_LIST=$(git -C "$ROOT" ls-tree -r --name-only origin/develop -- tracker/docs/ tracker/archive/docs/ backlog/docs/ backlog/archive/docs/ 2>/dev/null) || return 0
 
 # Empty listing fail-open, per-kind: an empty listing is an infrastructure

@@ -50,12 +50,13 @@ make_repo() {
 # each accepted folder.
 make_repo_backlog() {
   local repo="$TMPDIR_PROBE/$1"
-  mkdir -p "$repo/backlog/tasks" "$repo/backlog/archive/tasks" "$repo/backlog/docs" "$repo/backlog/archive/docs"
+  mkdir -p "$repo/backlog/tasks" "$repo/backlog/archive/tasks" "$repo/backlog/completed" "$repo/backlog/docs" "$repo/backlog/archive/docs"
   git -C "$repo" init -q
   git -C "$repo" config user.email probe@example.invalid
   git -C "$repo" config user.name probe
   echo "task" >"$repo/backlog/tasks/task-200 - Real Task.md"
   echo "archived" >"$repo/backlog/archive/tasks/task-212 - Archived Task.md"
+  echo "completed" >"$repo/backlog/completed/task-312 - Completed Task.md"
   echo "doc" >"$repo/backlog/docs/doc-21 - Theme Doc.md"
   echo "archived doc" >"$repo/backlog/archive/docs/doc-22 - Archived Doc.md"
   git -C "$repo" add -A
@@ -283,6 +284,10 @@ run_hook "$REPO_BACKLOG" 'gh pr create --body "Filed as TASK-200."'
 assert_pass "task in backlog/tasks resolves"
 run_hook "$REPO_BACKLOG" 'gh pr create --body "Filed as TASK-212."'
 assert_pass "task in backlog/archive/tasks resolves"
+# Carries a backticked path cite for the same reason as the archived case
+# above: isolates rule 1's resolve-path from rule 2's claim scan.
+run_hook "$REPO_BACKLOG" 'gh pr create --body "Closes TASK-312 (see `backlog/completed/task-312 - Completed Task.md`)."'
+assert_pass "task in backlog/completed resolves"
 run_hook "$REPO_BACKLOG" 'gh pr create --body "Tracked in doc-21."'
 assert_pass "doc in backlog/docs resolves"
 run_hook "$REPO_BACKLOG" 'gh pr create --body "Tracked in doc-22."'

@@ -70,6 +70,7 @@ import {
 } from './boardPaths.js';
 import { checkDeferredTasks, STATE_LABEL_PREFIX } from './backlogDeferredChecks.js';
 import { checkMergedTasks } from './backlogMergedChecks.js';
+import { checkArchiveIdConflicts, crossDirIdConflicts } from './backlogLintIdConflicts.js';
 import { checkBacklogConfig } from './backlogConfigGate.js';
 import { checkHalfFinished } from './backlogHalfFinished.js';
 import { checkNowCaps } from './backlogNowCaps.js';
@@ -472,77 +473,6 @@ function loadArchivedTasks(rootDir: string): TrackerLoadResult {
   return { tasks, problems };
 }
 
-/**
- * Any task id answered by more than one file: across the live task directory and
- * the archived one, or twice within the archive itself.
- *
- * The archive is how an item exits the pool, so the two directories must be
- * disjoint and the archive must hold one file per id — and each copy parses
- * fine on its own, so nothing else surfaces the overlap. This is
- * `06-backlog.md`'s missing-axes gate (a task no query can reach is absent
- * work) read in reverse.
- *
- * Compared by id token rather than by full filename, so a rename on either
- * side cannot hide it — and because the id, not the title, is what every CLI
- * lookup resolves.
- *
- * Two causes, both real, hence a message naming both remedies. A live copy can
- * SURVIVE an archive move (delete it), or a genuinely new task can be handed a
- * RECYCLED id (renumber it). The current pinned CLI counts the archive, so the
- * recycled-id cause is expected mainly from a hand-filed task or a task filed
- * in another clone that the allocator cannot see.
- *
- * No bypass env var, unlike `checkOriginIdCollisions`: a rename can make that
- * check spurious, while nothing makes two files answering one id harmless.
- *
- * `dir` names the closed-card directory `archivedFiles` came from — the
- * archive's `tasks/` by default, or the 2.x `completed/` destination for
- * archived Done cards, which the run wires through this same check with its
- * own listing so the messages name the directory the file actually lives in.
- * @internal Exported for testing
- */
-export function checkArchiveIdConflicts(
-  liveFiles: string[],
-  archivedFiles: string[],
-  dir: string = CARD_ARCHIVE_TASKS_DIR
-): string[] {
-  const archivedById = new Map<string, string[]>();
-  for (const name of archivedFiles) {
-    const id = fileIdToken(name);
-    archivedById.set(id, [...(archivedById.get(id) ?? []), name]);
-  }
-  // Two files under one id INSIDE the archive is the same failure shape one
-  // directory over: each looks correct alone, and a last-writer-wins map would
-  // compare only one of them and report neither. Accumulating the list closes
-  // that cell as a side effect of not overwriting.
-  const archiveInternal = [...archivedById.entries()]
-    .filter(([, names]) => names.length > 1)
-    .map(
-      ([id, names]) =>
-        `${id} appears ${names.length} times inside ${dir}/: ${names.join(', ')} — ` +
-        'the archive is meant to hold one file per id. Delete or renumber the duplicates.'
-    );
-
-  return archiveInternal.concat(
-    liveFiles
-      .map(name => ({ name, archived: archivedById.get(fileIdToken(name)) }))
-      .filter((hit): hit is { name: string; archived: string[] } => hit.archived !== undefined)
-      .map(
-        hit =>
-          `${fileIdToken(hit.name)} is BOTH live and archived: ${CARD_TASKS_DIR}/${hit.name} ` +
-          // Prefixed PER FILE, not once before the join: every path in this
-          // message has to be copy-pasteable, and an id with two archived
-          // copies would otherwise print the second as a bare filename.
-          `and ${hit.archived.map(name => `${dir}/${name}`).join(', ')} — ` +
-          'the live copy answers every ' +
-          'open-pool query, and every id lookup is ambiguous. If the live copy is a leftover ' +
-          'from an archive move, delete it; if it is genuinely new work that was handed a ' +
-          'recycled id (e.g. filed in another clone), renumber it ' +
-          '(file, `id:`, and `ordinal:`).'
-      )
-  );
-}
-
 /** Escape hatch for the legitimate-rename false positive; mirrors `--allow-stale-current`. */
 export const ALLOW_ORIGIN_ID_COLLISION_ENV = 'TZUROT_ALLOW_ORIGIN_ID_COLLISION';
 
@@ -664,7 +594,8 @@ function reportProblems(problems: string[]): void {
  * origin-colliding task id, a filename id that disagrees
  * with its frontmatter id in a live or archived task file, a task that is both
  * live and archived (under `archive/tasks/` or the 2.x `completed/`
- * destination), and a duplicated id inside either closed directory).
+ * destination), an id present in both closed directories at once, and a
+ * duplicated id inside either closed directory).
  */
 export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
   const rootDir = options.rootDir ?? process.cwd();
@@ -679,6 +610,8 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
   const bypassOriginCollision = process.env[ALLOW_ORIGIN_ID_COLLISION_ENV] === '1';
   const archived = loadArchivedTasks(rootDir);
   const liveFiles = readLiveTaskFiles(rootDir);
+  const archivedTaskFiles = readArchivedTaskFiles(rootDir);
+  const completedTaskFiles = readCompletedTaskFiles(rootDir);
   const problems = [
     ...checkBacklogConfig(rootDir),
     ...checkNowCaps(rootDir),
@@ -694,8 +627,14 @@ export async function runBacklogLint(options: LintOptions = {}): Promise<void> {
     ...checkOwnerQueue(tasks),
     ...checkDuplicateTaskIds(tasks),
     ...checkFilenameIdAgreement([...tasks, ...archived.tasks]),
-    ...checkArchiveIdConflicts(liveFiles, readArchivedTaskFiles(rootDir)),
-    ...checkArchiveIdConflicts(liveFiles, readCompletedTaskFiles(rootDir), CARD_COMPLETED_DIR),
+    ...checkArchiveIdConflicts(liveFiles, archivedTaskFiles),
+    ...checkArchiveIdConflicts(liveFiles, completedTaskFiles, CARD_COMPLETED_DIR),
+    ...crossDirIdConflicts(
+      archivedTaskFiles,
+      CARD_ARCHIVE_TASKS_DIR,
+      completedTaskFiles,
+      CARD_COMPLETED_DIR
+    ),
     ...(bypassOriginCollision
       ? []
       : checkOriginIdCollisions(tasks, origin, path => readOriginTaskCreatedAt(rootDir, path))),
