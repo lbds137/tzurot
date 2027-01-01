@@ -51,9 +51,9 @@ itself could not be trusted as input.
 
 That rule has one recorded exception, because the audit broke it and review
 caught it: the first draft listed sticker descriptions as tier 3 with "own
-table", read off a backlog note rather than the schema. The table does not
-exist — it is a designed-but-unbuilt piece of doc-55 — so the audit had
-converted its one genuine open violation into an example of the tier done
+table", read off a backlog note rather than the schema. At the time the table
+did not exist — it was a designed-but-unbuilt piece of doc-55 — so the audit
+had converted its one genuine open violation into an example of the tier done
 right. **A board entry describing a plan reads exactly like a board entry
 describing a shipped thing.** Grep the schema.
 
@@ -88,25 +88,23 @@ separately; not a tier violation, an incomplete backfill.
 
 ### Tier 3 — globally durable
 
-| What                 | System of record          | Notes                                                                                                            |
-| -------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Sticker descriptions | **none — OPEN VIOLATION** | tier 3 by the test, stored at tier 1: 1h Redis via the ordinary vision cache. See below                          |
-| Cloned voice IDs     | **the TTS provider**      | `CloneCacheKernel` is a 30-min in-memory L1 with no local durable copy — which LOOKS like a violation and is not |
+| What                 | System of record             | Notes                                                                                                              |
+| -------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Sticker descriptions | `discord_asset_descriptions` | tier 3 by the test; the 1h Redis canonical cache (`VisionDescriptionCache`) is the read-through L1 above the table |
+| Cloned voice IDs     | **the TTS provider**         | `CloneCacheKernel` is a 30-min in-memory L1 with no local durable copy — which LOOKS like a violation and is not   |
 
-**Sticker descriptions are the one open violation this audit found.** A sticker
-is the cleanest tier-3 asset in the system: describing it costs a vision call,
-and the asset is immutable and shared across _every user who ever sends that
-sticker_ — so one description could serve all of them forever. Instead, stickers
-ride the ordinary attachment → download → vision → describe chain (deliberately,
-to inherit the CDN allowlist, size caps, model cascade and failure fallbacks),
-which means the description lands in `VisionDescriptionCache` — 1h Redis, L1
-only, no durable tier. There is no sticker table or column in the schema.
-
-The fix is already designed and unbuilt: the snowflake-keyed asset table is
-doc-55's PR-2, the only outstanding piece of that idea. Tracked as TASK-389 so
-the gap is a tracked violation and not only a feature idea — a feature can be
-deprioritised on product grounds; a violation should be closed or consciously
-accepted.
+**Sticker descriptions** were this audit's one open violation — tier 3 by the
+test but stored only in the 1h Redis canonical cache — and are now closed. The
+snowflake-keyed `discord_asset_descriptions` table is the durable home: rows
+are written once per asset (`AssetDescriptionStore.storeIfAbsent`, create-only)
+and never rewritten, so a Redis flush or a >1h cache gap falls through to the
+table instead of re-billing the vision call. Stickers still ride the ordinary
+attachment → download → vision → describe chain (deliberately, to inherit the
+CDN allowlist, size caps, model cascade and failure fallbacks); the describe
+winner writes both the Redis L1 entry and the durable row. The durable read
+sits in the describe gates after the canonical-cache miss and before the
+negative-cache check, so a cached failure never re-triggers a vision call for
+an asset described successfully once.
 
 Worth noting why the reasoning that removed the vision L2 does not extend here:
 that Postgres tier was dropped because Discord attachment URLs are ephemeral, so

@@ -20,6 +20,7 @@ import {
   VISION_PLACEHOLDER_PREFIX,
   readValidCachedDescription,
 } from './visionDescriptionValidity.js';
+import { tryDescribeDurableSticker } from './AssetDescriptionStore.js';
 
 const logger = createLogger('VisionDescribeGates');
 
@@ -297,6 +298,15 @@ export async function runDescribeImageGates(
     if (cached !== null) {
       notifyAttribution({ model: cached.model, fromCache: true });
       return { kind: 'resolved', description: cached.description };
+    }
+
+    // Durable tier-3 read (sticker rows only): the helper notifies attribution,
+    // re-promotes the Redis canonical entry under the row's own model, and
+    // returns the description on a hit — null on any miss, so the negative
+    // cache check below runs as usual.
+    const durable = await tryDescribeDurableSticker(cacheKeyOptions, attachment, notifyAttribution);
+    if (durable !== null) {
+      return { kind: 'resolved', description: durable };
     }
   }
 

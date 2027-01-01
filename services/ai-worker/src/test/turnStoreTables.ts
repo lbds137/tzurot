@@ -82,6 +82,11 @@ export const STORED: Record<Prisma.ModelName, StoreRule> = {
     when: 'every-mode',
     why: "The user's own export of their data, produced on request.",
   },
+  DiscordAssetDescription: {
+    keeps: 'content',
+    when: 'every-mode',
+    why: 'A durable description of a sticker attachment, shared across turns and kept whatever the mode — the tier-3 twin of the CACHED VISION_CANONICAL entry.',
+  },
   // Ids, counters and timings.
   SyncTombstone: { keeps: 'ids' },
   UsageLog: { keeps: 'ids' },

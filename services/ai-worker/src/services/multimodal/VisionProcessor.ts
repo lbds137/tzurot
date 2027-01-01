@@ -47,6 +47,8 @@ import {
   buildFailureFallback,
   runDescribeImageGates,
 } from './visionDescribeGates.js';
+import { getAssetDescriptionStore } from './AssetDescriptionStore.js';
+import { visionModelTier } from './visionModelTier.js';
 
 const logger = createLogger('VisionProcessor');
 
@@ -700,6 +702,22 @@ export async function describeImage(
     // Uses shared validation to prevent error-like descriptions from polluting the cache.
     if (isValidVisionDescription(description)) {
       await visionDescriptionCache.store(cacheKeyOptions, description);
+      // Mint the durable tier-3 copy for shared assets (stickers). Create-only
+      // in the store; a concurrent or earlier minter wins and this call no-ops.
+      // Gated on the registry holding a store — dormant outside `main()`.
+      if (attachment.isSticker === true && attachment.id !== undefined) {
+        const store = getAssetDescriptionStore();
+        if (store !== undefined) {
+          await store.storeIfAbsent({
+            snowflake: attachment.id,
+            kind: 'sticker',
+            name: attachment.name ?? '',
+            description,
+            model: usedModel,
+            tier: visionModelTier(usedModel),
+          });
+        }
+      }
     }
 
     return description;
