@@ -75,6 +75,63 @@ describe('--trailer passthrough to the commit seam', () => {
       trailer: 'Co-Authored-By: Test Session <test@example.com>',
     });
   });
+
+  it('refuses a blank --trailer on unit:closeout before the commit seam', async () => {
+    const { unitCloseout } = await import('../dev/unit-closeout.js');
+
+    await expect(
+      run('unit:closeout', 'TASK-1', '--pr', '5', '--sha', 'abc1234', '--trailer', '   ')
+    ).rejects.toThrow(/^--trailer <line> must not be empty when passed$/);
+    expect(unitCloseout).not.toHaveBeenCalled();
+  });
+
+  // cac refuses a bare flag inside runMatchedCommand (the .option() declaration
+  // is what makes it do so), before the action runs.
+  it('refuses a bare --trailer on unit:closeout before the commit seam', async () => {
+    const { unitCloseout } = await import('../dev/unit-closeout.js');
+
+    await expect(
+      run('unit:closeout', 'TASK-1', '--pr', '5', '--sha', 'abc1234', '--trailer')
+    ).rejects.toThrow(/value is missing/);
+    expect(unitCloseout).not.toHaveBeenCalled();
+  });
+
+  it('passes trailer: undefined to unitCloseout when --trailer is absent', async () => {
+    const { unitCloseout } = await import('../dev/unit-closeout.js');
+
+    await run('unit:closeout', 'TASK-1', '--pr', '5', '--sha', 'abc1234');
+
+    expect(unitCloseout).toHaveBeenCalledWith(expect.objectContaining({ trailer: undefined }));
+  });
+
+  it('refuses a blank --trailer on tracker:commit before the commit seam', async () => {
+    const { trackerCommit } = await import('../dev/tracker-commit.js');
+
+    await expect(
+      run('tracker:commit', '--subject', 'docs(backlog): file TASK-1', '--trailer', '   ')
+    ).rejects.toThrow(/^--trailer <line> must not be empty when passed$/);
+    expect(trackerCommit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a bare --trailer on tracker:commit before the commit seam', async () => {
+    const { trackerCommit } = await import('../dev/tracker-commit.js');
+
+    await expect(
+      run('tracker:commit', '--subject', 'docs(backlog): file TASK-1', '--trailer')
+    ).rejects.toThrow(/value is missing/);
+    expect(trackerCommit).not.toHaveBeenCalled();
+  });
+
+  it('passes trailer: undefined to trackerCommit when --trailer is absent', async () => {
+    const { trackerCommit } = await import('../dev/tracker-commit.js');
+
+    await run('tracker:commit', '--subject', 'docs(backlog): file TASK-1');
+
+    expect(trackerCommit).toHaveBeenCalledWith({
+      subject: 'docs(backlog): file TASK-1',
+      trailer: undefined,
+    });
+  });
 });
 
 describe('dev:stale-debug --max-age-days validation', () => {

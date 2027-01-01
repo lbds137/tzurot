@@ -159,3 +159,23 @@ export function parseIntFlag(
   }
   return value;
 }
+
+/**
+ * Validate an optional single-line string flag read from raw argv: absent →
+ * `undefined`; blank → a flag-named UsageError; otherwise the trimmed value.
+ *
+ * Raw argv (like --sha): parsed options would coerce a whitespace-only value to
+ * the number 0, which String() renders as '0' and slips the empty check — probe
+ * evidence in commands/dev.test.ts's blank cases.
+ *
+ * @throws UsageError naming the flag when it is passed without a non-blank value.
+ */
+export function parseOptionalLineFlag(
+  raw: string | undefined,
+  flagName: string
+): string | undefined {
+  if (raw?.trim().length === 0) {
+    throw new UsageError(`${flagName} <line> must not be empty when passed`);
+  }
+  return raw === undefined ? undefined : raw.trim();
+}
