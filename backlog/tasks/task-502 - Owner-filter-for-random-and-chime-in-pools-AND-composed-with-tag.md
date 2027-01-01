@@ -1,10 +1,11 @@
 ---
 id: TASK-502
 title: Owner filter for /random and /chime-in pools (AND-composed with tag)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-08-10T01:50:00Z'
-updated_date: '2026-12-28T13:19:39Z'
+updated_date: '2027-01-01T01:46:10Z'
 labels:
   - area:bot-client
   - size:M
