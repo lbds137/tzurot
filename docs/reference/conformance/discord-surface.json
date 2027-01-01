@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3179,
-    "sites": 7250
+    "entries": 3189,
+    "sites": 7293
   },
   "entries": [
     {
@@ -2394,6 +2394,48 @@
     },
     {
       "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "channelId",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "customId",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "escapeMarkdown",
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "id",
+      "count": 6
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "message",
+      "count": 3
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "user",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "values",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
       "file": "services/bot-client/src/commands/history/clear.ts",
       "symbol": "addFields",
       "count": 1
@@ -2420,7 +2462,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "customId",
-      "count": 3
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -2468,19 +2510,19 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "setDescription",
-      "count": 13
+      "count": 15
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "setName",
-      "count": 13
+      "count": 15
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "setRequired",
-      "count": 8
+      "count": 9
     },
     {
       "category": "client-methods",
@@ -9254,13 +9296,13 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "addComponents",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "setCustomId",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -9272,19 +9314,19 @@
       "category": "client-methods",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "setEmoji",
-      "count": 3
+      "count": 4
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "setLabel",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "setStyle",
-      "count": 4
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -12458,13 +12500,13 @@
       "category": "command-options",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "addStringOption",
-      "count": 8
+      "count": 9
     },
     {
       "category": "command-options",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "addSubcommand",
-      "count": 4
+      "count": 5
     },
     {
       "category": "command-options",
@@ -12476,7 +12518,7 @@
       "category": "command-options",
       "file": "services/bot-client/src/commands/history/index.ts",
       "symbol": "setAutocomplete",
-      "count": 7
+      "count": 8
     },
     {
       "category": "command-options",
@@ -13208,13 +13250,13 @@
       "category": "components",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "ActionRowBuilder",
-      "count": 1
+      "count": 2
     },
     {
       "category": "components",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "ButtonBuilder",
-      "count": 4
+      "count": 5
     },
     {
       "category": "components",
@@ -13874,7 +13916,7 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/utils/browse/buttonBuilder.ts",
       "symbol": "ButtonStyle.Secondary",
-      "count": 3
+      "count": 4
     },
     {
       "category": "discord-enums",
@@ -15111,6 +15153,12 @@
       "file": "services/bot-client/src/commands/help/index.ts",
       "symbol": "respond",
       "count": 3
+    },
+    {
+      "category": "interaction-acks",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "editReply",
+      "count": 2
     },
     {
       "category": "interaction-acks",
@@ -17487,6 +17535,18 @@
       "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "flags",
       "count": 1
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "components",
+      "count": 2
+    },
+    {
+      "category": "message-options",
+      "file": "services/bot-client/src/commands/history/browse.ts",
+      "symbol": "embeds",
+      "count": 2
     },
     {
       "category": "message-options",

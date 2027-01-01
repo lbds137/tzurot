@@ -825,6 +825,20 @@ describe('buildBrowseButtons', async () => {
       expect(buttons).toHaveLength(3);
     });
   });
+
+  describe('buildBackToListButtonRow', async () => {
+    const { buildBackToListButtonRow } = await import('./buttonBuilder.js');
+
+    it('renders one Secondary Back button carrying the caller customId', () => {
+      const row = buildBackToListButtonRow('history-browse::back');
+      const buttons = row.components;
+      expect(buttons).toHaveLength(1);
+      const data = getButtonData(buttons[0]);
+      expect(data.custom_id).toBe('history-browse::back');
+      expect(data.label).toBe('Back to List');
+      expect(data.style).toBe(ButtonStyle.Secondary);
+    });
+  });
 });
 
 // Footer helpers tested in footer.test.ts

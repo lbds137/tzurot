@@ -412,11 +412,18 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/help/index.ts | user | 1 |
 | services/bot-client/src/commands/help/index.ts | username | 1 |
 | services/bot-client/src/commands/help/index.ts | value | 2 |
+| services/bot-client/src/commands/history/browse.ts | channelId | 1 |
+| services/bot-client/src/commands/history/browse.ts | customId | 1 |
+| services/bot-client/src/commands/history/browse.ts | escapeMarkdown | 6 |
+| services/bot-client/src/commands/history/browse.ts | id | 6 |
+| services/bot-client/src/commands/history/browse.ts | message | 3 |
+| services/bot-client/src/commands/history/browse.ts | user | 1 |
+| services/bot-client/src/commands/history/browse.ts | values | 1 |
 | services/bot-client/src/commands/history/clear.ts | addFields | 1 |
 | services/bot-client/src/commands/history/clear.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/history/clear.ts | id | 1 |
 | services/bot-client/src/commands/history/index.ts | addChoices | 1 |
-| services/bot-client/src/commands/history/index.ts | customId | 3 |
+| services/bot-client/src/commands/history/index.ts | customId | 5 |
 | services/bot-client/src/commands/history/index.ts | embeds | 2 |
 | services/bot-client/src/commands/history/index.ts | footer | 2 |
 | services/bot-client/src/commands/history/index.ts | getFocused | 1 |
@@ -424,9 +431,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/history/index.ts | message | 2 |
 | services/bot-client/src/commands/history/index.ts | name | 2 |
 | services/bot-client/src/commands/history/index.ts | options | 1 |
-| services/bot-client/src/commands/history/index.ts | setDescription | 13 |
-| services/bot-client/src/commands/history/index.ts | setName | 13 |
-| services/bot-client/src/commands/history/index.ts | setRequired | 8 |
+| services/bot-client/src/commands/history/index.ts | setDescription | 15 |
+| services/bot-client/src/commands/history/index.ts | setName | 15 |
+| services/bot-client/src/commands/history/index.ts | setRequired | 9 |
 | services/bot-client/src/commands/history/index.ts | text | 2 |
 | services/bot-client/src/commands/history/index.ts | user | 1 |
 | services/bot-client/src/commands/history/purge.ts | ManageMessages | 1 |
@@ -1555,12 +1562,12 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/autocomplete/tagAutocomplete.ts | options | 1 |
 | services/bot-client/src/utils/autocomplete/tagAutocomplete.ts | user | 1 |
 | services/bot-client/src/utils/autocomplete/tagAutocomplete.ts | value | 3 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | addComponents | 4 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | setCustomId | 4 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | addComponents | 5 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | setCustomId | 5 |
 | services/bot-client/src/utils/browse/buttonBuilder.ts | setDisabled | 3 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | setEmoji | 3 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | setLabel | 4 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | setStyle | 4 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | setEmoji | 4 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | setLabel | 5 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | setStyle | 5 |
 | services/bot-client/src/utils/browse/filterRowBuilder.ts | setCustomId | 1 |
 | services/bot-client/src/utils/browse/filterRowBuilder.ts | setEmoji | 1 |
 | services/bot-client/src/utils/browse/filterRowBuilder.ts | setLabel | 1 |
@@ -2094,10 +2101,10 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/help/index.ts | addSubcommand | 2 |
 | services/bot-client/src/commands/help/index.ts | setAutocomplete | 1 |
 | services/bot-client/src/commands/history/index.ts | SlashCommandBuilder | 1 |
-| services/bot-client/src/commands/history/index.ts | addStringOption | 8 |
-| services/bot-client/src/commands/history/index.ts | addSubcommand | 4 |
+| services/bot-client/src/commands/history/index.ts | addStringOption | 9 |
+| services/bot-client/src/commands/history/index.ts | addSubcommand | 5 |
 | services/bot-client/src/commands/history/index.ts | name | 2 |
-| services/bot-client/src/commands/history/index.ts | setAutocomplete | 7 |
+| services/bot-client/src/commands/history/index.ts | setAutocomplete | 8 |
 | services/bot-client/src/commands/history/index.ts | value | 2 |
 | services/bot-client/src/commands/inspect/index.ts | SlashCommandBuilder | 1 |
 | services/bot-client/src/commands/inspect/index.ts | addStringOption | 1 |
@@ -2224,8 +2231,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/factsDetail.ts | ButtonBuilder | 6 |
 | services/bot-client/src/commands/persona/view.ts | ActionRowBuilder | 1 |
 | services/bot-client/src/commands/persona/view.ts | ButtonBuilder | 1 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | ActionRowBuilder | 1 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | ButtonBuilder | 4 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | ActionRowBuilder | 2 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | ButtonBuilder | 5 |
 | services/bot-client/src/utils/browse/filterRowBuilder.ts | ButtonBuilder | 1 |
 | services/bot-client/src/utils/browse/multiSelectBatch.ts | ActionRowBuilder | 3 |
 | services/bot-client/src/utils/browse/multiSelectBatch.ts | ButtonBuilder | 3 |
@@ -2340,7 +2347,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/WebhookManager.ts | ChannelType.GuildForum | 1 |
 | services/bot-client/src/utils/WebhookManager.ts | ChannelType.GuildText | 1 |
 | services/bot-client/src/utils/browse/buttonBuilder.ts | ButtonStyle.Primary | 1 |
-| services/bot-client/src/utils/browse/buttonBuilder.ts | ButtonStyle.Secondary | 3 |
+| services/bot-client/src/utils/browse/buttonBuilder.ts | ButtonStyle.Secondary | 4 |
 | services/bot-client/src/utils/browse/filterRowBuilder.ts | ButtonStyle.Primary | 1 |
 | services/bot-client/src/utils/browse/multiSelectBatch.ts | ButtonStyle.Secondary | 3 |
 | services/bot-client/src/utils/confirmation/confirmAction.ts | ButtonStyle.Danger | 1 |
@@ -2562,6 +2569,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/deny/detailEdit.ts | reply | 1 |
 | services/bot-client/src/commands/editResponse.ts | deferReply | 1 |
 | services/bot-client/src/commands/help/index.ts | respond | 3 |
+| services/bot-client/src/commands/history/browse.ts | editReply | 2 |
 | services/bot-client/src/commands/history/index.ts | reply | 2 |
 | services/bot-client/src/commands/history/index.ts | respond | 1 |
 | services/bot-client/src/commands/history/index.ts | update | 1 |
@@ -2968,6 +2976,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/deny/detailEdit.ts | embeds | 1 |
 | services/bot-client/src/commands/deny/detailEdit.ts | flags | 5 |
 | services/bot-client/src/commands/editResponse.ts | flags | 1 |
+| services/bot-client/src/commands/history/browse.ts | components | 2 |
+| services/bot-client/src/commands/history/browse.ts | embeds | 2 |
 | services/bot-client/src/commands/history/index.ts | components | 1 |
 | services/bot-client/src/commands/history/index.ts | content | 3 |
 | services/bot-client/src/commands/history/index.ts | embeds | 1 |
@@ -3249,4 +3259,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3179 entries across 7250 sites.
+Total: 3189 entries across 7293 sites.

@@ -18,6 +18,8 @@ import {
 } from '../../constants/discord.js';
 
 const PERSONALITY_SLUG_REQUIRED = 'personalitySlug is required';
+const PERSONALITY_SLUG_QUERY_REQUIRED = 'personalitySlug query parameter is required';
+const CHANNEL_ID_QUERY_REQUIRED = 'channelId query parameter is required';
 
 // ============================================================================
 // POST /user/history/clear
@@ -59,8 +61,33 @@ export const HardDeleteHistorySchema = z.object({
 // ============================================================================
 
 export const HistoryStatsQuerySchema = z.object({
-  personalitySlug: z.string().min(1, 'personalitySlug query parameter is required'),
-  channelId: z.string().min(1, 'channelId query parameter is required'),
+  personalitySlug: z.string().min(1, PERSONALITY_SLUG_QUERY_REQUIRED),
+  channelId: z.string().min(1, CHANNEL_ID_QUERY_REQUIRED),
+  personaId: z.string().optional(),
+});
+
+// ============================================================================
+// GET /user/history/list (browse — query params)
+// ============================================================================
+
+export const HistoryListQuerySchema = z.object({
+  personalitySlug: z.string().min(1, PERSONALITY_SLUG_QUERY_REQUIRED),
+  channelId: z.string().min(1, CHANNEL_ID_QUERY_REQUIRED),
+  personaId: z.string().optional(),
+  // Query params are strings on the wire — the handler parses/clamps them
+  // (limit default 10, max 50). Declaring them as strings keeps a `?limit=10`
+  // request from 400ing on a boolean-style type mismatch.
+  limit: z.string().optional(),
+  offset: z.string().optional(),
+});
+
+// ============================================================================
+// GET /user/history/rows/:rowId (browse detail — query params)
+// ============================================================================
+
+export const HistoryRowQuerySchema = z.object({
+  personalitySlug: z.string().min(1, PERSONALITY_SLUG_QUERY_REQUIRED),
+  channelId: z.string().min(1, CHANNEL_ID_QUERY_REQUIRED),
   personaId: z.string().optional(),
 });
 
@@ -95,6 +122,58 @@ export const UndoHistoryResponseSchema = z.object({
   restoredCount: z.number().int().nonnegative(),
   message: z.string(),
 });
+
+/**
+ * One visible history row in browse responses.
+ *
+ * Deliberately minimal: `thinkingContent` is owner-gated (see
+ * `MessageReasoningResponseSchema` below), and the raw `messageMetadata`
+ * blob, `tokenCount` and `discordMessageId` are not needed to render the
+ * browse list or the detail card — the one metadata fact browse surfaces,
+ * incognito, travels as the derived `incognito` flag. The server must not
+ * widen the wire even though Zod would strip undeclared keys client-side.
+ */
+export const HistoryRowSchema = z.object({
+  id: z.string(),
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+  /** ISO timestamp of the row. */
+  createdAt: z.string().datetime(),
+  /**
+   * The turn ran incognito (derived from `messageMetadata.incognito` server-
+   * side): rendered as a word mark, never a colour-only signal. Absent never
+   * happens on the wire — the mapper derives a boolean, `false` included.
+   */
+  incognito: z.boolean(),
+  /**
+   * Display name of who spoke: the user rows carry the persona's name, the
+   * assistant rows the CHARACTER's name (the stored personaId is the
+   * invoker's, on both roles — it is an ownership key, not an attribution).
+   */
+  speakerName: z.string(),
+});
+
+export type HistoryRow = z.infer<typeof HistoryRowSchema>;
+
+/** GET /user/history/list — one page of the browse list. */
+export const HistoryListResponseSchema = z.object({
+  messages: z.array(HistoryRowSchema),
+  total: z.number().int().nonnegative(),
+  limit: z.number().int(),
+  offset: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  personalitySlug: z.string(),
+  /** The character's display name (falls back to its name) — titles the view. */
+  personalityName: z.string(),
+  channelId: z.string(),
+  personaId: z.string(),
+  /** The caller's context epoch, when one is set (rows at/before it are hidden). */
+  contextEpoch: z.string().nullable(),
+});
+
+export type HistoryListResponse = z.infer<typeof HistoryListResponseSchema>;
+
+export type HistoryRowResponse = z.infer<typeof HistoryRowSchema>;
 
 /** GET /user/history/stats */
 export const HistoryStatsResponseSchema = z.object({
