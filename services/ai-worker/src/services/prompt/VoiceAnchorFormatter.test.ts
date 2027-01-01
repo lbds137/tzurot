@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import {
   formatVoiceAnchor,
   voiceAnchorLeadIn,
-  voiceAnchorDriftNote,
+  voiceAnchorFidelityPointer,
 } from './VoiceAnchorFormatter.js';
 import type { LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
 
@@ -58,7 +58,7 @@ describe('VoiceAnchorFormatter', () => {
         '<conversational_examples>User: Hi\nBot: Hello!</conversational_examples>'
       );
       expect(anchor).toContain(voiceAnchorLeadIn('Test Bot'));
-      expect(anchor).toContain(voiceAnchorDriftNote('Test Bot'));
+      expect(anchor).toContain(voiceAnchorFidelityPointer());
     });
 
     it('omits an individually absent field without an empty tag', () => {
@@ -122,16 +122,13 @@ describe('VoiceAnchorFormatter', () => {
     });
   });
 
-  describe('voiceAnchorDriftNote', () => {
-    it('names the personality twice and warns against carrying history-only drift forward', () => {
-      const note = voiceAnchorDriftNote('Aria');
-      expect(note).toContain('Aria');
-      expect(note.match(/Aria/g)).toHaveLength(2);
-      expect(note).toContain('drift');
+  describe('voiceAnchorFidelityPointer', () => {
+    it('is a pointer to the Voice Fidelity directive, with the drift rule itself left to the shared prompt row', () => {
+      const note = voiceAnchorFidelityPointer();
+      expect(note).toContain('Voice Fidelity decides what carries over');
+      expect(note).not.toContain('drift');
+      expect(note).not.toContain('recorded in the facts');
       expect(note).toContain('Match the register and energy these fields describe.');
-      expect(note).not.toContain('length');
-      expect(note).toContain('recorded in the facts is relationship, not drift');
-      expect(note).not.toContain('Pet names');
     });
   });
 });
