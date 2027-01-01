@@ -1721,3 +1721,45 @@ model UserGuildInfo {
   @@id([userId, guildId])
   @@map("user_guild_infos")
 }
+
+/// Durable home for vision descriptions of shared Discord assets (stickers,
+/// custom emoji): tier 3 by the durability test (a vision call costs money and
+/// the asset outlives every conversation), so rows survive Redis flushes and
+/// any time gap; the 1h Redis canonical cache is the read-through L1 above
+/// this table.
+///
+/// Keyed by the asset snowflake, not an attachment URL: Discord mints a new
+/// attachment id per upload while the sticker/emoji snowflake is stable for
+/// the asset's lifetime, so the key never needs invalidation. Built for both
+/// sticker and custom-emoji rows; emoji rows arrive with the emoji caption
+/// work. The store writes each row once (create-only upsert) and never
+/// updates it, so there is no updatedAt.
+///
+/// `model` and `tier` record the vision model and tier at write time so a
+/// durable hit can re-promote the Redis canonical entry under its own model —
+/// attributing a cached description to the caller's model would let a
+/// free-tier model inherit a paid-tier entry it never produced.
+///
+/// No FK: assets are global, not user-scoped. Not dev↔prod synced
+/// (EXCLUDED_TABLES): rows are never deleted so the tombstone machinery has
+/// nothing to watch, each env re-describes what it needs at negligible
+/// volume, and sync's newer-wins rule could replace a richer description with
+/// a poorer newer one.
+model DiscordAssetDescription {
+  /// Discord sticker or emoji snowflake — the asset's stable identity.
+  snowflake   String   @id
+  /// Asset kind: 'sticker' | 'emoji'.
+  kind        String
+  /// Discord-side asset name (sticker name / emoji shortcode) at describe time.
+  name        String
+  /// Vision description — the durable copy behind the Redis canonical cache.
+  description String
+  /// Vision model that produced `description`.
+  model       String
+  /// Vision tier of `model`, recorded at write time.
+  tier        Int
+  /// When the description was minted.
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("discord_asset_descriptions")
+}
