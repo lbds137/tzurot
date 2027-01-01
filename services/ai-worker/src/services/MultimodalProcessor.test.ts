@@ -554,11 +554,11 @@ describe('MultimodalProcessor', () => {
     });
 
     it('funds a STICKER description from the instance, not the triggering user', async () => {
-      // A sticker description is keyed by an immutable snowflake, so it is
-      // written once and read by everyone forever. Under first-sighter-pays,
-      // whoever sights it first would decide — via their key's model — how well
-      // it is described for every future reader. The user-attributed inputs
-      // must therefore be cleared before the call.
+      // A sticker description is keyed by an immutable snowflake and shared by
+      // every reader. Under first-sighter-pays, whoever sights it first would
+      // decide — via their key's model — how well it is described for later
+      // readers at that tier or below. The user-attributed inputs must therefore
+      // be cleared before the call.
       vi.useRealTimers();
       const stickerAttachment: AttachmentMetadata = {
         id: '111222333444555666',

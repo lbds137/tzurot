@@ -1732,8 +1732,10 @@ model UserGuildInfo {
 /// attachment id per upload while the sticker/emoji snowflake is stable for
 /// the asset's lifetime, so the key never needs invalidation. Built for both
 /// sticker and custom-emoji rows; emoji rows arrive with the emoji caption
-/// work. The store writes each row once (create-only; a duplicate is a
-/// benign no-op) and never updates it, so there is no updatedAt.
+/// work. The store creates the row, and a later write replaces name,
+/// description, model and tier only when its tier is at least the row's, so a
+/// row is never downgraded. No updatedAt: the table is not synced and nothing
+/// reads a modification time.
 ///
 /// `model` and `tier` record the vision model and tier at write time so a
 /// durable hit can re-promote the Redis canonical entry under its own model —
@@ -1758,7 +1760,7 @@ model DiscordAssetDescription {
   model       String
   /// Vision tier of `model`, recorded at write time.
   tier        Int
-  /// When the description was minted.
+  /// When the row was first created; a later replacement does not change it.
   createdAt   DateTime @default(now()) @map("created_at")
 
   @@map("discord_asset_descriptions")

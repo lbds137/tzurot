@@ -12,10 +12,20 @@
  * lifetime (an image edit mints a new id), so the key never needs
  * invalidation.
  *
- * Write-once contract: `storeIfAbsent` is create-only — on a unique-violation
- * (P2002) the call is a benign no-op, and an existing row is never rewritten.
- * A description minted once stands forever; the table carries no `updatedAt`
- * because there is nothing to update.
+ * Tier-aware write contract: `store` creates the row, and on a unique-violation
+ * (P2002) replaces it only when the incoming tier is at least the row's tier.
+ * Equal-tier writes replace, matching the higher-or-equal promotion rule of the
+ * Redis canonical cache (`shouldPromoteCanonical`); unlike that cache, age never
+ * lets a lower tier in. Lower-tier writes never replace, because a downgrade of
+ * a shared permanent row is what the sync exclusion of this table also guards
+ * against (sync is newer-wins and tier-blind). The table carries no
+ * `updatedAt`: it is not synced, and nothing reads a modification time.
+ *
+ * Replacement needs a describe that actually reaches `store`. Describes re-run
+ * for higher-tier callers (the gates treat a below-tier row as a miss, pinned in
+ * `visionDescribeGates.test.ts`); callers at or below the row's tier are answered
+ * from the row and never re-describe, so within a tier the first description
+ * stands.
  *
  * Every method is failure-tolerant: a Prisma error logs a WARN (snowflake and
  * kind only — never the name or the description text) and degrades to "no
@@ -32,9 +42,7 @@
  */
 
 import { Prisma, type PrismaClient } from '@tzurot/common-types/services/prisma';
-import { type AttachmentDescriptionAttribution } from '@tzurot/common-types/types/diagnostic';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { visionDescriptionCache } from '../../redis.js';
 
 const logger = createLogger('AssetDescriptionStore');
 
@@ -52,11 +60,14 @@ export interface AssetDescriptionRow {
   model: string;
   /** Vision tier of `model`, recorded at write time. */
   tier: number;
-  /** When the description was minted. */
+  /** When the row was first created; a later replacement does not change it. */
   createdAt: Date;
 }
 
-/** Input for `storeIfAbsent` — the fields a fresh describe contributes. */
+/**
+ * Input for `store` — the fields a fresh describe contributes. `tier` decides
+ * whether they may replace an existing row.
+ */
 export interface StoreAssetDescriptionInput {
   snowflake: string;
   kind: 'sticker' | 'emoji';
@@ -87,14 +98,21 @@ export class AssetDescriptionStore {
   }
 
   /**
-   * Mint the durable row for a shared asset — create-only, never update. If a
-   * row already exists (P2002 on the `snowflake` PK) the call is a benign
-   * no-op: the first description a minter wrote stands, and this caller's
-   * fresher copy still lands in the Redis L1. Any other Prisma failure logs a
-   * WARN and skips the write — the Redis canonical cache still carries the
-   * description for its TTL.
+   * Write the durable row for a shared asset: create it, or, if one exists
+   * (P2002 on the `snowflake` PK), replace its name, description, model and
+   * tier when the incoming tier is at least the row's. The tier test lives in
+   * the `where` clause, so the comparison and the write are one statement. Any
+   * other Prisma failure, on either statement, logs a WARN and skips the write.
    */
-  async storeIfAbsent(input: StoreAssetDescriptionInput): Promise<void> {
+  async store(input: StoreAssetDescriptionInput): Promise<void> {
+    const identity = { snowflake: input.snowflake, kind: input.kind };
+    const warnSkipped = (error: unknown): void => {
+      logger.warn(
+        { err: error, ...identity },
+        'Durable asset-description write failed — durable copy skipped'
+      );
+    };
+
     try {
       await this.prisma.discordAssetDescription.create({
         data: {
@@ -106,18 +124,32 @@ export class AssetDescriptionStore {
           tier: input.tier,
         },
       });
+      return;
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        logger.debug(
-          { snowflake: input.snowflake, kind: input.kind },
-          'Durable asset-description row already exists — write-once holds'
-        );
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        warnSkipped(error);
         return;
       }
-      logger.warn(
-        { err: error, snowflake: input.snowflake, kind: input.kind },
-        'Durable asset-description write failed — durable copy skipped'
-      );
+    }
+
+    try {
+      const result = await this.prisma.discordAssetDescription.updateMany({
+        where: { snowflake: input.snowflake, tier: { lte: input.tier } },
+        data: {
+          name: input.name,
+          description: input.description,
+          model: input.model,
+          tier: input.tier,
+        },
+      });
+      if (result.count === 0) {
+        logger.debug(
+          identity,
+          'Durable asset-description row kept — its tier exceeds the incoming tier'
+        );
+      }
+    } catch (error) {
+      warnSkipped(error);
     }
   }
 }
@@ -142,38 +174,4 @@ export function getAssetDescriptionStore(): AssetDescriptionStore | undefined {
 /** Test-only: clear the ambient registration between suites. */
 export function resetAssetDescriptionStoreRegistration(): void {
   ambientInstance = null;
-}
-
-/**
- * The describe gates' durable read for sticker attachments: the tier-3 row for
- * this asset, with the Redis canonical entry re-promoted under the ROW's own
- * model on a hit. Returns the description on a hit, `null` on a miss, a
- * non-sticker attachment, a missing asset id, or a dormant durable layer.
- *
- * The describe gates place this call after the canonical-cache miss and BEFORE
- * the negative-cache check: the asset was described successfully once, so a
- * later transient-failure entry must not re-trigger a vision call for it.
- */
-export async function tryDescribeDurableSticker(
-  cacheKeyOptions: { attachmentId?: string; url: string; model?: string },
-  attachment: { id?: string; isSticker?: boolean },
-  notifyAttribution: (attribution: AttachmentDescriptionAttribution) => void
-): Promise<string | null> {
-  if (attachment.isSticker !== true || attachment.id === undefined) {
-    return null;
-  }
-  const store = getAssetDescriptionStore();
-  if (store === undefined) {
-    return null;
-  }
-  const durable = await store.getBySnowflake(attachment.id);
-  if (durable === null) {
-    return null;
-  }
-  notifyAttribution({ model: durable.model, fromCache: true });
-  await visionDescriptionCache.store(
-    { ...cacheKeyOptions, model: durable.model },
-    durable.description
-  );
-  return durable.description;
 }

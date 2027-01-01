@@ -104,15 +104,17 @@ type LegacyDescribeDispatch = Pick<ProcessAttachmentOptions, 'isGuestMode' | 'us
  * Re-shape vision auth so the call is funded and configured by the INSTANCE
  * rather than by the user who happened to trigger it.
  *
- * A sticker description is keyed by the sticker's immutable snowflake, so it is
- * written once and then read by every user and every character forever. Two
- * consequences follow, and the second is the one that actually decides it:
+ * A sticker description is keyed by the sticker's immutable snowflake and
+ * shared: every user and every character reads the same record, and only a
+ * describe at an equal or higher vision tier replaces it (pinned in
+ * `AssetDescriptionStore.test.ts`). Two consequences follow, and the second is
+ * the one that actually decides it:
  *
  * - Billing a BYOK user for a permanent shared artifact is surprising ("why was
  *   I charged for a sticker I sent once?").
  * - More importantly, under first-sighter-pays the artifact's QUALITY becomes a
  *   lottery: whoever sights a sticker first decides, via their key's model, how
- *   well it is described for everyone thereafter. Instance-funded means
+ *   well it is described for later readers at that tier or below. Instance-funded means
  *   instance-CONFIGURED — the operator's vision settings write the permanent
  *   record.
  *
@@ -157,6 +159,12 @@ function asInstanceFundedAuth(base: ResolveVisionConfigOptions): ResolveVisionCo
  * guest). So a sticker whose paid describe fails can still end up with a
  * free-tier description. Deliberate: "free but described" beats "undescribed",
  * and it matches the degradation every other guest-path call already gets.
+ * The durable store is tier-aware (an equal or higher tier replaces the row;
+ * pinned in `AssetDescriptionStore.test.ts`). The describe gates treat a row
+ * below the caller's tier as a miss (pinned in `visionDescribeGates.test.ts`),
+ * so when a higher-tier caller reaches the row it re-describes, and a successful
+ * describe upgrades it. Callers at or below the row's tier are served the row's
+ * description.
  */
 function sharedAssetVisionModel(): string {
   return getSystemSetting('fallbackVisionModel');
