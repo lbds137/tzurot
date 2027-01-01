@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 
+import { computeContextCap } from '@tzurot/common-types/utils/contextWindowCap';
+
 import { createMockPersonality } from '../../test/mocks/fixtures/personality.js';
 import type { StructuredHistoryEntry } from '../../jobs/utils/conversationTypes.js';
 import type { ConversationContext, ParticipantInfo } from '../ConversationalRAGTypes.js';
@@ -355,17 +357,60 @@ describe('rebuildTurnPrompt', () => {
     });
   }
 
-  it('clamps an oversized configured window to the z.ai catalog limit, so a configured-above-limit window matches a configured-at-limit window', () => {
-    // Otherwise-identical inputs; realMessagesEnabled stays false in both runs.
+  it('collapses an above-cap configured window to the z.ai catalog cap (100k, half of glm-5 200k), so 400k and 150k match a cap-configured window while 90k stays smaller', () => {
+    // glm-5's catalog contextLength is 200_000; the cap formula keeps 50%
+    // headroom above the 65_536 small-context threshold, so the cap is 100_000.
+    const cap = computeContextCap(200_000);
+
+    // Otherwise-identical inputs; realMessagesEnabled stays false in every run.
     const oversized = rebuildTurnPrompt(
       makeRebuildInput({ personality: personalityWithModel('glm-5', 400_000) })
     );
-    const atLimit = rebuildTurnPrompt(
-      makeRebuildInput({ personality: personalityWithModel('glm-5', 200_000) })
+    const atCap = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel('glm-5', cap) })
     );
 
-    // Clamp applied: 400_000 collapses to the same effective window as 200_000.
-    expect(oversized.historyBudget).toBe(atLimit.historyBudget);
+    // Clamp applied: 400_000 collapses to the same effective window as the cap.
+    expect(oversized.historyBudget).toBe(atCap.historyBudget);
+
+    // Discriminator for the cap formula: 150_000 is above the cap (100_000)
+    // yet below the catalog length (200_000), so a naive raw-length clamp
+    // would keep it distinct while the real clamp collapses it onto the cap.
+    const aboveCapBelowCatalog = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel('glm-5', 150_000) })
+    );
+    expect(aboveCapBelowCatalog.historyBudget).toBe(atCap.historyBudget);
+
+    // Below the cap the window passes through unclamped, so a smaller
+    // configured window yields a smaller budget.
+    const belowCap = rebuildTurnPrompt(
+      makeRebuildInput({ personality: personalityWithModel('glm-5', 90_000) })
+    );
+    expect(belowCap.historyBudget).toBeLessThan(atCap.historyBudget);
+  });
+
+  it('falls back to the default window clamped to the catalog cap when contextWindowTokens is unusable', () => {
+    const invalidWindow = rebuildTurnPrompt(
+      makeRebuildInput({
+        personality: createMockPersonality({
+          id: 'resp-1',
+          name: 'Test Personality',
+          systemPrompt: '<rules>Stay wry with {user}.</rules>',
+          model: 'glm-5',
+          contextWindowTokens: 0,
+        }),
+      })
+    );
+    const capConfigured = rebuildTurnPrompt(
+      makeRebuildInput({
+        personality: personalityWithModel('glm-5', computeContextCap(200_000)),
+      })
+    );
+
+    // The unusable 0 falls back to AI_DEFAULTS.CONTEXT_WINDOW_TOKENS
+    // (131_072), which the glm-5 cap (100_000) then clamps — the same
+    // effective window as a run configured exactly at the cap.
+    expect(invalidWindow.historyBudget).toBe(capConfigured.historyBudget);
   });
 
   it('keeps a model outside the z.ai catalog unclamped, so its oversized window still yields a larger budget', () => {
