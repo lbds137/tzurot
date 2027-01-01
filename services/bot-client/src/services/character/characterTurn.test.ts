@@ -16,7 +16,7 @@
  * no longer awaits the job.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import {
   handleChat,
   handleRandom,
@@ -230,6 +230,8 @@ describe('Character Turn Engine (push delivery)', () => {
         getBoolean: vi.fn((name: string) =>
           name === 'incognito' ? (summonOptions.incognito ?? null) : null
         ),
+        // The generated randomOptions reader calls this for its owner option.
+        getUser: vi.fn(() => null),
       },
       replied: false,
       deferred: true,
@@ -1101,6 +1103,45 @@ describe('Character Turn Engine (push delivery)', () => {
       // character through here while every other assertion still passed.
       expect(mockPersonalityService.loadPersonalityStrict).toHaveBeenCalledWith(
         'tagged-char',
+        'user-123'
+      );
+    });
+
+    it('forwards the owner option into the pool filter, so only the given owner can be picked', async () => {
+      const channel = createMockChannel(ChannelType.GuildText);
+      const ctx = createMockContext(null, 'Hi', channel);
+      // The shared stub answers null for every option read; only this test
+      // overrides it, so the command-level owner seam is what this test pins.
+      vi.mocked(
+        (ctx.interaction as unknown as { options: { getUser: Mock } }).options.getUser
+      ).mockImplementation((name: string) => (name === 'owner' ? { id: 'user-999' } : null));
+      mockPersonalityService.loadPersonalityStrict.mockResolvedValue(createMockPersonality());
+      mockGatewayClient.generate.mockResolvedValue({ jobId: 'job-1', requestId: 'req-1' });
+      mockGetCachedPersonalities.mockResolvedValueOnce({
+        kind: 'ok',
+        value: [
+          // Two owners: user-999 owns exactly one accessible character, the
+          // rest belong to another owner. With the owner option forwarded, the
+          // pool filter leaves a single survivor and the pick is deterministic;
+          // a dropped owner option would pick from all six rows. The shared
+          // makeSummary pins a single owner, so each row overrides the two
+          // owner fields after the spread.
+          { ...makeSummary('owner999-char'), ownerId: 'user-999', ownerDiscordId: 'user-999' },
+          { ...makeSummary('other-char-1'), ownerId: 'user-777', ownerDiscordId: 'user-777' },
+          { ...makeSummary('other-char-2'), ownerId: 'user-777', ownerDiscordId: 'user-777' },
+          { ...makeSummary('other-char-3'), ownerId: 'user-777', ownerDiscordId: 'user-777' },
+          { ...makeSummary('other-char-4'), ownerId: 'user-777', ownerDiscordId: 'user-777' },
+          { ...makeSummary('other-char-5'), ownerId: 'user-777', ownerDiscordId: 'user-777' },
+        ],
+      });
+
+      await handleRandom(ctx);
+
+      // Seam assertion: the slug reaching the personality loader is the
+      // owner's, and the loader ran once — never an other-owner row.
+      expect(mockPersonalityService.loadPersonalityStrict).toHaveBeenCalledTimes(1);
+      expect(mockPersonalityService.loadPersonalityStrict).toHaveBeenCalledWith(
+        'owner999-char',
         'user-123'
       );
     });

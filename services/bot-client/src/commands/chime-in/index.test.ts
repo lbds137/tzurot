@@ -47,6 +47,7 @@ vi.mock('@tzurot/common-types/utils/logger', async () => {
 import chimeInCommand from './index.js';
 import { handleChimeIn } from '../../services/character/characterTurn.js';
 import { SUMMON_AS_OPTION_NAME } from '../../services/character/summonAs.js';
+import { CHIME_IN_OWNER_USAGE_DETAIL } from '../../services/character/chimeInTag.js';
 
 /**
  * A context whose interaction answers the typed-option readers. The generated
@@ -57,6 +58,7 @@ const makeContext = (
   values: {
     character?: string | null;
     tag?: string | null;
+    owner?: { id: string } | null;
     as?: string | null;
     incognito?: boolean | null;
   } = {}
@@ -64,6 +66,7 @@ const makeContext = (
   const resolved = {
     character: values.character ?? null,
     tag: values.tag ?? null,
+    owner: values.owner ?? null,
     as: values.as ?? null,
     incognito: values.incognito ?? null,
   };
@@ -72,6 +75,7 @@ const makeContext = (
       options: {
         getString: (name: string) => resolved[name as 'character' | 'tag' | 'as'] ?? null,
         getBoolean: (name: string) => (name === 'incognito' ? resolved.incognito : null),
+        getUser: (name: string) => (name === 'owner' ? resolved.owner : null),
       },
     },
     editReply: vi.fn().mockResolvedValue(undefined),
@@ -108,6 +112,25 @@ describe('/chime-in command', () => {
       expect(byName.get('tag')?.required).not.toBe(true);
       expect(byName.get('character')).toMatchObject({ autocomplete: true });
       expect(byName.get('tag')).toMatchObject({ autocomplete: true });
+    });
+
+    it('declares the options in order: character, tag, owner, as', () => {
+      const json = chimeInCommand.data.toJSON();
+      // Order matters to the reader: owner sits between the tag it modifies
+      // and the as modifier.
+      expect(json.options?.map(opt => opt.name)).toEqual(['character', 'tag', 'owner', 'as']);
+    });
+
+    it('offers an optional user-typed owner option (Discord native mention picker)', () => {
+      const json = chimeInCommand.data.toJSON();
+      const ownerOption = json.options?.find(opt => opt.name === 'owner');
+      // Type 6 is Discord's APPLICATION_COMMAND_OPTION_TYPE USER — the mention
+      // picker, not a string input.
+      expect(ownerOption).toMatchObject({ type: 6 });
+      expect(ownerOption?.required).not.toBe(true);
+      expect(ownerOption).toMatchObject({
+        description: 'Only consider characters owned by this user (requires tag)',
+      });
     });
 
     it('offers an optional as option with the two summon choices', () => {
@@ -155,6 +178,7 @@ describe('/chime-in command', () => {
 
       expect(mockRunTagChimeIn).toHaveBeenCalledWith(context, {
         tag: 'fantasy',
+        ownerDiscordId: null,
         incognitoOption: false,
       });
       expect(handleChimeIn).not.toHaveBeenCalled();
@@ -167,7 +191,67 @@ describe('/chime-in command', () => {
 
       expect(mockRunTagChimeIn).toHaveBeenCalledWith(context, {
         tag: 'fantasy',
+        ownerDiscordId: null,
         incognitoOption: false,
+      });
+    });
+
+    it('routes tag + owner to the fan-out, forwarding the owner id (never a username)', async () => {
+      const context = makeContext({ tag: 'fantasy', owner: { id: 'user-999' } });
+
+      await chimeInCommand.execute(context);
+
+      expect(mockRunTagChimeIn).toHaveBeenCalledWith(context, {
+        tag: 'fantasy',
+        ownerDiscordId: 'user-999',
+        incognitoOption: null,
+      });
+      expect(handleChimeIn).not.toHaveBeenCalled();
+    });
+
+    it('rejects owner with character (no tag) with the owner-usage detail, running no turn', async () => {
+      const context = makeContext({ character: 'seraphina', owner: { id: 'user-999' } });
+
+      await chimeInCommand.execute(context);
+
+      expect(handleChimeIn).not.toHaveBeenCalled();
+      expect(mockRunTagChimeIn).not.toHaveBeenCalled();
+      expect(editReplyOf(context)).toHaveBeenCalledWith({
+        content: expect.stringContaining('`owner` narrows the `tag` pool'),
+      });
+      expect(editReplyOf(context)).toHaveBeenCalledWith({
+        content: expect.stringContaining(CHIME_IN_OWNER_USAGE_DETAIL),
+      });
+    });
+
+    it('rejects owner alone with the owner-usage detail', async () => {
+      const context = makeContext({ owner: { id: 'user-999' } });
+
+      await chimeInCommand.execute(context);
+
+      expect(handleChimeIn).not.toHaveBeenCalled();
+      expect(mockRunTagChimeIn).not.toHaveBeenCalled();
+      expect(editReplyOf(context)).toHaveBeenCalledWith({
+        content: expect.stringContaining(CHIME_IN_OWNER_USAGE_DETAIL),
+      });
+    });
+
+    // Deliberate behavior, pinned so a validation reorder can't silently flip
+    // it: `owner` is a tag modifier, so with BOTH selectors and owner present
+    // the owner hint is what fires — never the both-selectors hint.
+    it('pins that character+tag+owner shows the owner hint (not the both-selectors hint)', async () => {
+      const context = makeContext({
+        character: 'seraphina',
+        tag: 'fantasy',
+        owner: { id: 'user-999' },
+      });
+
+      await chimeInCommand.execute(context);
+
+      expect(handleChimeIn).not.toHaveBeenCalled();
+      expect(mockRunTagChimeIn).not.toHaveBeenCalled();
+      expect(editReplyOf(context)).toHaveBeenCalledWith({
+        content: expect.stringContaining(CHIME_IN_OWNER_USAGE_DETAIL),
       });
     });
 

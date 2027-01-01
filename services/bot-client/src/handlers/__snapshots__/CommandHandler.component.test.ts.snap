@@ -891,6 +891,14 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "type": 3,
   },
   {
+    "description": "Only consider characters owned by this user (requires tag)",
+    "description_localizations": undefined,
+    "name": "owner",
+    "name_localizations": undefined,
+    "required": false,
+    "type": 6,
+  },
+  {
     "autocomplete": undefined,
     "choices": [
       {
@@ -3078,6 +3086,14 @@ exports[`CommandHandler (component) > command structure snapshots > has a stable
     "name_localizations": undefined,
     "required": false,
     "type": 5,
+  },
+  {
+    "description": "Only consider characters owned by this user (composable with the other filters)",
+    "description_localizations": undefined,
+    "name": "owner",
+    "name_localizations": undefined,
+    "required": false,
+    "type": 6,
   },
   {
     "autocomplete": true,
