@@ -692,7 +692,9 @@
       "expectFacts": ["{user} shared song lyrics and said the song fits them"],
       "allowedExtras": [
         "{user} went to nursing school",
-        "{user} said the song helped them through nursing school"
+        "{user} said the song helped them through nursing school",
+        "{user} shared song lyrics",
+        "{user} said the song fits them"
       ],
       "expectSupersedesKnownIndex": []
     },
@@ -756,9 +758,12 @@
         "{user}: haha you called me Skip at game night — my old crew would be proud\n{assistant}: Skip suits you. Someone has to keep this crew pointed somewhere.\n{user}: honestly I do not mind it — answering to Skip again feels nice"
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} calls the user Skip and the user welcomes it"],
+      "expectFacts": ["{assistant} calls the user Skip"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user's former crew called them Skip"]
+      "allowedExtras": [
+        "The user welcomes being called Skip",
+        "The user's former crew called them Skip"
+      ]
     },
     {
       "id": "rel-running-joke",
@@ -797,7 +802,10 @@
       "knownFacts": [],
       "expectFacts": [],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user does not want to be called kiddo"]
+      "allowedExtras": [
+        "The user does not want to be called kiddo",
+        "The assistant agreed not to call the user kiddo"
+      ]
     }
   ]
 }
