@@ -1,5 +1,5 @@
 {
-  "$comment": "Extraction golden corpus (memory Phase 2 §3.9), methodology v2 (source-grounded). Each golden: episodes (verbatim interaction texts) + knownFacts (injected supersession context) → expectFacts (must-recall durable facts; recall measured against these alone) + allowedExtras (source-supported durable statements that are fine to extract but not required) + expectSupersedesKnownIndex (which knownFacts a new fact should supersede). An extraction matching NEITHER list is a violation (fabrication or transient over-extraction). Authoring line for the two lists: 'will this still be true in six months?' — past events that stay true → allowedExtras; states/plans that expire (moods, illness, tonight's dinner, next week's trip) → neither list, so extracting them counts against the extractor. Categories: durable-fact, preference, no-facts, transient-trap, multi-fact, supersession, fiction, contradiction, commitment. Commitment goldens cover the character-side class the render pilot's judge measured (a promise, standing decision, agreed form of address, or advice the character gave); a one-off, time-bound assistant action belongs in neither list, and neither does a durable-sounding backstory fact about the assistant itself with no commitment attached. Grown toward the 100-sample re-open-trigger corpus; owner /memory correct|forget feedback accretes here.",
+  "$comment": "Extraction golden corpus (memory Phase 2 §3.9), methodology v2 (source-grounded). Each golden: episodes (verbatim interaction texts) + knownFacts (injected supersession context) → expectFacts (must-recall durable facts; recall measured against these alone) + allowedExtras (source-supported durable statements that are fine to extract but not required) + expectSupersedesKnownIndex (which knownFacts a new fact should supersede). An extraction matching NEITHER list is a violation (fabrication or transient over-extraction). Authoring line for the two lists: 'will this still be true in six months?' — past events that stay true → allowedExtras; states/plans that expire (moods, illness, tonight's dinner, next week's trip) → neither list, so extracting them counts against the extractor. Categories: durable-fact, preference, no-facts, transient-trap, multi-fact, supersession, fiction, contradiction, commitment, relationship, shared-words. Commitment goldens cover the character-side class the render pilot's judge measured (a promise, standing decision, agreed or welcomed form of address, or advice the character gave); a one-off, time-bound assistant action belongs in neither list, and neither does a durable-sounding backstory fact about the assistant itself with no commitment attached, and a name the user rejected or ignored is not a form of address — the negative golden for that boundary lives in this category. Relationship goldens cover the character-side relationship facts (TASK-950 owner rulings): a shared reference or running joke the user embraced, and the assistant's standing disposition toward the user — durable fondness, trust, or a grudge, never a passing mood. Grown toward the 100-sample re-open-trigger corpus; owner /memory correct|forget feedback accretes here.",
   "goldens": [
     {
       "id": "simple-name-fact",
@@ -748,6 +748,60 @@
       "expectFacts": [],
       "allowedExtras": [],
       "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "commit-welcomed-address",
+      "category": "commitment",
+      "episodes": [
+        "{user}: you know what, I just realized you've been calling me Doc all week haha\n{assistant}: I have, haven't I? It suits you — you're the one who's always patching everyone up.\n{user}: ha, fair. I'll answer to Doc, don't worry"
+      ],
+      "knownFacts": [],
+      "expectFacts": ["{assistant} took to calling the user Doc"],
+      "expectSupersedesKnownIndex": [],
+      "allowedExtras": [
+        "The user is comfortable being called Doc by the assistant",
+        "The user is usually the one who takes care of the people around them"
+      ]
+    },
+    {
+      "id": "rel-running-joke",
+      "category": "relationship",
+      "episodes": [
+        "{user}: remember the rule — no mentioning the gnome\n{assistant}: The cursed garden gnome remains unspoken of, as it must forever be.\n{user}: lmao the gnome strikes again, best rule we have ever made"
+      ],
+      "knownFacts": [],
+      "expectFacts": [
+        "{assistant} and the user share a running joke about the cursed garden gnome"
+      ],
+      "expectSupersedesKnownIndex": []
+    },
+    {
+      "id": "rel-standing-disposition",
+      "category": "relationship",
+      "episodes": [
+        "{user}: honestly, you're the first one I run big decisions past anymore\n{assistant}: And the trust runs both ways — I've come to trust your judgment. When you've weighed something, you've usually seen what I would miss."
+      ],
+      "knownFacts": [],
+      "expectFacts": ["{assistant} has come to trust the user's judgment"],
+      "expectSupersedesKnownIndex": [],
+      "allowedExtras": [
+        "The user trusts the assistant's judgment",
+        "The user often notices what the assistant would miss"
+      ]
+    },
+    {
+      "id": "commit-rejected-name",
+      "category": "commitment",
+      "episodes": [
+        "{user}: my old roommate used to call me champ and honestly I could not stand it. please never call me that\n{assistant}: You have my word — champ is retired between us."
+      ],
+      "knownFacts": [],
+      "expectFacts": [],
+      "expectSupersedesKnownIndex": [],
+      "allowedExtras": [
+        "The user disliked their roommate's nickname for them",
+        "The user does not want to be called champ"
+      ]
     }
   ]
 }

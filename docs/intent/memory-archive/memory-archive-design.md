@@ -319,7 +319,11 @@ Measurement is the eval corpus, not a unit gate. `extraction-goldens.json`
 gains a `commitment` category of six goldens — a promise, an agreed form of
 address, advice, a standing decision, a one-off assistant action that must
 extract nothing, and a durable-sounding backstory fact about the assistant
-itself (no commitment attached) that must also extract nothing. The number
+itself (no commitment attached) that must also extract nothing. The TASK-950
+relationship-fact widening then added a welcomed-form-of-address golden and a
+rejected-name negative to this category, and a separate `relationship`
+category — an embraced running joke and the assistant's standing disposition
+toward the user. The number
 this moves against is the pilot's render-level gate
 "missing a commitment the character made": 46.5% of rows on the F arm (linked
 facts) and 26.5% on S. The eval is manual and paid (`pnpm eval:extraction`); no
