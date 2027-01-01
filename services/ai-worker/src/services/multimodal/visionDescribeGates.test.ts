@@ -30,6 +30,16 @@ import {
   resetAssetDescriptionStoreRegistration,
 } from './AssetDescriptionStore.js';
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock('@tzurot/common-types/utils/logger', async () => {
+  const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
+    '@tzurot/common-types/utils/logger'
+  );
+  return { ...actual, createLogger: () => mockLogger };
+});
+
 const mockGetFailure = vi.fn();
 const mockCacheStore = vi.fn();
 vi.mock('../../redis.js', () => ({
@@ -404,13 +414,13 @@ describe('runDescribeImageGates', () => {
       contentType: 'image/png',
       isSticker: true,
     };
-    // Caller's own model (free tier) — deliberately different from the durable
-    // row's producer so the L1 re-promotion attribution below can't pass by
-    // accident.
+    // Caller's own model: paid tier, the same tier as `durableRow`, so the hit
+    // tests pin the equal-tier boundary. Deliberately different from the row's
+    // producer so the L1 re-promotion attribution below can't pass by accident.
     const stickerKeyOptions = {
       attachmentId: stickerAttachment.id,
       url: stickerAttachment.url,
-      model: 'free-model',
+      model: 'caller-model',
     };
     const durableRow = {
       snowflake: '123456789012345679',
@@ -474,6 +484,63 @@ describe('runDescribeImageGates', () => {
       );
     });
 
+    it("a row below the caller's tier is a miss: the negative cache and the flight run", async () => {
+      const findUnique = registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier: 1 }));
+
+      const result = await runDescribeImageGates(stickerInput());
+
+      expect(findUnique).toHaveBeenCalled();
+      expect(mockGetFailure).toHaveBeenCalledWith(stickerKeyOptions);
+      expect(result.kind).toBe('proceed');
+    });
+
+    it('a below-tier row fires no attribution and no L1 re-promotion', async () => {
+      registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier: 1 }));
+      const notifyAttribution = vi.fn();
+
+      await runDescribeImageGates(stickerInput({ notifyAttribution }));
+
+      expect(notifyAttribution).not.toHaveBeenCalled();
+      expect(mockCacheStore).not.toHaveBeenCalled();
+    });
+
+    // The tier-1 case is the one that pins "no model counts as the free tier";
+    // a paid-tier row would be served under either reading.
+    it.each([
+      { tier: 2, model: undefined },
+      { tier: 1, model: undefined },
+      { tier: 1, model: '' },
+    ])('a caller with no model ($model) is served by a tier-$tier row', async ({ tier, model }) => {
+      registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier }));
+      const noModelKeyOptions = {
+        attachmentId: stickerAttachment.id,
+        url: stickerAttachment.url,
+        model,
+      };
+
+      const result = await runDescribeImageGates(
+        stickerInput({ cacheKeyOptions: noModelKeyOptions })
+      );
+
+      expect(result).toEqual({ kind: 'resolved', description: durableRow.description });
+      expect(mockCacheStore).toHaveBeenCalledWith(
+        { ...noModelKeyOptions, model: 'paid-model' },
+        durableRow.description
+      );
+    });
+
+    it('the below-tier debug log carries only the snowflake and the two tiers', async () => {
+      registerStoreWith(vi.fn().mockResolvedValue({ ...durableRow, tier: 1 }));
+      mockLogger.debug.mockClear();
+
+      await runDescribeImageGates(stickerInput());
+
+      expect(mockLogger.debug).toHaveBeenCalledExactlyOnceWith(
+        { snowflake: stickerAttachment.id, rowTier: 1, callerTier: 2 },
+        expect.any(String)
+      );
+    });
+
     it('a non-sticker attachment never consults the durable store', async () => {
       const findUnique = registerStoreWith(vi.fn().mockResolvedValue(durableRow));
 
@@ -514,7 +581,7 @@ describe('runDescribeImageGates', () => {
 
       const result = await runDescribeImageGates(
         baseInput({
-          cacheKeyOptions: { url: noIdSticker.url, model: 'free-model' },
+          cacheKeyOptions: { url: noIdSticker.url, model: 'caller-model' },
           attachment: noIdSticker,
         })
       );

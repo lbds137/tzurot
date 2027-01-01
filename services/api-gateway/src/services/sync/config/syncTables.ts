@@ -68,10 +68,11 @@ export const EXCLUDED_TABLES: Record<string, string> = {
 
   // Durable tier-3 asset descriptions (sticker/emoji). Rows are never deleted
   // (no tombstone story), each env re-describes what it needs at negligible
-  // volume, and sync's newer-wins rule could replace a richer description with
-  // a poorer newer one.
+  // volume, and sync's newer-wins rule is tier-blind: it could replace a richer
+  // description with a poorer newer one, which the app's tier-aware writes
+  // refuse.
   discord_asset_descriptions:
-    'Write-once vision descriptions of shared assets — never deleted, per-env re-described, newer-wins sync could downgrade a description',
+    'Tier-aware vision descriptions of shared assets — never deleted, per-env re-described, newer-wins sync could downgrade a description',
 };
 
 export interface TableSyncConfig {

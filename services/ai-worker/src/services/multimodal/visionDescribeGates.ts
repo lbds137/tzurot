@@ -20,7 +20,8 @@ import {
   VISION_PLACEHOLDER_PREFIX,
   readValidCachedDescription,
 } from './visionDescriptionValidity.js';
-import { tryDescribeDurableSticker } from './AssetDescriptionStore.js';
+import { getAssetDescriptionStore } from './AssetDescriptionStore.js';
+import { visionModelTier, VISION_MODEL_TIER } from './visionModelTier.js';
 
 const logger = createLogger('VisionDescribeGates');
 
@@ -277,6 +278,55 @@ export interface DescribeImageGateInput {
 export type DescribeImageGateOutcome =
   { kind: 'resolved'; description: string } | { kind: 'proceed'; flight: SingleFlightEntry };
 
+/**
+ * The describe gates' durable read for sticker attachments: the tier-3 row for
+ * this asset, with the Redis canonical entry re-promoted under the ROW's own
+ * model on a hit. Returns the description on a hit, `null` on a miss, a
+ * non-sticker attachment, a missing asset id, a dormant durable layer, or a row
+ * whose tier is below the caller's — a higher-tier caller re-describes and a
+ * successful describe upgrades the row.
+ *
+ * The describe gates place this call after the canonical-cache miss and BEFORE
+ * the negative-cache check: a row at or above the caller's tier answers even
+ * when a later transient-failure entry exists. A below-tier row falls through to
+ * that check like a miss.
+ */
+async function tryDescribeDurableSticker(
+  cacheKeyOptions: DescribeGateKeyOptions,
+  attachment: { id?: string; isSticker?: boolean },
+  notifyAttribution: (attribution: AttachmentDescriptionAttribution) => void
+): Promise<string | null> {
+  if (attachment.isSticker !== true || attachment.id === undefined) {
+    return null;
+  }
+  const store = getAssetDescriptionStore();
+  if (store === undefined) {
+    return null;
+  }
+  const durable = await store.getBySnowflake(attachment.id);
+  if (durable === null) {
+    return null;
+  }
+  // No model → lowest tier: `visionModelTier('')` would report PAID.
+  const callerTier =
+    cacheKeyOptions.model !== undefined && cacheKeyOptions.model.length > 0
+      ? visionModelTier(cacheKeyOptions.model)
+      : VISION_MODEL_TIER.FREE;
+  if (durable.tier < callerTier) {
+    logger.debug(
+      { snowflake: attachment.id, rowTier: durable.tier, callerTier },
+      'Durable description is below the caller tier - re-describing'
+    );
+    return null;
+  }
+  notifyAttribution({ model: durable.model, fromCache: true });
+  await visionDescriptionCache.store(
+    { ...cacheKeyOptions, model: durable.model },
+    durable.description
+  );
+  return durable.description;
+}
+
 export async function runDescribeImageGates(
   input: DescribeImageGateInput
 ): Promise<DescribeImageGateOutcome> {
@@ -302,8 +352,8 @@ export async function runDescribeImageGates(
 
     // Durable tier-3 read (sticker rows only): the helper notifies attribution,
     // re-promotes the Redis canonical entry under the row's own model, and
-    // returns the description on a hit — null on any miss, so the negative
-    // cache check below runs as usual.
+    // returns the description on a hit — null on any miss (a row below the
+    // caller's tier included), so the negative cache check below runs as usual.
     const durable = await tryDescribeDurableSticker(cacheKeyOptions, attachment, notifyAttribution);
     if (durable !== null) {
       return { kind: 'resolved', description: durable };

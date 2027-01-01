@@ -96,15 +96,18 @@ separately; not a tier violation, an incomplete backfill.
 **Sticker descriptions** were this audit's one open violation — tier 3 by the
 test but stored only in the 1h Redis canonical cache — and are now closed. The
 snowflake-keyed `discord_asset_descriptions` table is the durable home: rows
-are written once per asset (`AssetDescriptionStore.storeIfAbsent`, create-only)
-and never rewritten, so a Redis flush or a >1h cache gap falls through to the
-table instead of re-billing the vision call. Stickers still ride the ordinary
+are written by `AssetDescriptionStore.store`, which creates the row and replaces
+it only on an equal or higher vision tier. A Redis flush or a >1h cache gap
+falls through to the table instead of re-billing the vision call, provided the
+row's tier is at least the caller's. A row below the caller's tier is read as a
+miss: the caller re-describes, and a successful describe upgrades the row.
+Stickers still ride the ordinary
 attachment → download → vision → describe chain (deliberately, to inherit the
 CDN allowlist, size caps, model cascade and failure fallbacks); the describe
 winner writes both the Redis L1 entry and the durable row. The durable read
 sits in the describe gates after the canonical-cache miss and before the
-negative-cache check, so a cached failure never re-triggers a vision call for
-an asset described successfully once.
+negative-cache check, so a row at or above the caller's tier answers even when a
+cached failure exists. A below-tier row falls through to that check like a miss.
 
 Worth noting why the reasoning that removed the vision L2 does not extend here:
 that Postgres tier was dropped because Discord attachment URLs are ephemeral, so

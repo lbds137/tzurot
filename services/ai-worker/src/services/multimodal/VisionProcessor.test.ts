@@ -1145,13 +1145,21 @@ describe('VisionProcessor', () => {
         contentType: 'image/png',
         isSticker: true,
       };
-      const mockStoreIfAbsent = vi.fn().mockResolvedValue(undefined);
-      // The gates' durable read consults the same registered store before any
-      // describe — a miss here so the tests below exercise the fresh path.
-      const mockStore = {
-        getBySnowflake: vi.fn().mockResolvedValue(null),
-        storeIfAbsent: mockStoreIfAbsent,
+      let mockStoreWrite: ReturnType<typeof vi.fn>;
+      let mockStore: {
+        getBySnowflake: ReturnType<typeof vi.fn>;
+        store: ReturnType<typeof vi.fn>;
       };
+
+      beforeEach(() => {
+        mockStoreWrite = vi.fn().mockResolvedValue(undefined);
+        // The gates' durable read consults the same registered store before any
+        // describe — a miss here so the tests below exercise the fresh path.
+        mockStore = {
+          getBySnowflake: vi.fn().mockResolvedValue(null),
+          store: mockStoreWrite,
+        };
+      });
 
       it('a sticker describe mints the durable row beside the Redis store, with the used model and its tier', async () => {
         mockGetAssetDescriptionStore.mockReturnValue(mockStore);
@@ -1160,8 +1168,8 @@ describe('VisionProcessor', () => {
         const result = await describeImage(stickerAttachment, personality);
 
         expect(result).toBe('Mocked image description');
-        expect(mockStoreIfAbsent).toHaveBeenCalledTimes(1);
-        expect(mockStoreIfAbsent).toHaveBeenCalledWith({
+        expect(mockStoreWrite).toHaveBeenCalledTimes(1);
+        expect(mockStoreWrite).toHaveBeenCalledWith({
           snowflake: '123456789012345679',
           kind: 'sticker',
           name: 'Cool Sticker',
@@ -1178,7 +1186,7 @@ describe('VisionProcessor', () => {
         await describeImage(mockAttachment, personality);
 
         expect(mockGetAssetDescriptionStore).not.toHaveBeenCalled();
-        expect(mockStoreIfAbsent).not.toHaveBeenCalled();
+        expect(mockStoreWrite).not.toHaveBeenCalled();
       });
 
       it('mints the durable row regardless of skipCache — a fresh describe still durably lands', async () => {
@@ -1189,7 +1197,7 @@ describe('VisionProcessor', () => {
           skipCache: true,
         });
 
-        expect(mockStoreIfAbsent).toHaveBeenCalledTimes(1);
+        expect(mockStoreWrite).toHaveBeenCalledTimes(1);
       });
 
       it('an error-shaped (invalid) description never mints a durable row', async () => {
@@ -1201,7 +1209,7 @@ describe('VisionProcessor', () => {
 
         await describeImage(stickerAttachment, personality);
 
-        expect(mockStoreIfAbsent).not.toHaveBeenCalled();
+        expect(mockStoreWrite).not.toHaveBeenCalled();
       });
 
       it('a dormant durable layer (no registered store) completes the describe', async () => {
