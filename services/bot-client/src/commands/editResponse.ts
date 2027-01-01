@@ -26,6 +26,7 @@ import {
 } from 'discord.js';
 import { EDIT_RESPONSE_MAX_CONTENT_LENGTH } from '@tzurot/common-types/constants/discord';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { redis } from '../redis.js';
 import {
@@ -41,6 +42,7 @@ import { EditResponseCustomIds } from '../utils/customIds.js';
 import { buildToolkitModal } from '../utils/modal/toolkit.js';
 import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeoutCatch.js';
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
+import { isOlderThanHistoryRetention } from '../utils/sweptReplyIncognito.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
 import { applyEditedChunks, type EditTarget } from '../utils/editResponse/discordEdit.js';
 import {
@@ -75,6 +77,7 @@ const CONTENT_INPUT_ID = 'content';
 const EDIT_LOCK_TTL_MS = 60_000;
 
 const NOT_YOURS_MESSAGE = "This isn't one of your character replies.";
+const TOO_OLD_TO_EDIT_MESSAGE = `This reply is older than ${CLEANUP_DEFAULTS.DAYS_TO_KEEP_HISTORY} days and can no longer be edited.`;
 const TOO_LONG_MESSAGE = 'This response is too long to edit here.';
 const CANT_EDIT_MESSAGE = "I can't edit this message anymore.";
 const EMPTY_MESSAGE = 'The response cannot be empty.';
@@ -412,7 +415,12 @@ export default defineContextMenuCommand({
   execute: async interaction => {
     const target = interaction.targetMessage;
     const botId = interaction.client.user.id;
-    if (target.webhookId === null && target.author.id !== botId) {
+    const isForeignWebhook =
+      target.webhookId !== null &&
+      target.applicationId !== null &&
+      target.applicationId !== undefined &&
+      target.applicationId !== botId;
+    if ((target.webhookId === null && target.author.id !== botId) || isForeignWebhook) {
       await replySpec(interaction, CATALOG.error.validation(NOT_A_CHARACTER_MESSAGE));
       return;
     }
@@ -421,7 +429,11 @@ export default defineContextMenuCommand({
     try {
       const lookup = await userClient.getEditableMessage(target.id);
       if (!lookup.ok) {
-        await replySpec(interaction, readFailureSpec(lookup));
+        const spec =
+          lookup.status === 404 && isOlderThanHistoryRetention(target)
+            ? CATALOG.error.validation(TOO_OLD_TO_EDIT_MESSAGE)
+            : readFailureSpec(lookup);
+        await replySpec(interaction, spec);
         return;
       }
       const refusal = memoryPreflightMessage(lookup.data.memorySync);

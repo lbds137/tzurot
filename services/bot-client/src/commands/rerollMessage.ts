@@ -69,7 +69,10 @@ export default defineContextMenuCommand({
   data: new ContextMenuCommandBuilder().setName('Reroll').setType(ApplicationCommandType.Message),
 
   execute: async interaction => {
-    const resolved = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+    const resolved = await resolveMessageCharacterOrReply(interaction, {
+      needIncognito: true,
+      allowFallback: false,
+    });
     if (resolved === null) {
       return;
     }

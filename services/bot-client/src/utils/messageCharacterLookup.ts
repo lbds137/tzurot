@@ -1,31 +1,61 @@
 /**
  * Message → Character Lookup
  *
- * Shared resolution for message context-menu actions ("Chime In" and "Edit
- * Character"). Resolves the character slug and incognito state for a clicked
- * assistant Discord message from `conversation_history` via the gateway lookup
- * route. For legacy rows that predate `messageMetadata.incognito`, infers
- * incognito in order: rendered no-trace mode footer present → incognito; live
- * long-term memory exists for the triggering user message → not incognito;
- * otherwise → incognito (fails toward privacy).
+ * Shared resolution for message context-menu actions ("Chime In", "Edit
+ * Character", and "Reroll"). Resolves the character slug and incognito state
+ * for a clicked assistant Discord message from `conversation_history` via the
+ * gateway lookup route. For legacy rows that predate
+ * `messageMetadata.incognito`, infers incognito in order: rendered no-trace
+ * mode footer present → incognito; live long-term memory exists for the
+ * triggering user message → not incognito; otherwise → incognito (fails toward
+ * privacy).
+ *
+ * When the stored history row has been removed by the retention sweep and
+ * `fallbackContext` is supplied (with `allowFallback` not disabled), falls back
+ * to the shared bot-character display-name parser and strict personality loader,
+ * inferring incognito from the rendered footer (scanning forward through
+ * multi-part continuation chunks when needed).
  */
 
-import type {
-  ChatInputCommandInteraction,
-  Message,
-  MessageContextMenuCommandInteraction,
+import {
+  ChannelType,
+  type ChatInputCommandInteraction,
+  type MessageContextMenuCommandInteraction,
 } from 'discord.js';
 import { BOT_FOOTER_PATTERNS } from '@tzurot/common-types/constants/discord';
 import { footerHasModeTag } from '@tzurot/common-types/constants/footerLines';
 import { type FooterModeTag } from '@tzurot/common-types/constants/footerVocabulary';
 import { MessageRole } from '@tzurot/common-types/constants/message';
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
+import { createLogger } from '@tzurot/common-types/utils/logger';
+import { getPersonalityLoader } from '../services/serviceRegistry.js';
 import { CATALOG } from '../ux/catalog/catalog.js';
+import { classifyGatewayFailure } from '../ux/catalog/classify.js';
 import { renderSpec } from '../ux/render/render.js';
+import { identifyBotCharacterMessage } from './botCharacterMessage.js';
 import { createDeferredContext, type DeferredCommandContext } from './commandContext/index.js';
 import { lookupPersonalityFromMessage } from './gatewayServiceCalls.js';
+import {
+  isOlderThanHistoryRetention,
+  resolveSweptReplyIncognito,
+  type TimestampedCharacterMessage,
+} from './sweptReplyIncognito.js';
+
+const logger = createLogger('messageCharacterLookup');
 
 /** Error detail rendered when a clicked message does not resolve to a character turn. */
 export const NOT_A_CHARACTER_MESSAGE = "That message isn't from a character.";
+
+/** Error detail rendered when a swept reply's character cannot be loaded for the caller. */
+export const CHARACTER_UNAVAILABLE_MESSAGE =
+  "I couldn't find a character you can use matching this reply (it may have been renamed, deleted, or made private).";
+
+/** Error detail rendered when a history-requiring action targets a swept (>retention) reply. */
+export const TOO_OLD_TO_REROLL_MESSAGE = `This reply is older than ${CLEANUP_DEFAULTS.DAYS_TO_KEEP_HISTORY} days and can no longer be rerolled.`;
+
+/** Error detail rendered when a history-requiring action targets a reply whose row is absent before the retention cutoff. */
+export const HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE =
+  "This reply's history is no longer available, so it can't be rerolled.";
 
 export interface ResolvedMessageCharacter {
   personalityId: string;
@@ -33,6 +63,27 @@ export interface ResolvedMessageCharacter {
   personalitySlug: string;
   incognito: boolean;
 }
+
+export interface ResolveMessageCharacterFallbackContext {
+  userId: string;
+  isDM: boolean;
+  clientUserId: string;
+  botTag: string | null;
+  channel?: unknown;
+}
+
+export interface ResolveMessageCharacterOptions {
+  needIncognito?: boolean;
+  allowFallback?: boolean;
+  fallbackContext?: ResolveMessageCharacterFallbackContext;
+}
+
+export type ResolveMessageCharacterOutcome =
+  | { ok: true; character: ResolvedMessageCharacter }
+  | {
+      ok: false;
+      reason: 'not-character' | 'character-unavailable' | 'too-old' | 'history-unavailable';
+    };
 
 /** Modes under which a reply left no trace (`footerReaders.test.ts` pins the set). */
 const NO_TRACE_MODE_TAGS: readonly FooterModeTag[] = ['incognito', 'stranger', 'offRecord'];
@@ -52,36 +103,104 @@ export function footerIsIncognito(content: string): boolean {
   );
 }
 
+const NOT_CHARACTER_REASON = 'not-character' as const;
+const NOT_CHARACTER_OUTCOME: ResolveMessageCharacterOutcome = {
+  ok: false,
+  reason: NOT_CHARACTER_REASON,
+};
+
+async function resolveSweptFallbackOutcome(
+  targetMessage: TimestampedCharacterMessage,
+  ctx: ResolveMessageCharacterFallbackContext,
+  opts: ResolveMessageCharacterOptions
+): Promise<ResolveMessageCharacterOutcome> {
+  const identity = identifyBotCharacterMessage(
+    targetMessage,
+    ctx.clientUserId,
+    ctx.isDM,
+    ctx.botTag
+  );
+  if (identity.kind === NOT_CHARACTER_REASON) {
+    return NOT_CHARACTER_OUTCOME;
+  }
+
+  if (opts.allowFallback === false) {
+    return {
+      ok: false,
+      reason: isOlderThanHistoryRetention(targetMessage) ? 'too-old' : 'history-unavailable',
+    };
+  }
+
+  if (identity.displayName === null) {
+    return { ok: false, reason: 'character-unavailable' };
+  }
+
+  const personality = await getPersonalityLoader().loadPersonalityStrict(
+    identity.displayName,
+    ctx.userId
+  );
+  if (personality === null || personality.slug.length === 0) {
+    return { ok: false, reason: 'character-unavailable' };
+  }
+
+  const incognito =
+    opts.needIncognito === true
+      ? await resolveSweptReplyIncognito(targetMessage, ctx.channel, ctx.isDM, footerIsIncognito)
+      : false;
+
+  return {
+    ok: true,
+    character: {
+      personalityId: personality.id,
+      personalityName: personality.displayName,
+      personalitySlug: personality.slug,
+      incognito,
+    },
+  };
+}
+
 /**
  * Resolve the character and incognito state for a right-clicked Discord
- * message. Returns `null` when the message is not found in conversation
- * history, is not an assistant-role reply, or its row carries no personality
- * slug.
+ * message, returning a structured outcome that distinguishes non-character
+ * messages, unavailable swept characters, and missing history rows for
+ * history-requiring actions (`allowFallback: false`).
  *
- * Incognito precedence:
+ * Incognito precedence for stored rows:
  * 1. The DB row's `messageMetadata.incognito` (true/false) wins when present.
  * 2. When `null`/`undefined` (rows predating the field): if the message's
  *    rendered content carries a no-trace mode footer → `true`; else if a live
  *    long-term memory exists for the triggering user message
  *    (`triggerMemoryExists === true`) → `false`; else → `true` (fails toward
  *    privacy).
+ *
+ * Incognito precedence for swept rows (DB lookup returned `null`, fallback
+ * allowed): delegates to `resolveSweptReplyIncognito` when `needIncognito` is
+ * requested.
  */
-export async function resolveMessageCharacter(
-  targetMessage: Pick<Message, 'id' | 'content'>,
-  opts?: { needIncognito?: boolean }
-): Promise<ResolvedMessageCharacter | null> {
+export async function resolveMessageCharacterOutcome(
+  targetMessage: TimestampedCharacterMessage,
+  opts?: ResolveMessageCharacterOptions
+): Promise<ResolveMessageCharacterOutcome> {
   const row =
     opts?.needIncognito === true
       ? await lookupPersonalityFromMessage(targetMessage.id, {
           includeIncognitoEvidence: true,
         })
       : await lookupPersonalityFromMessage(targetMessage.id);
-  if (row?.role !== MessageRole.Assistant) {
-    return null;
+
+  if (row === null) {
+    if (opts?.fallbackContext === undefined) {
+      return NOT_CHARACTER_OUTCOME;
+    }
+    return resolveSweptFallbackOutcome(targetMessage, opts.fallbackContext, opts);
+  }
+
+  if (row.role !== MessageRole.Assistant) {
+    return NOT_CHARACTER_OUTCOME;
   }
   const slug = row.personalitySlug;
   if (slug === undefined || slug.length === 0) {
-    return null;
+    return NOT_CHARACTER_OUTCOME;
   }
 
   // The stored flag reflects the original turn's incognito state, which
@@ -100,29 +219,88 @@ export async function resolveMessageCharacter(
     (footerIsIncognito(targetMessage.content) ? true : row.triggerMemoryExists !== true);
 
   return {
-    personalityId: row.personalityId,
-    personalityName: row.personalityName,
-    personalitySlug: slug,
-    incognito,
+    ok: true,
+    character: {
+      personalityId: row.personalityId,
+      personalityName: row.personalityName,
+      personalitySlug: slug,
+      incognito,
+    },
+  };
+}
+
+/**
+ * Resolve the character and incognito state for a right-clicked Discord
+ * message. Returns `null` when resolution fails for any reason.
+ */
+export async function resolveMessageCharacter(
+  targetMessage: TimestampedCharacterMessage,
+  opts?: ResolveMessageCharacterOptions
+): Promise<ResolvedMessageCharacter | null> {
+  const outcome = await resolveMessageCharacterOutcome(targetMessage, opts);
+  return outcome.ok ? outcome.character : null;
+}
+
+const FAILURE_REASON_MESSAGES: Record<
+  Extract<ResolveMessageCharacterOutcome, { ok: false }>['reason'],
+  string
+> = {
+  [NOT_CHARACTER_REASON]: NOT_A_CHARACTER_MESSAGE,
+  'character-unavailable': CHARACTER_UNAVAILABLE_MESSAGE,
+  'too-old': TOO_OLD_TO_REROLL_MESSAGE,
+  'history-unavailable': HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
+};
+
+function buildFallbackContext(
+  interaction: MessageContextMenuCommandInteraction
+): ResolveMessageCharacterFallbackContext {
+  const clientUser = interaction.client?.user ?? interaction.targetMessage.client?.user;
+  return {
+    userId: interaction.user?.id ?? '',
+    isDM: interaction.channel?.type === ChannelType.DM || interaction.guildId === null,
+    clientUserId: clientUser?.id ?? '',
+    botTag: clientUser?.tag ?? null,
+    channel: interaction.channel,
   };
 }
 
 /**
  * Resolve the character for a message context-menu interaction, or edit the
- * deferred ephemeral reply with the validation error and return `null`.
+ * deferred ephemeral reply with the validation or classified gateway error and
+ * return `null`.
  */
 export async function resolveMessageCharacterOrReply(
   interaction: MessageContextMenuCommandInteraction,
-  opts?: { needIncognito?: boolean }
+  opts?: { needIncognito?: boolean; allowFallback?: boolean }
 ): Promise<ResolvedMessageCharacter | null> {
-  const resolved = await resolveMessageCharacter(interaction.targetMessage, opts);
-  if (resolved === null) {
+  const fallbackContext = buildFallbackContext(interaction);
+
+  let outcome: ResolveMessageCharacterOutcome;
+  try {
+    outcome = await resolveMessageCharacterOutcome(interaction.targetMessage, {
+      needIncognito: opts?.needIncognito,
+      allowFallback: opts?.allowFallback,
+      fallbackContext,
+    });
+  } catch (error) {
+    logger.warn(
+      { err: error, targetId: interaction.targetMessage.id },
+      'Failed to resolve character for message action'
+    );
     await interaction.editReply({
-      content: renderSpec(CATALOG.error.validation(NOT_A_CHARACTER_MESSAGE)),
+      content: renderSpec(classifyGatewayFailure(error, 'character', { operation: 'read' })),
     });
     return null;
   }
-  return resolved;
+
+  if (outcome.ok) {
+    return outcome.character;
+  }
+
+  await interaction.editReply({
+    content: renderSpec(CATALOG.error.validation(FAILURE_REASON_MESSAGES[outcome.reason])),
+  });
+  return null;
 }
 
 /**

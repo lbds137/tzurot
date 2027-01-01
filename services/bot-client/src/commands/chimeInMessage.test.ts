@@ -3,12 +3,23 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ApplicationCommandType, type MessageContextMenuCommandInteraction } from 'discord.js';
+import {
+  ApplicationCommandType,
+  ChannelType,
+  type MessageContextMenuCommandInteraction,
+} from 'discord.js';
+import { CHARACTER_UNAVAILABLE_MESSAGE } from '../utils/messageCharacterLookup.js';
+import { ANONYMOUS_FOOTER_TAG_CUTOFF_MS } from '../utils/sweptReplyIncognito.js';
 import chimeInMessageCommand from './chimeInMessage.js';
 
 const lookupMock = vi.hoisted(() => vi.fn());
 vi.mock('../utils/gatewayServiceCalls.js', () => ({
   lookupPersonalityFromMessage: lookupMock,
+}));
+
+const loadPersonalityStrictMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/serviceRegistry.js', () => ({
+  getPersonalityLoader: () => ({ loadPersonalityStrict: loadPersonalityStrictMock }),
 }));
 
 const runCharacterTurnMock = vi.hoisted(() => vi.fn());
@@ -186,5 +197,108 @@ describe('Chime In context-menu command', () => {
       content: expect.stringContaining("That message isn't from a character"),
     });
     expect(runCharacterTurnMock).not.toHaveBeenCalled();
+  });
+
+  describe('swept (>30-day) character replies', () => {
+    const POST_CUTOFF_MS = ANONYMOUS_FOOTER_TAG_CUTOFF_MS + 86_400_000;
+    const MODEL_FOOTER =
+      '-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)';
+
+    function makeSweptGuildInteraction(content: string): MessageContextMenuCommandInteraction {
+      const targetId = '123456789012345678';
+      return {
+        targetId,
+        targetMessage: {
+          id: targetId,
+          content,
+          createdTimestamp: POST_CUTOFF_MS,
+          webhookId: 'wh-1',
+          applicationId: 'bot-1',
+          author: { id: 'wh-author', username: 'SampleChar · TestBot' },
+        },
+        user: { id: 'user-1', displayName: 'Alice' },
+        client: { user: { id: 'bot-1', tag: 'TestBot' } },
+        guild: { id: 'guild-1' },
+        guildId: 'guild-1',
+        member: { displayName: 'Alice' },
+        channel: { id: 'chan-1', type: ChannelType.GuildText },
+        channelId: 'chan-1',
+        commandName: 'Chime In',
+        editReply: vi.fn().mockResolvedValue(undefined),
+        followUp: vi.fn().mockResolvedValue(undefined),
+        deleteReply: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MessageContextMenuCommandInteraction;
+    }
+
+    it('resolves a swept guild reply with a normal footer and runs with incognitoOption=false', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-55',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const interaction = makeSweptGuildInteraction(`Old reply\n${MODEL_FOOTER}`);
+
+      await chimeInMessageCommand.execute(interaction);
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-1');
+      expect(runCharacterTurnMock).toHaveBeenCalledWith(expect.anything(), {
+        characterArg: 'sample-char',
+        message: null,
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: false,
+      });
+    });
+
+    it('resolves a swept guild reply with a no-trace footer and runs with incognitoOption=true', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-55',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const interaction = makeSweptGuildInteraction(`Old private reply\n${MODEL_FOOTER} · 👻`);
+
+      await chimeInMessageCommand.execute(interaction);
+
+      expect(runCharacterTurnMock).toHaveBeenCalledWith(expect.anything(), {
+        characterArg: 'sample-char',
+        message: null,
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: true,
+      });
+    });
+
+    it('resolves a swept guild reply with no footer and runs with incognitoOption=true', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-55',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const interaction = makeSweptGuildInteraction('Old footerless reply');
+
+      await chimeInMessageCommand.execute(interaction);
+
+      expect(runCharacterTurnMock).toHaveBeenCalledWith(expect.anything(), {
+        characterArg: 'sample-char',
+        message: null,
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: true,
+      });
+    });
+
+    it('replies with CHARACTER_UNAVAILABLE_MESSAGE when the swept character cannot be loaded', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue(null);
+      const interaction = makeSweptGuildInteraction(`Old reply\n${MODEL_FOOTER}`);
+
+      await chimeInMessageCommand.execute(interaction);
+
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        content: expect.stringContaining(CHARACTER_UNAVAILABLE_MESSAGE),
+      });
+      expect(runCharacterTurnMock).not.toHaveBeenCalled();
+    });
   });
 });

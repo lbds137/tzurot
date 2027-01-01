@@ -219,6 +219,68 @@ describe('Edit Response — open', () => {
     );
   });
 
+  it('tells the user a >30-day reply is too old to edit on a gateway 404', async () => {
+    mocks.getEditableMessage.mockResolvedValue({
+      ok: false,
+      status: 404,
+      error: 'nf',
+      kind: 'http',
+    });
+    const interaction = openInteraction({
+      createdTimestamp: Date.now() - 35 * 86_400_000,
+    });
+
+    await editResponse.execute(interaction as never);
+
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('older than 30 days and can no longer be edited'),
+        flags: MessageFlags.Ephemeral,
+      })
+    );
+  });
+
+  it('keeps the not-yours message on a gateway 404 for a <30-day reply', async () => {
+    mocks.getEditableMessage.mockResolvedValue({
+      ok: false,
+      status: 404,
+      error: 'nf',
+      kind: 'http',
+    });
+    const interaction = openInteraction({
+      createdTimestamp: Date.now() - 5 * 86_400_000,
+    });
+
+    await editResponse.execute(interaction as never);
+
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining("isn't one of your character replies"),
+        flags: MessageFlags.Ephemeral,
+      })
+    );
+  });
+
+  it('rejects a foreign-bot webhook without calling the gateway', async () => {
+    const interaction = openInteraction({
+      webhookId: 'wh-1',
+      applicationId: 'other-bot',
+    });
+
+    await editResponse.execute(interaction as never);
+
+    expect(mocks.getEditableMessage).not.toHaveBeenCalled();
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining("isn't from a character"),
+        flags: MessageFlags.Ephemeral,
+      })
+    );
+  });
+
   it('replies with the classified transient spec, not "not yours", on a non-404 lookup failure', async () => {
     mocks.getEditableMessage.mockResolvedValue({
       ok: false,
