@@ -26,6 +26,8 @@ What:
   Acceptance: the contract bullet exists; the next nested dispatch prompt carries it.
 - [ ] TASK-1150: Orchestration spec template: name the repo-level structure/colocation gate for units creating new files
   Acceptance: the line exists in the skill; the next new-file unit names the structure gate in its spec.
+- [ ] Spec template: name the repo-wide generated surfaces a dispatched worker's scoped floor cannot see. Members, each missed once: api-gateway route-count sum + generated clients, clients topology map, command-manifest snapshot, conformance fixtures, CPD ratchet, duplicate-exports, surface-inventory pair (all on TASK-312), and the component-tier schema-completeness tests — the account-deletion residue classification in `AccountDeletionService.component.test.ts` reddened TASK-389 PR-1's cloud run r1 after local floors were green.
+  Acceptance: the spec template's files-in-scope/verification guidance lists the members or points at them; the next dispatch spec touching one of these surfaces names it.
 
 Acceptance: every item above is done or declined with a reason.
 <!-- SECTION:DESCRIPTION:END -->
