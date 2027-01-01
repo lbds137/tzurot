@@ -219,13 +219,18 @@ interface ComputeHistoryBudgetParams {
  * OpenRouter-cache clamp for non-catalog models (`checkModelContextLength`),
  * a live Redis read whose cached values drift, so using it here would make
  * rebuilds nondeterministic — a non-catalog model keeps the configured window
- * as-is. `RebuildTurnInput.historyBudgetTokens` is the compensating lever: a
- * caller with a known clamped budget passes it and it wins over the computed
- * value.
+ * as-is. Also NOT mirrored: a z.ai-catalog model reaching production through
+ * an OpenRouter cache HIT — production clamps against OpenRouter's listed
+ * length (`checkModelContextLength`, which differs slightly from the
+ * catalog's), so such turns can diverge slightly; `historyBudgetTokens` is
+ * the lever there too. `RebuildTurnInput.historyBudgetTokens` is the
+ * compensating lever: a caller with a known clamped budget passes it and it
+ * wins over the computed value.
  *
- * Pins: the z.ai-catalog mirror by `rebuildTurnPrompt > "clamps an oversized
- * configured window to the z.ai catalog limit..."`; the override precedence by
- * `rebuildTurnPrompt > "lets an explicit historyBudgetTokens override win..."`.
+ * Pins: the z.ai-catalog mirror by `rebuildTurnPrompt > "collapses an
+ * above-cap configured window to the z.ai catalog cap..."`; the override
+ * precedence by `rebuildTurnPrompt > "lets an explicit historyBudgetTokens
+ * override win..."`.
  */
 function computeHistoryBudget(params: ComputeHistoryBudgetParams): number {
   const { builder, windowManager, modules, input, contextWithHistory, responder, render } = params;
