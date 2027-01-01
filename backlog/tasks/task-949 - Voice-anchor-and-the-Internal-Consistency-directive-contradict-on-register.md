@@ -1,10 +1,11 @@
 ---
 id: TASK-949
 title: Voice anchor and the Internal Consistency directive contradict on register
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2026-09-13T01:19:00Z'
-updated_date: '2026-12-28T13:19:41Z'
+updated_date: '2027-01-01T02:48:56Z'
 labels:
   - area:ai-worker
   - size:S
