@@ -1,0 +1,312 @@
+=== build  rc=0  wall=38s
+@tzurot/config-resolver:build: cache miss, executing 65dd9c1e35279c56
+@tzurot/cache-invalidation:build: cache miss, executing 0c73d2b5e795ada0
+@tzurot/identity:build: cache miss, executing 53b195bb7038d3e2
+@tzurot/clients:build: cache miss, executing 04e600f07a2cb3b9
+@tzurot/test-factories:build: cache miss, executing 50d090dab73010b8
+@tzurot/conversation-history:build: cache miss, executing 15c5e8dc0ee70aa8
+@tzurot/embeddings:build: cache miss, executing 1e9669a9e31dab42
+@tzurot/test-factories:build: 
+@tzurot/test-factories:build: > @tzurot/test-factories@3.8.0 build /home/user/tzurot/packages/test-factories
+@tzurot/test-factories:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/test-factories:build: 
+@tzurot/embeddings:build: 
+@tzurot/embeddings:build: > @tzurot/embeddings@3.8.0 build /home/user/tzurot/packages/embeddings
+@tzurot/embeddings:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/embeddings:build: 
+@tzurot/config-resolver:build: 
+@tzurot/config-resolver:build: > @tzurot/config-resolver@3.8.0 build /home/user/tzurot/packages/config-resolver
+@tzurot/config-resolver:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/config-resolver:build: 
+@tzurot/cache-invalidation:build: 
+@tzurot/cache-invalidation:build: > @tzurot/cache-invalidation@3.8.0 build /home/user/tzurot/packages/cache-invalidation
+@tzurot/cache-invalidation:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/cache-invalidation:build: 
+@tzurot/conversation-history:build: 
+@tzurot/conversation-history:build: > @tzurot/conversation-history@3.8.0 build /home/user/tzurot/packages/conversation-history
+@tzurot/conversation-history:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/conversation-history:build: 
+@tzurot/identity:build: 
+@tzurot/identity:build: > @tzurot/identity@3.8.0 build /home/user/tzurot/packages/identity
+@tzurot/identity:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/identity:build: 
+@tzurot/clients:build: 
+@tzurot/clients:build: > @tzurot/clients@3.8.0 build /home/user/tzurot/packages/clients
+@tzurot/clients:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/clients:build: 
+@tzurot/ai-worker:build: cache miss, executing 168b01733419e6e2
+@tzurot/ai-worker:build: 
+@tzurot/ai-worker:build: > @tzurot/ai-worker@3.8.0 build /home/user/tzurot/services/ai-worker
+@tzurot/ai-worker:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/ai-worker:build: 
+@tzurot/tooling:build: cache miss, executing af0d575736fa7e8a
+@tzurot/api-gateway:build: cache miss, executing 8d86280eaaf7ce87
+@tzurot/bot-client:build: cache miss, executing caaa7379c3316e4f
+@tzurot/tooling:build: 
+@tzurot/tooling:build: > @tzurot/tooling@3.8.0 build /home/user/tzurot/packages/tooling
+@tzurot/tooling:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/tooling:build: 
+@tzurot/bot-client:build: 
+@tzurot/bot-client:build: > @tzurot/bot-client@3.8.0 build /home/user/tzurot/services/bot-client
+@tzurot/bot-client:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/bot-client:build: 
+@tzurot/api-gateway:build: 
+@tzurot/api-gateway:build: > @tzurot/api-gateway@3.8.0 build /home/user/tzurot/services/api-gateway
+@tzurot/api-gateway:build: > rm -rf dist tsconfig.tsbuildinfo && tsc
+@tzurot/api-gateway:build: 
+
+ Tasks:    14 successful, 14 total
+Cached:    0 cached, 14 total
+  Time:    37.361s 
+
+
+=== unit  rc=0  wall=263s
+@tzurot/bot-client:test:  [32m✓[39m src/utils/commandRegistrationGate.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/dmErrorClassifier.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/embedLimits.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test: {"level":30,"time":1798824159708,"pid":10430,"hostname":"vm","name":"DiscordChannelFetcher","channelId":"test-channel-987","fetchedCount":1,"keptCount":1,"imageAttachmentCount":0,"participantGuildInfoCount":0,"extendedContextUserCount":0,"reactorUserCount":0,"msg":"Fetched and processed channel messages"}
+@tzurot/bot-client:test:  [32m✓[39m src/services/contextBuilder/MemberJoinContract.producer.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 15[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/test/gatewayClientStubs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/voice/stt/set.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/autocomplete/guardedAutocomplete.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/SpoilerAttachmentContract.producer.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/voice/stt/subcommandBuilder.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/character/mediaValidation.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/services/contextBuilder/excludeFetchedMessages.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/help/categoryConfig.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/linkPosterAccess.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/embedAttachmentName.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/observability/commandTelemetryClassify.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/character/tagsRendering.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/services/presetNoticeClaims.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/browse/filterRowBuilder.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/preset/deleteUsage.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/admin/dbSyncReportStore.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/admin/ping.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 10[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/services/resultsStreamParsing.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/services/releaseDm/releaseDmContext.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/editResponse/chunkPlan.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/editResponse/memoryPreflight.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/transcribeFailureError.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/voice/stt/clear.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test: {"level":40,"time":1798824162374,"pid":10430,"hostname":"vm","name":"fetchTypingChannel","err":{"type":"Error","message":"Unknown Channel","stack":"Error: Unknown Channel\n    at Object.<anonymous> (/home/user/tzurot/services/bot-client/src/utils/fetchTypingChannel.test.ts:39:13)\n    at Object.Mock [as fetch] (file:///home/user/tzurot/node_modules/.pnpm/@vitest+spy@4.1.12/node_modules/@vitest/spy/dist/index.js:332:34)\n    at fetchTypingChannel (/home/user/tzurot/services/bot-client/src/utils/fetchTypingChannel.ts:22:59)\n    at /home/user/tzurot/services/bot-client/src/utils/fetchTypingChannel.test.ts:41:18\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20"},"channelId":"boom","msg":"fetchTypingChannel: channel fetch failed"}
+@tzurot/bot-client:test:  [32m✓[39m src/utils/fetchTypingChannel.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/voice/modeLabels.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/voice/voices/voiceCache.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/editResponse/prepareEditedText.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/discordClientOptions.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/test/catalogModel.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/editResponse/rerollPreflight.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/appendFooterToChunks.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/processors/BotMessageFilter.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/inspect/contextWindow.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/preset/warningsEmbed.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/fenceEscape.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/dashboard/settings/parseSlugList.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/utils/formatting.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+@tzurot/bot-client:test: {"level":40,"time":1798824163671,"pid":10430,"hostname":"vm","name":"reroll-turn-user","err":{"type":"Error","message":"Unknown User","stack":"Error: Unknown User\n    at /home/user/tzurot/services/bot-client/src/services/character/rerollTurnUser.test.ts:19:45\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"ownerDiscordId":"gone","msg":"Could not fetch the reroll turn owner"}
+@tzurot/bot-client:test:  [32m✓[39m src/services/character/rerollTurnUser.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/character/aliasData.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+@tzurot/bot-client:test:  [32m✓[39m src/commands/notifications/messages.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+@tzurot/bot-client:test: 
+@tzurot/bot-client:test: [2m Test Files [22m [1m[32m572 passed[39m[22m[90m (572)[39m
+@tzurot/bot-client:test: [2m      Tests [22m [1m[32m10732 passed[39m[22m[2m | [22m[33m8 skipped[39m[90m (10740)[39m
+@tzurot/bot-client:test: [2m   Start at [22m 17:18:32
+@tzurot/bot-client:test: [2m   Duration [22m 251.26s[2m (transform 36.72s, setup 19.38s, import 489.47s, tests 50.22s, environment 107ms)[22m
+@tzurot/bot-client:test: 
+@tzurot/bot-client:test: JUNIT report written to /home/user/tzurot/services/bot-client/junit.xml
+
+ Tasks:    28 successful, 28 total
+Cached:    13 cached, 28 total
+  Time:    4m22.707s 
+
+ WARNING  no output files found for task @tzurot/scripts#test. Please check your `outputs` key in `turbo.json`
+
+=== quality  rc=0  wall=538s
+      edit — Open your default settings dashboard
+    data/ (group) — Your data: export everything, or delete your account
+      export — Export all your account data as a downloadable file
+      delete — Permanently delete your account and ALL your data
+
+▸ Voice
+  /voice [autocomplete, select, button, modal] — Voice settings: when characters reply with voice, TTS + STT providers, cloned voices
+    view — Voice settings for a character: reply mode, TTS + STT in use
+      · character:string (required, autocomplete)
+    replies — Choose when a character replies with voice (for you)
+      · character:string (required, autocomplete)
+      · mode:string (required, 3 choices)
+    tts/ (group) — Manage TTS configuration overrides
+      browse — Browse your TTS overrides (select to clear)
+      set — Override TTS config for a character
+        · character:string (required, autocomplete)
+        · tts:string (required, autocomplete)
+      clear — Clear the TTS override for a character
+        · character:string (required, autocomplete)
+      default — Set (or clear) your default TTS config
+        · tts:string (autocomplete)
+    stt/ (group) — Choose who transcribes your voice messages
+      set — Pick a provider to transcribe your voice messages
+        · provider:string (required, 3 choices)
+      clear — Clear your transcription provider preference
+    voices/ (group) — Manage your cloned voices
+      browse — Browse your cloned voices
+      delete — Delete a single cloned voice
+        · voice:string (required, autocomplete)
+      purge — Permanently delete ALL cloned voices
+
+✅ No command consistency issues found.
+
+> tzurot@3.8.0 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts surface:inventory --check
+
+✓ discord.js surface snapshot is up to date (3189 entries).
+
+> tzurot@3.8.0 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts xray --suppressions --check
+
+✓ No unjustified lint suppressions (113 total, all justified)
+
+> tzurot@3.8.0 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts lines:check
+
+  rules:     1568 lines (limit 1644, baseline 1494)
+  rules:     123933 bytes ≈44k tok (limit 127091, baseline 115091)
+  current:   155 lines (limit 155, baseline 135)
+  current:   33730 bytes ≈12k tok (limit 33732, baseline 29732)
+  skills:    3604 lines (limit 3715, baseline 3465)
+  skills:    236037 bytes ≈84k tok (limit 239507, baseline 222507)
+  instructions: 130276 chars (ceiling 147000; CLAUDE.md + .claude/rules)
+✓ Always-loaded context surfaces within their budgets
+
+> tzurot@3.8.0 ops /home/user/tzurot
+> tsx packages/tooling/src/cli.ts guard:gate-parity
+
+🔍 Gate parity: 38 CI lint-job checks vs 38 quality-chain checks...
+✅ Local quality chain and CI lint job are in sync (allowlists honored).
+
+=== component  rc=0  wall=369s
+{"level":30,"time":1798825023229,"pid":14009,"hostname":"vm","name":"user-personality-create","discordUserId":"90000000000000000001","slug":"conf-fact-forget","personalityId":"92d27eef-c17d-5dfa-9738-cd4c247e69b2","msg":"Created personality"}
+{"level":30,"time":1798825023230,"pid":14009,"hostname":"vm","name":"CacheInvalidationService","description":"ALL personalities","msg":"Published cache invalidation event"}
+{"level":30,"time":1798825023241,"pid":14009,"hostname":"vm","name":"user-memory-facts","discordUserId":"90000000000000000001","factId":"3e300000-0000-4000-8000-000000000022","msg":"Fact forgotten"}
+{"level":30,"time":1798825023251,"pid":14009,"hostname":"vm","name":"user-personality-create","discordUserId":"90000000000000000001","slug":"conf-fact-lock","personalityId":"54aa2b9e-56e0-5f77-87ee-4e81eaabd2f7","msg":"Created personality"}
+{"level":30,"time":1798825023259,"pid":14009,"hostname":"vm","name":"CacheInvalidationService","description":"ALL personalities","msg":"Published cache invalidation event"}
+{"level":30,"time":1798825023275,"pid":14009,"hostname":"vm","name":"user-memory-facts","discordUserId":"90000000000000000001","factId":"3e300000-0000-4000-8000-000000000023","action":"locked","msg":"Fact lock state set"}
+{"level":30,"time":1798825023282,"pid":14009,"hostname":"vm","name":"admin-diagnostic","count":2,"filters":{},"ownerAccess":true,"msg":"Listed recent diagnostic logs"}
+{"level":30,"time":1798825023292,"pid":14009,"hostname":"vm","name":"admin-diagnostic","messageId":"810000000000000001","count":1,"ownerAccess":true,"msg":"Retrieved diagnostic logs by message ID"}
+{"level":30,"time":1798825023301,"pid":14009,"hostname":"vm","name":"admin-diagnostic","messageId":"810000000000000002","requestId":"conf-diag-by-response","ownerAccess":true,"msg":"Retrieved diagnostic log by response message ID"}
+{"level":30,"time":1798825023309,"pid":14009,"hostname":"vm","name":"admin-diagnostic","requestId":"conf-diag-by-request","personalityId":null,"ownerAccess":true,"msg":"Retrieved diagnostic log"}
+{"level":30,"time":1798825026387,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Spawning embedding worker..."}
+{"level":30,"time":1798825026603,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","modelSource":"local","msg":"[LocalEmbeddingService] Worker ready"}
+{"level":30,"time":1798825026607,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Pre-loading embedding model..."}
+{"level":30,"time":1798825026835,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Service initialized successfully"}
+{"level":30,"time":1798825026836,"pid":14022,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798825026889,"pid":14022,"hostname":"vm","name":"NullVectorReembedder","scanned":1,"reembedded":1,"failed":0,"msg":"NULL-vector sweep complete"}
+{"level":30,"time":1798825026920,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Shutting down worker..."}
+{"level":50,"time":1798825026927,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","code":1,"msg":"[LocalEmbeddingService] Worker exited with error code"}
+{"level":30,"time":1798825026928,"pid":14022,"hostname":"vm","name":"LocalEmbeddingService","msg":"[LocalEmbeddingService] Worker terminated"}
+{"level":30,"time":1798825052122,"pid":14228,"hostname":"vm","name":"admin-system-settings-routes","key":"zaiHeadroomPercent","oldValue":75,"newValue":50,"updatedBy":"278863839632818186","msg":"System setting written"}
+{"level":30,"time":1798825052157,"pid":14228,"hostname":"vm","name":"admin-system-settings-routes","key":"extractionEnabled","oldValue":null,"newValue":true,"updatedBy":"278863839632818186","msg":"System setting written"}
+{"level":30,"time":1798825052195,"pid":14228,"hostname":"vm","name":"admin-system-settings-routes","key":"zaiHeadroomPercent","oldValue":75,"newValue":40,"updatedBy":"278863839632818186","msg":"System setting written"}
+{"level":30,"time":1798825054905,"pid":14240,"hostname":"vm","name":"db-sync","excludedCount":23,"msg":"Excluded tables acknowledged"}
+{"level":30,"time":1798825058498,"pid":14262,"hostname":"vm","name":"Queue","host":"localhost","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"Redis config:"}
+{"level":30,"time":1798825061032,"pid":14262,"hostname":"vm","name":"DeduplicationCache","msg":"Redis-backed deduplication cache initialized"}
+{"level":30,"time":1798825061166,"pid":14262,"hostname":"vm","name":"UserService","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","discordId":"90000000000000000001","msg":"Bot owner auto-promoted to superuser"}
+{"level":30,"time":1798825061167,"pid":14262,"hostname":"vm","name":"UserService","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","discordId":"90000000000000000001","personaId":"61149ab7-7cec-5bb0-937e-a703f34877d2","msg":"Created user with default persona"}
+{"level":30,"time":1798825061193,"pid":14262,"hostname":"vm","name":"admin-db-sync","dryRun":false,"allowSchemaSkew":false,"msg":"Starting database sync"}
+{"level":30,"time":1798825061236,"pid":14262,"hostname":"vm","name":"admin-db-sync","msg":"Database sync refused — another sync is already running"}
+{"level":30,"time":1798825061242,"pid":14262,"hostname":"vm","name":"admin-db-sync","result":{"schemaVersion":"v1","stats":{},"warnings":[],"info":[],"deletions":[],"deletionsTruncated":false},"msg":"Database sync complete"}
+{"level":30,"time":1798825061298,"pid":14262,"hostname":"vm","name":"admin-db-sync","dryRun":false,"allowSchemaSkew":false,"msg":"Starting database sync"}
+{"level":50,"time":1798825061313,"pid":14262,"hostname":"vm","name":"asyncHandler","err":{"type":"Error","message":"boom","stack":"Error: boom\n    at /home/user/tzurot/services/api-gateway/src/routes/admin/dbSync.component.test.ts:113:36\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"msg":"Request handler error"}
+{"level":30,"time":1798825061318,"pid":14262,"hostname":"vm","name":"admin-db-sync","dryRun":false,"allowSchemaSkew":false,"msg":"Starting database sync"}
+{"level":30,"time":1798825061330,"pid":14262,"hostname":"vm","name":"admin-db-sync","result":{"schemaVersion":"v1","stats":{},"warnings":[],"info":[],"deletions":[],"deletionsTruncated":false},"msg":"Database sync complete"}
+{"level":40,"time":1798825066365,"pid":14286,"hostname":"vm","name":"SystemSettingsService","key":"zaiHeadroomPercent","msg":"Dropping invalid system-settings key — serving its fallback"}
+{"level":40,"time":1798825069168,"pid":14297,"hostname":"vm","name":"cleanup-job-results","undeliveredCount":2,"durationMs":11,"msg":"Removed job results that were never confirmed delivered"}
+{"level":30,"time":1798825069168,"pid":14297,"hostname":"vm","name":"cleanup-job-results","deletedCount":3,"durationMs":11,"msg":"Cleanup completed"}
+{"level":30,"time":1798825069181,"pid":14297,"hostname":"vm","name":"cleanup-job-results","deletedCount":1,"durationMs":1,"msg":"Cleanup completed"}
+{"level":40,"time":1798825069192,"pid":14297,"hostname":"vm","name":"cleanup-job-results","undeliveredCount":1,"durationMs":1,"msg":"Removed job results that were never confirmed delivered"}
+{"level":30,"time":1798825069193,"pid":14297,"hostname":"vm","name":"cleanup-job-results","deletedCount":1,"durationMs":1,"msg":"Cleanup completed"}
+{"level":40,"time":1798825069394,"pid":14308,"hostname":"vm","name":"RetryDecisionHelper","jobId":"pino-test-job","attempt":1,"modelUsed":"test-model","hasThinking":false,"totalAttempts":3,"msg":"Empty response after post-processing. Retrying..."}
+{"level":50,"time":1798825069396,"pid":14308,"hostname":"vm","name":"RetryDecisionHelper","jobId":"pino-test-job","attempt":3,"modelUsed":"test-model","hasThinking":false,"totalAttempts":3,"msg":"All retries produced empty responses."}
+{"level":40,"time":1798825069397,"pid":14308,"hostname":"vm","name":"RetryDecisionHelper","jobId":"pino-test-job","attempt":1,"modelUsed":"test-model","hasThinking":true,"totalAttempts":3,"msg":"Empty response after post-processing. Retrying..."}
+{"level":40,"time":1798825069398,"pid":14308,"hostname":"vm","name":"RetryDecisionHelper","jobId":"pino-test-job","modelUsed":"test-model","isGuestMode":false,"attempt":1,"matchedTurnsBack":1,"msg":"Cross-turn duplication detected. Retrying..."}
+{"level":50,"time":1798825069398,"pid":14308,"hostname":"vm","name":"RetryDecisionHelper","jobId":"pino-test-job","modelUsed":"test-model","isGuestMode":false,"attempt":3,"matchedTurnsBack":1,"msg":"All retries produced duplicate responses."}
+{"level":40,"time":1798825069399,"pid":14308,"hostname":"vm","name":"RetryDecisionHelper","jobId":"pino-test-job","modelUsed":"test-model","isGuestMode":true,"attempt":2,"matchedTurnsBack":2,"msg":"Cross-turn duplication detected. Retrying..."}
+{"level":30,"time":1798825070112,"pid":14319,"hostname":"vm","name":"Queue","host":"localhost","port":6379,"hasPassword":"[REDACTED]","connectTimeout":20000,"commandTimeout":30000,"msg":"Redis config:"}
+{"level":30,"time":1798825072931,"pid":14319,"hostname":"vm","name":"DeduplicationCache","msg":"Redis-backed deduplication cache initialized"}
+{"level":30,"time":1798825073105,"pid":14319,"hostname":"vm","name":"UserService","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","discordId":"90000000000000000001","msg":"Bot owner auto-promoted to superuser"}
+{"level":30,"time":1798825073106,"pid":14319,"hostname":"vm","name":"UserService","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","discordId":"90000000000000000001","personaId":"61149ab7-7cec-5bb0-937e-a703f34877d2","msg":"Created user with default persona"}
+{"level":30,"time":1798825073153,"pid":14319,"hostname":"vm","name":"user-feedback","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","feedbackId":"052c1e58-758f-531d-a2d8-2c3ee91a8625","msg":"Feedback stored"}
+{"level":30,"time":1798825073175,"pid":14319,"hostname":"vm","name":"user-feedback","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","feedbackId":"77541850-ca39-546f-af82-e652ed0d97c2","msg":"Feedback stored"}
+{"level":30,"time":1798825073183,"pid":14319,"hostname":"vm","name":"user-feedback","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","feedbackId":"25948e7d-7068-5985-8ecf-4d4c91c881e5","msg":"Feedback stored"}
+{"level":30,"time":1798825073189,"pid":14319,"hostname":"vm","name":"user-feedback","userId":"0c0b1c37-0b1d-5854-82b4-dcc493be5ae1","feedbackId":"6ce9b5b8-5d4f-51cd-a75a-050a039116fc","msg":"Feedback stored"}
+
+ Test Files  104 passed (104)
+      Tests  1510 passed | 10 skipped (1520)
+   Start at  17:31:45
+   Duration  367.70s (transform 10.36s, setup 0ms, import 53.23s, tests 299.53s, environment 11ms)
+
+
+=== integration  rc=0  wall=21s
+{"level":30,"time":1798825082127,"pid":14428,"hostname":"vm","name":"VisionProcessor","modelName":"itest/tier-two","attachmentId":"b44592d1-731e-404a-a613-7b59c009f244","msg":"Vision model responded"}
+{"level":30,"time":1798825082128,"pid":14428,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"b44592d1-731e-404a-a613-7b59c009f244","isSticker":false,"tierIndex":1,"model":"itest/tier-two","fromCache":false,"keySource":"user","msg":"Vision fallback tier served the description"}
+{"level":30,"time":1798825082130,"pid":14428,"hostname":"vm","name":"VisionProcessor","urlShape":"<data-url>","modelName":"itest/tier-one","msg":"Invoking vision model"}
+{"level":50,"time":1798825082130,"pid":14428,"hostname":"vm","name":"VisionProcessor","err":{"type":"Error","message":"400 Received 404 status code when fetching URL","stack":"Error: 400 Received 404 status code when fetching URL\n    at /home/user/tzurot/services/ai-worker/src/services/multimodal/describeImageWithFallback.integration.test.ts:267:17\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///home/user/tzurot/node_modules/.pnpm/@vitest+runner@4.1.12/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"},"modelName":"itest/tier-one","errorCategory":"media_not_found","errorType":"permanent","shouldRetry":false,"technicalMessage":"400 Received 404 status code when fetching URL","attachmentId":"d13e7cea-33f3-4c64-9f59-c05910289538","personalityName":"IntegrationPersona","msg":"Vision model invocation failed"}
+{"level":40,"time":1798825082131,"pid":14428,"hostname":"vm","name":"VisionDescriptionCache","attachmentId":"d13e7cea-33f3-4c64-9f59-c05910289538","model":"itest/tier-one","tier":2,"category":"media_not_found","ttlSeconds":3600,"cachedAt":"2027-01-01T17:38:02.131Z","msg":"[VisionDescriptionCache] Stored failure in negative cache"}
+{"level":30,"time":1798825082131,"pid":14428,"hostname":"vm","name":"VisionFallbackLoop","attachmentId":"d13e7cea-33f3-4c64-9f59-c05910289538","model":"itest/tier-one","category":"media_not_found","msg":"Vision terminate category — attachment unfetchable, not retrying other tiers"}
+{"level":30,"time":1798825082133,"pid":14428,"hostname":"vm","name":"RedisService","msg":"Closing Redis connection..."}
+{"level":30,"time":1798825082133,"pid":14428,"hostname":"vm","name":"RedisService","msg":"Redis connection closed"}
+{"level":30,"time":1798825082662,"pid":14439,"hostname":"vm","name":"scheduledJobSchedule","key":"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4","name":"process-pending-memories","pattern":"*/10 * * * *","msg":"Removed stale job scheduler"}
+{"level":30,"time":1798825082712,"pid":14439,"hostname":"vm","name":"scheduledJobSchedule","key":"stale-removed-scheduled-job","name":"stale-removed-scheduled-job","pattern":"*/5 * * * *","msg":"Removed stale job scheduler"}
+{"level":30,"time":1798825083604,"pid":14450,"hostname":"vm","name":"PrismaService","max":2,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798825083620,"pid":14450,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798825083785,"pid":14450,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798825083821,"pid":14450,"hostname":"vm","name":"LongTermMemoryService","pendingMemoryId":"6edd0c05-6d29-5105-aeb7-98f174873a38","personaId":"e2450a20-7a35-4908-aaf5-08f65e0d251f","personalityId":"9a4b2cef-9823-4a08-8246-5d5bb077f2ca","msg":"Skipped memory for a deleted turn"}
+{"level":30,"time":1798825083829,"pid":14450,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798825083957,"pid":14450,"hostname":"vm","name":"LongTermMemoryService","canonScope":"personal","personalityName":"Deleted Turn Fixture","personaId":"e2450a20-7a35-4908-aaf5-08f65e0d251f","msg":"Stored interaction to LTM"}
+{"level":30,"time":1798825083999,"pid":14450,"hostname":"vm","name":"forget-deleted-messages","count":1,"repliesForgotten":0,"pinnedKept":0,"ambiguousKept":0,"unmatchedKept":0,"unobservedKept":0,"memoriesForgotten":1,"quotesRemoved":0,"siblingsForgotten":0,"memoryIds":[],"chunkGroupIds":[],"pendingIds":[],"durationMs":40,"msg":"Soft deleted 1 messages"}
+{"level":30,"time":1798825084003,"pid":14450,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":40,"time":1798825087748,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","msg":"Auth context not available - inline processing has no user key; only a free model can use the system key"}
+{"level":30,"time":1798825087749,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","directAttachmentCount":0,"referencedMessageCount":0,"referencedAttachmentCount":0,"extendedContextAttachmentCount":0,"totalPreprocessed":0,"msg":"Preprocessing results ready"}
+{"level":30,"time":1798825087858,"pid":14463,"hostname":"vm","name":"UserService","userId":"0415892a-8b84-518a-9411-5f68c0dc73da","discordId":"900000000000000700","personaId":"c00401c4-099a-53c2-9b1b-8bd35189eae6","msg":"Created user with default persona"}
+{"level":30,"time":1798825087898,"pid":14463,"hostname":"vm","name":"ConversationHistoryService","inScopeCount":0,"evicted":0,"take":0,"chunk":13,"headRowId":null,"degraded":false,"channelId":"fixture-channel","msg":"Retrieved channel history window"}
+{"level":30,"time":1798825087900,"pid":14463,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"fixture-channel","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1798825087900,"pid":14463,"hostname":"vm","name":"ContextStep","jobId":"contract-job","kind":"envelope","historyLength":0,"referencedCount":0,"crossChannelGroups":0,"msg":"Context assembled"}
+{"level":30,"time":1798825087901,"pid":14463,"hostname":"vm","name":"sameChannelRender","mode":"summarized","verbatimExchanges":0,"summarized":0,"fallbackVerbatim":0,"omitted":0,"inputEntries":0,"msg":"Same-channel history rendered"}
+{"level":40,"time":1798825087907,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","msg":"Auth context not available - inline processing has no user key; only a free model can use the system key"}
+{"level":30,"time":1798825087913,"pid":14463,"hostname":"vm","name":"ConversationHistoryService","inScopeCount":0,"evicted":0,"take":0,"chunk":13,"headRowId":null,"degraded":false,"channelId":"fixture-channel","msg":"Retrieved channel history window"}
+{"level":30,"time":1798825087930,"pid":14463,"hostname":"vm","name":"ConversationHistoryService","inScopeCount":0,"evicted":0,"take":0,"chunk":13,"headRowId":null,"degraded":false,"channelId":"fixture-channel","msg":"Retrieved channel history window"}
+{"level":30,"time":1798825087921,"pid":14463,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"fixture-channel","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1798825087930,"pid":14463,"hostname":"vm","name":"HistoryWindowTelemetry","channelId":"fixture-channel","headRowId":null,"extendedContextPrepended":null,"msg":"History window cache boundary"}
+{"level":30,"time":1798825087921,"pid":14463,"hostname":"vm","name":"ContextStep","jobId":"contract-job","kind":"envelope","historyLength":0,"referencedCount":2,"crossChannelGroups":0,"msg":"Context assembled"}
+{"level":30,"time":1798825087930,"pid":14463,"hostname":"vm","name":"ContextStep","jobId":"contract-job","kind":"envelope","historyLength":0,"referencedCount":0,"crossChannelGroups":0,"msg":"Context assembled"}
+{"level":30,"time":1798825087921,"pid":14463,"hostname":"vm","name":"sameChannelRender","mode":"summarized","verbatimExchanges":0,"summarized":0,"fallbackVerbatim":0,"omitted":0,"inputEntries":0,"msg":"Same-channel history rendered"}
+{"level":30,"time":1798825087930,"pid":14463,"hostname":"vm","name":"sameChannelRender","mode":"summarized","verbatimExchanges":0,"summarized":0,"fallbackVerbatim":0,"omitted":0,"inputEntries":0,"msg":"Same-channel history rendered"}
+{"level":30,"time":1798825087907,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","dependencyCount":2,"msg":"Fetching preprocessing results from dependency jobs"}
+{"level":30,"time":1798825087908,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","directAttachmentCount":0,"referencedMessageCount":2,"referencedAttachmentCount":2,"extendedContextAttachmentCount":0,"totalPreprocessed":2,"msg":"Preprocessing results ready"}
+{"level":40,"time":1798825087925,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","msg":"Auth context not available - inline processing has no user key; only a free model can use the system key"}
+{"level":30,"time":1798825087925,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","dependencyCount":2,"msg":"Fetching preprocessing results from dependency jobs"}
+{"level":30,"time":1798825087925,"pid":14463,"hostname":"vm","name":"DependencyStep","jobId":"contract-job","directAttachmentCount":2,"referencedMessageCount":0,"referencedAttachmentCount":0,"extendedContextAttachmentCount":0,"totalPreprocessed":2,"msg":"Preprocessing results ready"}
+{"level":30,"time":1798825088908,"pid":14481,"hostname":"vm","name":"PrismaService","max":2,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798825088925,"pid":14481,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":30,"time":1798825089183,"pid":14481,"hostname":"vm","name":"PrismaService","total":1,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798825089211,"pid":14481,"hostname":"vm","name":"PgvectorMemoryAdapter","embeddingDimension":384,"msg":"Pgvector Memory Adapter initialized with local embedding service"}
+{"level":40,"time":1798825089303,"pid":14481,"hostname":"vm","name":"memory-batch-helpers","discordUserId":"9517334212740854575","personalityId":"98720389-dae8-4e74-974e-f33253fb7266","personalityName":"Pending Forget Fixture","personaCount":1,"timeframe":"all","deletedCount":1,"skippedLocked":0,"pendingDeleted":1,"msg":"[Memory] Batch delete completed"}
+{"level":30,"time":1798825089311,"pid":14481,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798825089802,"pid":14494,"hostname":"vm","name":"PrismaService","max":4,"connectionTimeoutMillis":10000,"msg":"Prisma client initialized with configured pg.Pool"}
+{"level":30,"time":1798825089976,"pid":14494,"hostname":"vm","name":"PrismaService","total":2,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798825089979,"pid":14494,"hostname":"vm","name":"PrismaService","total":2,"idle":0,"waiting":0,"msg":"pg.Pool established a new connection"}
+{"level":30,"time":1798825090013,"pid":14494,"hostname":"vm","name":"apply-live-deletes","channelId":"7191221346785690182","requestedCount":1,"forgotten":0,"needsEvidenceCount":0,"deferredCount":1,"unmatchedCount":0,"msg":"Applied live Discord deletes"}
+{"level":30,"time":1798825090017,"pid":14494,"hostname":"vm","name":"apply-live-deletes","channelId":"7191221346785690182","requestedCount":1,"forgotten":0,"needsEvidenceCount":0,"deferredCount":1,"unmatchedCount":0,"msg":"Applied live Discord deletes"}
+{"level":30,"time":1798825090069,"pid":14494,"hostname":"vm","name":"forget-deleted-messages","count":1,"repliesForgotten":0,"pinnedKept":0,"ambiguousKept":0,"unmatchedKept":1,"unobservedKept":0,"memoriesForgotten":0,"quotesRemoved":0,"siblingsForgotten":0,"memoryIds":[],"chunkGroupIds":[],"pendingIds":[],"durationMs":48,"msg":"Soft deleted 1 messages"}
+{"level":30,"time":1798825090069,"pid":14494,"hostname":"vm","name":"apply-live-deletes","channelId":"7191221346785690182","requestedCount":1,"forgotten":1,"needsEvidenceCount":0,"deferredCount":0,"unmatchedCount":0,"msg":"Applied live Discord deletes"}
+{"level":30,"time":1798825090075,"pid":14494,"hostname":"vm","name":"PrismaService","msg":"Prisma client disconnected"}
+{"level":30,"time":1798825090584,"pid":14509,"hostname":"vm","name":"cleanup-redis-job-results","streamTrimmed":1,"completedCleaned":1,"failedCleaned":1,"completedHitPassCap":false,"failedHitPassCap":false,"msg":"Redis job-result cleanup completed"}
+
+ Test Files  22 passed (22)
+      Tests  81 passed (81)
+   Start at  17:37:54
+   Duration  20.38s (transform 2.77s, setup 0ms, import 9.63s, tests 7.58s, environment 2ms)
+
+
+=== clean-tree  rc=0  wall=0s
+
