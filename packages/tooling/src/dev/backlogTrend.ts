@@ -29,13 +29,13 @@ import { openTasks, parseTaskFile, type TrackerTask } from './trackerTasks.js';
 import {
   collectHistoricalBlobs,
   isInsideGitWorkTree,
+  MS_PER_DAY,
   resolveCommitAtDaysAgo,
   type TreeEntry,
 } from './backlogTrendGit.js';
 
 const TREND_WEEKS = 4;
 const DAYS_PER_WEEK = 7;
-const MS_PER_DAY = 86_400_000;
 /**
  * Closed-card path prefixes of a path read from history: the archive, in
  * either place of the store, plus the 2.x-only completed directory (old refs

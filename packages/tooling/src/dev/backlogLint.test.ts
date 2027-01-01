@@ -3,7 +3,6 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import {
   ALLOW_ORIGIN_ID_COLLISION_ENV,
-  checkArchiveIdConflicts,
   checkDuplicateTaskIds,
   checkOriginIdCollisions,
   checkTaskTriage,
@@ -477,71 +476,6 @@ describe('checkTaskTriage', () => {
   });
 });
 
-describe('checkArchiveIdConflicts', () => {
-  it('passes when the two directories are disjoint', () => {
-    expect(checkArchiveIdConflicts(['task-10 - live.md'], ['task-9 - archived.md'])).toEqual([]);
-  });
-
-  it('flags a task present in both directories, naming the id and both paths', () => {
-    const [problem] = checkArchiveIdConflicts(
-      ['task-544 - Some-task.md'],
-      ['task-544 - Some-task.md']
-    );
-    expect(problem).toContain('task-544 is BOTH live and archived');
-    expect(problem).toContain(`${CARD_TASKS_DIR}/task-544 - Some-task.md`);
-    expect(problem).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-544 - Some-task.md`);
-  });
-
-  it('catches the overlap when the two copies were renamed apart', () => {
-    // Comparing full filenames would miss this: the archive move and a later
-    // title edit leave the same id under two different names, and the live copy
-    // still answers every open-pool query.
-    const [problem] = checkArchiveIdConflicts(
-      ['task-544 - Renamed-after-the-move.md'],
-      ['task-544 - Original-title.md']
-    );
-    expect(problem).toContain('task-544 is BOTH live and archived');
-  });
-
-  it('reports every overlapping id, not just the first', () => {
-    const problems = checkArchiveIdConflicts(
-      ['task-1 - a.md', 'task-2 - b.md', 'task-3 - c.md'],
-      ['task-1 - a.md', 'task-3 - c.md']
-    );
-    expect(problems).toHaveLength(2);
-    expect(problems.join('\n')).toContain('task-1 is BOTH');
-    expect(problems.join('\n')).toContain('task-3 is BOTH');
-    expect(problems.join('\n')).not.toContain('task-2');
-  });
-
-  it('is empty when the archive is empty — the ordinary state', () => {
-    expect(checkArchiveIdConflicts(['task-1 - a.md'], [])).toEqual([]);
-  });
-
-  it('flags two files sharing an id INSIDE the archive, naming every copy', () => {
-    // Same failure shape one directory over: each file looks correct alone, and
-    // a last-writer-wins map would compare one and report neither.
-    const problems = checkArchiveIdConflicts([], ['task-7 - original.md', 'task-7 - a-copy.md']);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('task-7 appears 2 times');
-    expect(problems[0]).toContain('task-7 - original.md');
-    expect(problems[0]).toContain('task-7 - a-copy.md');
-  });
-
-  it('names every archived copy when a live file collides with duplicated ones', () => {
-    const [, liveProblem] = checkArchiveIdConflicts(
-      ['task-7 - live.md'],
-      ['task-7 - one.md', 'task-7 - two.md']
-    );
-    // FULL paths, asserted with their directory prefix — a bare-filename
-    // assertion passes whether or not the second copy is prefixed, which is
-    // exactly how the missing prefix survived into review.
-    expect(liveProblem).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-7 - one.md`);
-    expect(liveProblem).toContain(`${CARD_ARCHIVE_TASKS_DIR}/task-7 - two.md`);
-    expect(liveProblem).toContain(`${CARD_TASKS_DIR}/task-7 - live.md`);
-  });
-});
-
 describe('runBacklogLint', () => {
   let logSpy: ReturnType<typeof vi.spyOn>;
 
@@ -908,6 +842,69 @@ describe('runBacklogLint', () => {
     expect(out).toContain('task-7 - original.md');
     expect(out).toContain('task-7 - a-copy.md');
     expect(process.exitCode).toBe(1);
+  });
+
+  it('fails the run when an id sits in BOTH closed directories, naming both paths', async () => {
+    // A card completed in one clone and archived by hand in another puts the
+    // same id under archive/tasks/ and completed/: each copy is legal where it
+    // sits, neither live-vs-closed call sees the pair, and every id lookup is
+    // ambiguous until one copy goes.
+    const closedCopy = VALID_TASK.replace('id: TASK-1', 'id: TASK-312').replace(
+      'status: To Do',
+      'status: Done'
+    );
+    const fileName = 'task-312 - Closed twice.md';
+    mockFs(
+      {
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_ARCHIVE_TASKS_DIR}/${fileName}`]: closedCopy,
+        [`${CARD_COMPLETED_DIR}/${fileName}`]: closedCopy,
+      },
+      ['doc-1 - Foo.md'],
+      undefined,
+      {},
+      {
+        [CARD_ARCHIVE_TASKS_DIR]: [{ name: fileName }],
+        [CARD_COMPLETED_DIR]: [{ name: fileName }],
+      }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('task-312 appears in BOTH closed directories');
+    expect(out).toContain(`${CARD_ARCHIVE_TASKS_DIR}/${fileName}`);
+    expect(out).toContain(`${CARD_COMPLETED_DIR}/${fileName}`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('passes when the two closed directories hold distinct ids', async () => {
+    const doneCopy = (id: string): string =>
+      VALID_TASK.replace('id: TASK-1', `id: ${id}`).replace('status: To Do', 'status: Done');
+    const archivedFile = 'task-20 - Archived elsewhere.md';
+    const completedFile = 'task-21 - Completed elsewhere.md';
+    mockFs(
+      {
+        'planning/now.md': '### 🎯 Current Focus (max 3)\n1. a\n2. b\n',
+        'planning/cold/queue.md': `- **Foo** (\`doc-1\`)\n\n${VALID_HALF_FINISHED}`,
+        [`${CARD_ARCHIVE_TASKS_DIR}/${archivedFile}`]: doneCopy('TASK-20'),
+        [`${CARD_COMPLETED_DIR}/${completedFile}`]: doneCopy('TASK-21'),
+      },
+      ['doc-1 - Foo.md'],
+      undefined,
+      {},
+      {
+        [CARD_ARCHIVE_TASKS_DIR]: [{ name: archivedFile }],
+        [CARD_COMPLETED_DIR]: [{ name: completedFile }],
+      }
+    );
+
+    await runBacklogLint({ rootDir: '/repo', origin: NO_ORIGIN_FILES });
+
+    const out = logSpy.mock.calls.flat().join('\n');
+    expect(out).toContain('Backlog layout in sync');
+    expect(process.exitCode).not.toBe(1);
   });
 
   it('warns on an uncommitted tracker file but does not set a non-zero exit code', async () => {

@@ -248,6 +248,26 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     }
   );
 
+  it('counts a non-Done card under completed/ in history as closed, not open', () => {
+    // Status alone does not explain the exclusion: a stale-status card under
+    // completed/ still parses as open, so only the closed-path-prefix check
+    // keeps it out of the historical open count.
+    const dir = makeTempDir();
+    git(dir, ['init', '-b', 'main']);
+    mkdirSync(join(dir, CARD_TASKS_DIR), { recursive: true });
+    mkdirSync(join(dir, CARD_COMPLETED_DIR), { recursive: true });
+    writeTask(dir, `${CARD_TASKS_DIR}/task-1 - live.md`, taskMarkdown({ id: 'TASK-1' }));
+    writeTask(
+      dir,
+      `${CARD_COMPLETED_DIR}/task-4 - status-stale.md`,
+      taskMarkdown({ id: 'TASK-4', status: 'To Do' })
+    );
+    commitAll(dir, 'base commit', 10);
+
+    const trend = computeBacklogTrend(dir, [], NOW);
+    expect(trend.available && trend.sevenDaysAgo?.openCount).toBe(1);
+  });
+
   it('returns not-a-git-repo for a plain non-git directory', () => {
     const dir = makeTempDir();
     expect(computeBacklogTrend(dir, [], NOW)).toEqual({
@@ -279,6 +299,7 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     // `cat-file --batch`, so the working tree stays a real git repo while the
     // blob fetch fails.
     const stubBin = makeTempDir('backlog-trend-stub-bin-');
+    // `which` is POSIX-only; fine for CI (Linux runners) today.
     const realGit = execFileSync('which', ['git'], { encoding: 'utf-8' }).trim();
     const stubScript = [
       '#!/bin/sh',
@@ -290,8 +311,7 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
     ].join('\n');
     writeFileSync(join(stubBin, 'git'), stubScript, { mode: 0o755 });
 
-    const prevPath = process.env.PATH;
-    process.env.PATH = `${stubBin}:${prevPath ?? ''}`;
+    vi.stubEnv('PATH', `${stubBin}:${process.env.PATH ?? ''}`);
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       expect(computeBacklogTrend(dir, [], NOW)).toEqual({
@@ -304,7 +324,7 @@ describe('computeBacklogTrend & runBacklogDigest (real git fixture repos)', () =
       expect(out).toContain('## Trend (last 28 days — open tasks & weekly filed vs closed)');
       expect(out).toContain('- (git history read failed — trend skipped; retry may succeed)');
     } finally {
-      process.env.PATH = prevPath;
+      vi.unstubAllEnvs();
     }
     expect(process.exitCode).toBeUndefined();
   });
