@@ -43,6 +43,7 @@ import {
   type BrowseSelectOption,
 } from '../../utils/browse/index.js';
 import { buildSelectSeveralToggleRow } from '../../utils/browse/multiSelectBatch.js';
+import { followUpBrowsePageFailure } from '../../utils/browse/pageLoadFailure.js';
 import { resolveOptionalPersonality } from './resolveHelpers.js';
 import { buildMemoryActionId, handleMemorySelect } from './detail.js';
 import { handleMemoryDetailAction } from './detailActionRouter.js';
@@ -198,6 +199,21 @@ function buildBrowseComponents(
   ];
 }
 
+function listMemories(
+  userClient: UserClient,
+  personalityId: string | undefined,
+  offset: number,
+  limit: number
+): ReturnType<UserClient['list']> {
+  return userClient.list({
+    limit: limit.toString(),
+    offset: offset.toString(),
+    sort: 'createdAt',
+    order: 'desc',
+    ...(personalityId !== undefined && { personalityId }),
+  });
+}
+
 /**
  * Fetch memories from API
  */
@@ -207,19 +223,8 @@ export async function fetchMemories(
   offset: number,
   limit: number
 ): Promise<BrowseResponse | null> {
-  const result = await userClient.list({
-    limit: limit.toString(),
-    offset: offset.toString(),
-    sort: 'createdAt',
-    order: 'desc',
-    ...(personalityId !== undefined && { personalityId }),
-  });
-
-  if (!result.ok) {
-    return null;
-  }
-
-  return result.data;
+  const result = await listMemories(userClient, personalityId, offset, limit);
+  return result.ok ? result.data : null;
 }
 
 /**
@@ -329,38 +334,45 @@ export async function handleBrowsePagination(interaction: ButtonInteraction): Pr
   const newPage = parsed.page;
   const { userClient } = clientsFor(interaction);
 
-  const data = await fetchMemories(
-    userClient,
-    personalityId,
-    newPage * MEMORIES_PER_PAGE,
-    MEMORIES_PER_PAGE
-  );
-  if (data === null) {
-    await interaction.followUp({
-      content: renderSpec(CATALOG.error.transient("Couldn't load that page right now.")),
-      flags: MessageFlags.Ephemeral,
+  try {
+    const result = await listMemories(
+      userClient,
+      personalityId,
+      newPage * MEMORIES_PER_PAGE,
+      MEMORIES_PER_PAGE
+    );
+    if (!result.ok) {
+      logger.warn(
+        { userId, status: result.status, error: result.error, page: newPage },
+        'Failed to fetch memories for pagination'
+      );
+      await followUpBrowsePageFailure(interaction, result, 'memories');
+      return;
+    }
+
+    const { total, memories } = result.data;
+    const { totalPages, safePage } = calculatePaginationState(total, MEMORIES_PER_PAGE, newPage);
+    const embed = buildBrowseEmbed({
+      memories,
+      total,
+      page: safePage,
+      personalityId,
     });
-    return;
+    const components = buildBrowseComponents(memories, safePage, totalPages);
+
+    await interaction.editReply({ embeds: [embed], components });
+
+    // Update session so detail view's "back" button knows the current page
+    await updateMemoryListSessionPage({
+      userId,
+      messageId,
+      kind: 'browse',
+      newPage: safePage,
+    });
+  } catch (error) {
+    logger.error({ err: error, userId, page: newPage }, 'Failed to load memory browse page');
+    await followUpBrowsePageFailure(interaction, error, 'memories');
   }
-
-  const { totalPages, safePage } = calculatePaginationState(data.total, MEMORIES_PER_PAGE, newPage);
-  const embed = buildBrowseEmbed({
-    memories: data.memories,
-    total: data.total,
-    page: safePage,
-    personalityId,
-  });
-  const components = buildBrowseComponents(data.memories, safePage, totalPages);
-
-  await interaction.editReply({ embeds: [embed], components });
-
-  // Update session so detail view's "back" button knows the current page
-  await updateMemoryListSessionPage({
-    userId,
-    messageId,
-    kind: 'browse',
-    newPage: safePage,
-  });
 }
 
 /**

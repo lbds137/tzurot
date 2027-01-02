@@ -12,7 +12,6 @@
 import {
   type EmbedBuilder,
   escapeMarkdown,
-  MessageFlags,
   type ButtonInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
@@ -47,6 +46,7 @@ import {
   formatFilterLabeled,
   type BrowseActionRow,
 } from '../../utils/browse/index.js';
+import { followUpBrowsePageFailure } from '../../utils/browse/pageLoadFailure.js';
 import {
   PRESET_DASHBOARD_CONFIG,
   flattenPresetData,
@@ -354,6 +354,42 @@ export async function handleBrowse(context: DeferredCommandContext): Promise<voi
   }
 }
 
+type PresetBrowseResult =
+  | { ok: true; embed: EmbedBuilder; components: BrowseActionRow[] }
+  | { ok: false; failure: unknown };
+
+async function buildBrowseResponseResult(
+  userClient: UserClient,
+  browseContext: {
+    page: number;
+    filter: PresetBrowseFilter;
+    query: string | null;
+  }
+): Promise<PresetBrowseResult> {
+  const { page, filter, query } = browseContext;
+
+  // Re-fetch all presets (capability axis applied client-side) via typed client
+  const [presetsResult, walletResult] = await Promise.all([
+    userClient.listUserLlmConfigs(),
+    userClient.listWalletKeys(),
+  ]);
+
+  if (!presetsResult.ok) {
+    logger.warn({ status: presetsResult.status }, 'Failed to fetch presets');
+    return { ok: false, failure: presetsResult };
+  }
+
+  // Only show guest mode when we successfully verified no active chat-capable
+  // keys (voice-only keys don't count)
+  // If wallet API failed, assume user might have keys (don't restrict them)
+  const isGuestMode = walletResult.ok && !hasActiveChatCapableKey(walletResult.data.keys);
+
+  return {
+    ok: true,
+    ...buildBrowsePage(presetsResult.data.configs, filter, query, page, isGuestMode),
+  };
+}
+
 /**
  * Build browse response for a given context
  * Reusable for pagination and back-from-dashboard navigation
@@ -366,24 +402,8 @@ export async function buildBrowseResponse(
     query: string | null;
   }
 ): Promise<{ embed: EmbedBuilder; components: BrowseActionRow[] } | null> {
-  const { page, filter, query } = browseContext;
-
-  // Re-fetch all presets (capability axis applied client-side) via typed client
-  const [presets, walletResult] = await Promise.all([
-    fetchPresets(userClient),
-    userClient.listWalletKeys(),
-  ]);
-
-  if (presets === null) {
-    return null;
-  }
-
-  // Only show guest mode when we successfully verified no active chat-capable
-  // keys (voice-only keys don't count)
-  // If wallet API failed, assume user might have keys (don't restrict them)
-  const isGuestMode = walletResult.ok && !hasActiveChatCapableKey(walletResult.data.keys);
-
-  return buildBrowsePage(presets, filter, query, page, isGuestMode);
+  const result = await buildBrowseResponseResult(userClient, browseContext);
+  return result.ok ? { embed: result.embed, components: result.components } : null;
 }
 
 // Register the preset browse rebuilder with the shared registry at module
@@ -406,23 +426,6 @@ registerBrowseRebuilder('preset', async (interaction, browseContext, successBann
   };
 });
 
-/** Ephemeral nudge when a page fails to load (the prior view stays put). */
-const PAGE_LOAD_FAILED_MSG = "⏳ Couldn't load that page — please try again.";
-
-/**
- * Best-effort ephemeral nudge for a failed page-load. The followUp itself can
- * throw (e.g. Discord 10062 Unknown Interaction if the token expired during the
- * fetch); swallow + log so the handler stays unconditionally non-throwing — the
- * nudge is a courtesy, not a guarantee.
- */
-async function sendPageLoadNudge(interaction: ButtonInteraction): Promise<void> {
-  await interaction
-    .followUp({ content: PAGE_LOAD_FAILED_MSG, flags: MessageFlags.Ephemeral })
-    .catch(err =>
-      logger.warn({ err, userId: interaction.user.id }, 'Failed to send page-load nudge')
-    );
-}
-
 /**
  * Handle browse pagination button clicks
  */
@@ -440,11 +443,11 @@ export async function handleBrowsePagination(interaction: ButtonInteraction): Pr
 
   try {
     const { userClient } = clientsFor(interaction);
-    const result = await buildBrowseResponse(userClient, parsed);
+    const result = await buildBrowseResponseResult(userClient, parsed);
 
-    if (result === null) {
+    if (!result.ok) {
       logger.warn({ userId: interaction.user.id }, 'Failed to fetch presets for pagination');
-      await sendPageLoadNudge(interaction);
+      await followUpBrowsePageFailure(interaction, result.failure, 'presets');
       return;
     }
 
@@ -454,8 +457,7 @@ export async function handleBrowsePagination(interaction: ButtonInteraction): Pr
       { err: error, userId: interaction.user.id, ...parsed },
       'Error during browse pagination'
     );
-    // Keep the existing view; surface a non-destructive ephemeral nudge.
-    await sendPageLoadNudge(interaction);
+    await followUpBrowsePageFailure(interaction, error, 'presets');
   }
 }
 

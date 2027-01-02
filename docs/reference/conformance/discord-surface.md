@@ -734,9 +734,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/preset/browse.ts | channelId | 1 |
 | services/bot-client/src/commands/preset/browse.ts | customId | 2 |
 | services/bot-client/src/commands/preset/browse.ts | escapeMarkdown | 1 |
-| services/bot-client/src/commands/preset/browse.ts | id | 6 |
+| services/bot-client/src/commands/preset/browse.ts | id | 5 |
 | services/bot-client/src/commands/preset/browse.ts | message | 1 |
-| services/bot-client/src/commands/preset/browse.ts | user | 4 |
+| services/bot-client/src/commands/preset/browse.ts | user | 3 |
 | services/bot-client/src/commands/preset/browse.ts | values | 1 |
 | services/bot-client/src/commands/preset/create.ts | channelId | 1 |
 | services/bot-client/src/commands/preset/create.ts | id | 3 |
@@ -2464,18 +2464,17 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/inspect/extendedViews.ts | MessageFlags.Ephemeral | 6 |
 | services/bot-client/src/commands/inspect/index.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/commands/inspect/views.ts | MessageFlags.Ephemeral | 9 |
-| services/bot-client/src/commands/memory/browse.ts | MessageFlags.Ephemeral | 2 |
+| services/bot-client/src/commands/memory/browse.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/memory/detail.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/commands/memory/detailModals.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/commands/memory/factsDetail.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/memory/interactionHandlers.ts | MessageFlags.Ephemeral | 2 |
-| services/bot-client/src/commands/memory/search.ts | MessageFlags.Ephemeral | 2 |
+| services/bot-client/src/commands/memory/search.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/models/browse.ts | MessageFlags.Ephemeral | 3 |
 | services/bot-client/src/commands/persona/create.ts | MessageFlags.Ephemeral | 2 |
 | services/bot-client/src/commands/persona/dashboard.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/commands/persona/override/set.ts | MessageFlags.Ephemeral | 4 |
 | services/bot-client/src/commands/persona/view.ts | MessageFlags.Ephemeral | 1 |
-| services/bot-client/src/commands/preset/browse.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/preset/create.ts | MessageFlags.Ephemeral | 1 |
 | services/bot-client/src/commands/preset/dashboard.ts | MessageFlags.Ephemeral | 6 |
 | services/bot-client/src/commands/preset/dashboardButtons.ts | MessageFlags.Ephemeral | 5 |
@@ -2586,7 +2585,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/batchDelete.ts | editReply | 2 |
 | services/bot-client/src/commands/memory/batchDelete.ts | update | 1 |
 | services/bot-client/src/commands/memory/browse.ts | editReply | 2 |
-| services/bot-client/src/commands/memory/browse.ts | followUp | 2 |
+| services/bot-client/src/commands/memory/browse.ts | followUp | 1 |
 | services/bot-client/src/commands/memory/detail.ts | deferReply | 2 |
 | services/bot-client/src/commands/memory/detail.ts | editReply | 5 |
 | services/bot-client/src/commands/memory/detailModals.ts | editReply | 1 |
@@ -2604,7 +2603,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/memoriesBatchConfirm.ts | editReply | 1 |
 | services/bot-client/src/commands/memory/purge.ts | editReply | 2 |
 | services/bot-client/src/commands/memory/search.ts | editReply | 2 |
-| services/bot-client/src/commands/memory/search.ts | followUp | 2 |
+| services/bot-client/src/commands/memory/search.ts | followUp | 1 |
 | services/bot-client/src/commands/models/browse.ts | editReply | 1 |
 | services/bot-client/src/commands/models/browse.ts | followUp | 3 |
 | services/bot-client/src/commands/persona/autocomplete.ts | respond | 4 |
@@ -2621,7 +2620,6 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/persona/view.ts | editReply | 1 |
 | services/bot-client/src/commands/preset/autocomplete.ts | respond | 6 |
 | services/bot-client/src/commands/preset/browse.ts | editReply | 4 |
-| services/bot-client/src/commands/preset/browse.ts | followUp | 1 |
 | services/bot-client/src/commands/preset/create.ts | deferReply | 1 |
 | services/bot-client/src/commands/preset/create.ts | editReply | 1 |
 | services/bot-client/src/commands/preset/dashboard.ts | followUp | 5 |
@@ -3002,9 +3000,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/batchDelete.ts | content | 2 |
 | services/bot-client/src/commands/memory/batchDelete.ts | embeds | 3 |
 | services/bot-client/src/commands/memory/browse.ts | components | 2 |
-| services/bot-client/src/commands/memory/browse.ts | content | 2 |
+| services/bot-client/src/commands/memory/browse.ts | content | 1 |
 | services/bot-client/src/commands/memory/browse.ts | embeds | 2 |
-| services/bot-client/src/commands/memory/browse.ts | flags | 2 |
+| services/bot-client/src/commands/memory/browse.ts | flags | 1 |
 | services/bot-client/src/commands/memory/detail.ts | components | 3 |
 | services/bot-client/src/commands/memory/detail.ts | content | 2 |
 | services/bot-client/src/commands/memory/detail.ts | embeds | 3 |
@@ -3033,9 +3031,9 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/memory/purge.ts | content | 2 |
 | services/bot-client/src/commands/memory/purge.ts | embeds | 1 |
 | services/bot-client/src/commands/memory/search.ts | components | 2 |
-| services/bot-client/src/commands/memory/search.ts | content | 2 |
+| services/bot-client/src/commands/memory/search.ts | content | 1 |
 | services/bot-client/src/commands/memory/search.ts | embeds | 2 |
-| services/bot-client/src/commands/memory/search.ts | flags | 2 |
+| services/bot-client/src/commands/memory/search.ts | flags | 1 |
 | services/bot-client/src/commands/models/browse.ts | components | 1 |
 | services/bot-client/src/commands/models/browse.ts | content | 2 |
 | services/bot-client/src/commands/models/browse.ts | embeds | 2 |
@@ -3054,9 +3052,8 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/persona/override/set.ts | flags | 1 |
 | services/bot-client/src/commands/persona/view.ts | flags | 1 |
 | services/bot-client/src/commands/preset/browse.ts | components | 4 |
-| services/bot-client/src/commands/preset/browse.ts | content | 3 |
+| services/bot-client/src/commands/preset/browse.ts | content | 2 |
 | services/bot-client/src/commands/preset/browse.ts | embeds | 4 |
-| services/bot-client/src/commands/preset/browse.ts | flags | 1 |
 | services/bot-client/src/commands/preset/create.ts | components | 1 |
 | services/bot-client/src/commands/preset/create.ts | embeds | 1 |
 | services/bot-client/src/commands/preset/create.ts | flags | 1 |
@@ -3264,4 +3261,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3194 entries across 7299 sites.
+Total: 3191 entries across 7285 sites.

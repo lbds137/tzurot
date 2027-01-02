@@ -39,6 +39,7 @@ import {
   formatPageIndicator,
 } from '../../utils/browse/index.js';
 import { buildSelectSeveralToggleRow } from '../../utils/browse/multiSelectBatch.js';
+import { followUpBrowsePageFailure } from '../../utils/browse/pageLoadFailure.js';
 import { resolveOptionalPersonality } from './resolveHelpers.js';
 import { buildMemoryActionId, handleMemorySelect } from './detail.js';
 import { formatMemorySelectOption } from './browse.js';
@@ -248,15 +249,10 @@ interface FetchSearchOptions {
   preferTextSearch?: boolean;
 }
 
-/**
- * Fetch search results from API
- */
-export async function fetchSearchResults(
-  options: FetchSearchOptions
-): Promise<SearchResponse | null> {
+function searchMemories(options: FetchSearchOptions): ReturnType<UserClient['search']> {
   const { userClient, query, personalityId, offset, limit, preferTextSearch } = options;
 
-  const result = await userClient.search({
+  return userClient.search({
     query,
     limit,
     offset,
@@ -264,12 +260,16 @@ export async function fetchSearchResults(
     // Optimization: skip semantic search attempt if we know first page fell back to text
     ...(preferTextSearch === true && { preferTextSearch: true }),
   });
+}
 
-  if (!result.ok) {
-    return null;
-  }
-
-  return result.data;
+/**
+ * Fetch search results from API
+ */
+export async function fetchSearchResults(
+  options: FetchSearchOptions
+): Promise<SearchResponse | null> {
+  const result = await searchMemories(options);
+  return result.ok ? result.data : null;
 }
 
 /**
@@ -417,46 +417,52 @@ export async function handleSearchPagination(interaction: ButtonInteraction): Pr
   const newPage = parsed.page;
   const { userClient } = clientsFor(interaction);
 
-  const data = await fetchSearchResults({
-    userClient,
-    query: searchQuery,
-    personalityId,
-    offset: newPage * pageSize,
-    limit: pageSize,
-    preferTextSearch: searchType === 'text',
-  });
-  if (data === null) {
-    await interaction.followUp({
-      content: renderSpec(CATALOG.error.transient("Couldn't load that page right now.")),
-      flags: MessageFlags.Ephemeral,
+  try {
+    const result = await searchMemories({
+      userClient,
+      query: searchQuery,
+      personalityId,
+      offset: newPage * pageSize,
+      limit: pageSize,
+      preferTextSearch: searchType === 'text',
     });
-    return;
+    if (!result.ok) {
+      logger.warn(
+        { userId, status: result.status, error: result.error, page: newPage },
+        'Failed to fetch memory search page'
+      );
+      await followUpBrowsePageFailure(interaction, result, 'memories');
+      return;
+    }
+
+    const { embed, components } = buildSearchView({
+      data: result.data,
+      query: searchQuery,
+      page: newPage,
+      pageSize,
+      personalityId,
+      searchType: result.data.searchType,
+    });
+
+    await interaction.editReply({ embeds: [embed], components });
+
+    // Intentionally updating only the page, not searchType. The first-page
+    // searchType is authoritative — it's how we decide whether to skip the
+    // semantic attempt on every subsequent fetch (preferTextSearch). If a
+    // later page happens to return a different searchType (e.g., server
+    // mid-page switched fallback strategy), the embed shows the correct
+    // current type via `data.searchType`, but the session keeps the
+    // original so future pagination stays consistent with the optimization.
+    await updateMemoryListSessionPage({
+      userId,
+      messageId,
+      kind: 'search',
+      newPage,
+    });
+  } catch (error) {
+    logger.error({ err: error, userId, page: newPage }, 'Failed to load memory search page');
+    await followUpBrowsePageFailure(interaction, error, 'memories');
   }
-
-  const { embed, components } = buildSearchView({
-    data,
-    query: searchQuery,
-    page: newPage,
-    pageSize,
-    personalityId,
-    searchType: data.searchType,
-  });
-
-  await interaction.editReply({ embeds: [embed], components });
-
-  // Intentionally updating only the page, not searchType. The first-page
-  // searchType is authoritative — it's how we decide whether to skip the
-  // semantic attempt on every subsequent fetch (preferTextSearch). If a
-  // later page happens to return a different searchType (e.g., server
-  // mid-page switched fallback strategy), the embed shows the correct
-  // current type via `data.searchType`, but the session keeps the
-  // original so future pagination stays consistent with the optimization.
-  await updateMemoryListSessionPage({
-    userId,
-    messageId,
-    kind: 'search',
-    newPage,
-  });
 }
 
 /**

@@ -53,13 +53,16 @@ vi.mock('@tzurot/common-types/utils/dateFormatting', async () => {
   };
 });
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
   );
   return {
     ...actual,
-    createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    createLogger: () => mockLogger,
   };
 });
 
@@ -109,7 +112,9 @@ import {
   browseHelpers,
 } from './browse.js';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
-import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js';
+import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
+import { renderSpec } from '../../ux/render/render.js';
 
 // Test fixtures
 const TEST_USER_ID = 'user-123';
@@ -384,6 +389,98 @@ describe('handleBrowsePagination', () => {
     expect(interaction.followUp).toHaveBeenCalledWith(
       expect.objectContaining({ content: expect.stringContaining('expired') })
     );
+  });
+
+  it('forwards HTTP gateway failure detail via followUpBrowsePageFailure when list returns !ok', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: { kind: 'browse', personalityId: TEST_PERSONALITY_ID, currentPage: 0 },
+    });
+    const failure = makeErr(500, 'Gateway database unavailable');
+    stub.list.mockResolvedValue(failure);
+
+    const interaction = createButtonInteraction(browseHelpers.build(1, 'all', 'date', null));
+
+    await handleBrowsePagination(interaction as unknown as ButtonInteraction);
+
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    const expectedContent = renderSpec(
+      classifyGatewayFailure(failure, 'memories', { operation: 'read' })
+    );
+    expect(expectedContent).toContain('Gateway database unavailable');
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expectedContent,
+    });
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: TEST_USER_ID,
+        status: 500,
+        error: 'Gateway database unavailable',
+        page: 1,
+      }),
+      'Failed to fetch memories for pagination'
+    );
+  });
+
+  it('handles thrown plain Error without rethrowing and surfaces memories resource noun', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: { kind: 'browse', personalityId: TEST_PERSONALITY_ID, currentPage: 0 },
+    });
+    const error = new Error('Network error');
+    stub.list.mockRejectedValue(error);
+
+    const interaction = createButtonInteraction(browseHelpers.build(1, 'all', 'date', null));
+
+    await expect(
+      handleBrowsePagination(interaction as unknown as ButtonInteraction)
+    ).resolves.not.toThrow();
+
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    const expectedContent = renderSpec(
+      classifyGatewayFailure(error, 'memories', { operation: 'read' })
+    );
+    expect(expectedContent).toContain('Failed to load the memories.');
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expectedContent,
+    });
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: error, userId: TEST_USER_ID, page: 1 }),
+      'Failed to load memory browse page'
+    );
+  });
+
+  it('surfaces gateway-wrapped error message on thrown pagination error', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: { kind: 'browse', personalityId: TEST_PERSONALITY_ID, currentPage: 0 },
+    });
+    stub.list.mockRejectedValue(new Error('Failed to fetch: 503 - Backend overloaded'));
+
+    const interaction = createButtonInteraction(browseHelpers.build(1, 'all', 'date', null));
+
+    await handleBrowsePagination(interaction as unknown as ButtonInteraction);
+
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expect.stringContaining('Backend overloaded'),
+    });
+  });
+
+  it('stays non-throwing when followUp rejects on a pagination failure', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: { kind: 'browse', personalityId: TEST_PERSONALITY_ID, currentPage: 0 },
+    });
+    stub.list.mockResolvedValue(makeErr(500, 'Gateway database unavailable'));
+
+    const interaction = createButtonInteraction(browseHelpers.build(1, 'all', 'date', null));
+    interaction.followUp.mockRejectedValue(new Error('Unknown interaction'));
+
+    await expect(
+      handleBrowsePagination(interaction as unknown as ButtonInteraction)
+    ).resolves.not.toThrow();
+    expect(interaction.followUp).toHaveBeenCalledTimes(1);
+    expect(mockLogger.error).not.toHaveBeenCalled();
   });
 });
 
