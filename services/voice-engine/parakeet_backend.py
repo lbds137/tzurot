@@ -18,10 +18,13 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
+import math
 import os
 import subprocess
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,6 +54,16 @@ CLI_MAX_STDOUT_BYTES: int = 2_000_000
 CLI_STDERR_LOG_CHARS: int = 500
 # Read size for hashing the ~1 GB model file.
 _HASH_CHUNK_BYTES: int = 1024 * 1024
+# Minimum no-word interval length (seconds) eligible for gap retry; gaps < 3.0 s are not covered.
+GAP_MIN_SEC: float = 3.0
+# Minimum cumulative loud audio (seconds) inside a candidate gap to trigger a retry.
+GAP_LOUD_MIN_SEC: float = 2.0
+# Non-overlapping block size (seconds) for RMS loudness measurement.
+GAP_BLOCK_SEC: float = 0.5
+# Fraction of the piece's median block RMS above which a block counts as loud.
+GAP_LOUD_RMS_RATIO: float = 0.5
+# Pre-roll seconds subtracted from gap_start on retry (clamped at 0.0).
+GAP_RETRY_LEAD_SEC: float = 0.2
 
 
 @dataclass(frozen=True)
@@ -59,6 +72,23 @@ class ParakeetCppConfig:
 
     binary: str
     model: str
+
+
+@dataclass(frozen=True)
+class TimedWord:
+    """One word with start/end timestamps in seconds from piece start."""
+
+    word: str
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class PieceTranscript:
+    """Parsed output of one parakeet-cli JSON transcription call."""
+
+    text: str
+    words: tuple[TimedWord, ...]
 
 
 def validate_config(binary: str | None, model: str | None) -> ParakeetCppConfig:
@@ -125,9 +155,63 @@ def _stderr_snippet(stderr: bytes | None) -> str:
     return (stderr or b"").decode(errors="replace")[:CLI_STDERR_LOG_CHARS]
 
 
-def transcribe_piece(config: ParakeetCppConfig, wav_bytes: bytes) -> str:
+def _as_finite_float(val: object) -> float | None:
+    if isinstance(val, bool) or not isinstance(val, int | float):
+        return None
+    result = float(val)
+    return result if math.isfinite(result) else None
+
+
+def _parse_word_entry(entry: object) -> TimedWord | None:
+    if not isinstance(entry, dict):
+        raise RuntimeError("parakeet-cli returned invalid word entry")
+    raw_word = entry.get("w")
+    start = _as_finite_float(entry.get("start"))
+    end = _as_finite_float(entry.get("end"))
+    if not isinstance(raw_word, str) or start is None or end is None or start < 0.0:
+        raise RuntimeError("parakeet-cli returned invalid word entry")
+    word = raw_word.strip()
+    if not word:
+        return None
+    return TimedWord(word=word, start=start, end=max(start, end))
+
+
+def parse_cli_json(raw_stdout: str) -> PieceTranscript:
+    """Parse parakeet-cli --json --timestamps stdout into a validated PieceTranscript."""
+    try:
+        payload: object = json.loads(raw_stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError("parakeet-cli returned invalid JSON") from None
+    if not isinstance(payload, dict):
+        raise RuntimeError("parakeet-cli returned unexpected JSON schema")
+    raw_text = payload.get("text")
+    raw_words = payload.get("words")
+    if not isinstance(raw_text, str) or not isinstance(raw_words, list):
+        raise RuntimeError("parakeet-cli returned unexpected JSON schema")
+
+    parsed_words: list[TimedWord] = []
+    for entry in raw_words:
+        timed = _parse_word_entry(entry)
+        if timed is not None:
+            parsed_words.append(timed)
+    parsed_words.sort(key=lambda w: (w.start, w.end))
+    return PieceTranscript(text=raw_text.strip(), words=tuple(parsed_words))
+
+
+def transcribe_piece(config: ParakeetCppConfig, wav_bytes: bytes) -> PieceTranscript:
     """Run the CLI on one WAV fed over stdin; raise on timeout, nonzero exit or bad output."""
-    argv = [config.binary, "transcribe", "--model", config.model, "--input", "-", "--threads", str(CLI_THREADS)]
+    argv = [
+        config.binary,
+        "transcribe",
+        "--model",
+        config.model,
+        "--input",
+        "-",
+        "--threads",
+        str(CLI_THREADS),
+        "--json",
+        "--timestamps",
+    ]
     try:
         result = subprocess.run(argv, input=wav_bytes, capture_output=True, timeout=CLI_TIMEOUT_SEC)
     except subprocess.TimeoutExpired as exc:
@@ -136,4 +220,91 @@ def transcribe_piece(config: ParakeetCppConfig, wav_bytes: bytes) -> str:
         raise RuntimeError(f"parakeet-cli exited {result.returncode}: {_stderr_snippet(result.stderr)}")
     if len(result.stdout) > CLI_MAX_STDOUT_BYTES:
         raise RuntimeError(f"parakeet-cli output too large: {len(result.stdout)} bytes")
-    return result.stdout.decode().strip()
+    return parse_cli_json(result.stdout.decode())
+
+
+def _candidate_gaps(words: Sequence[TimedWord], piece_sec: float) -> list[tuple[float, float]]:
+    if not words:
+        return [(0.0, piece_sec)]
+    ordered = sorted(words, key=lambda w: (w.start, w.end))
+    candidates: list[tuple[float, float]] = [(0.0, ordered[0].start)]
+    cursor = ordered[0].end
+    for w in ordered[1:]:
+        if w.start > cursor:
+            candidates.append((cursor, w.start))
+        cursor = max(cursor, w.end)
+    candidates.append((cursor, piece_sec))
+    return candidates
+
+
+def find_speech_gaps(
+    words: Sequence[TimedWord],
+    pcm: npt.NDArray[np.int16],
+    sample_rate: int,
+) -> list[tuple[float, float]]:
+    """Find >= GAP_MIN_SEC no-word intervals containing >= GAP_LOUD_MIN_SEC of loud audio."""
+    if len(pcm) == 0 or sample_rate <= 0:
+        return []
+    piece_sec = len(pcm) / sample_rate
+    block_samples = round(GAP_BLOCK_SEC * sample_rate)
+    if block_samples <= 0:
+        return []
+    n_blocks = len(pcm) // block_samples
+    if n_blocks == 0:
+        return []
+    blocks = pcm[: n_blocks * block_samples].astype(np.float64).reshape(n_blocks, block_samples)
+    block_rms: npt.NDArray[np.float64] = np.sqrt(np.mean(blocks * blocks, axis=1))
+    median_rms = float(np.median(block_rms))
+    threshold = GAP_LOUD_RMS_RATIO * median_rms
+    if threshold <= 0.0:
+        return []
+
+    midpoints = (np.arange(n_blocks, dtype=np.float64) + 0.5) * GAP_BLOCK_SEC
+    loud_mask = block_rms > threshold
+    gaps: list[tuple[float, float]] = []
+    for gap_start, gap_end in _candidate_gaps(words, piece_sec):
+        if gap_end - gap_start < GAP_MIN_SEC:
+            continue
+        in_gap = (midpoints >= gap_start) & (midpoints <= gap_end)
+        loud_count = int(np.count_nonzero(in_gap & loud_mask))
+        if loud_count * GAP_BLOCK_SEC >= GAP_LOUD_MIN_SEC:
+            gaps.append((gap_start, gap_end))
+    return gaps
+
+
+def retry_slice_bounds(gap_start: float, gap_end: float, piece_sec: float) -> tuple[float, float]:
+    """Compute retry window bounds with pre-roll lead, clamped to [0.0, piece_sec]."""
+    return (max(0.0, gap_start - GAP_RETRY_LEAD_SEC), min(piece_sec, gap_end))
+
+
+def slice_pcm_window(
+    pcm: npt.NDArray[np.int16],
+    sample_rate: int,
+    start_sec: float,
+    end_sec: float,
+) -> npt.NDArray[np.int16]:
+    """Slice a [start_sec, end_sec) window from PCM, clamped to valid sample bounds."""
+    total = len(pcm)
+    s = max(0, min(total, round(start_sec * sample_rate)))
+    e = max(s, min(total, round(end_sec * sample_rate)))
+    return pcm[s:e]
+
+
+def offset_retry_words(words: Sequence[TimedWord], retry_start: float, gap_start: float) -> list[TimedWord]:
+    """Shift retry word timestamps into piece coordinates and drop pre-roll-only words."""
+    shifted: list[TimedWord] = []
+    for w in words:
+        start = w.start + retry_start
+        end = w.end + retry_start
+        if gap_start > 0.0 and end <= gap_start:
+            continue
+        shifted.append(TimedWord(word=w.word, start=start, end=end))
+    return shifted
+
+
+def merge_piece_words(initial: PieceTranscript, recovered: Sequence[TimedWord]) -> str:
+    """Return initial text unchanged when nothing was recovered, else merge words in timestamp order."""
+    if not recovered:
+        return initial.text
+    merged = sorted([*initial.words, *recovered], key=lambda w: (w.start, w.end))
+    return " ".join(w.word for w in merged if w.word.strip())
