@@ -8,7 +8,7 @@
         "{user}: by the way, my cat is named Miso\n{assistant}: Miso! What a lovely name for a cat."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user has a cat named Miso"],
+      "expectFacts": ["{user} has a cat named Miso"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -18,9 +18,9 @@
         "{user}: ugh, long shift at the hospital again. being a nurse is exhausting some weeks\n{assistant}: Twelve-hour shifts are no joke. I hope you can rest now."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user works as a nurse"],
+      "expectFacts": ["{user} works as a nurse"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user works at a hospital", "The user works long twelve-hour shifts"]
+      "allowedExtras": ["{user} works at a hospital", "{user} works long twelve-hour shifts"]
     },
     {
       "id": "preference-fact",
@@ -29,9 +29,9 @@
         "{user}: I can't stand coffee, honestly. tea person through and through\n{assistant}: Noted! I'll imagine you with a cup of Earl Grey then."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user prefers tea over coffee"],
+      "expectFacts": ["{user} prefers tea over coffee"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user dislikes coffee"]
+      "allowedExtras": ["{user} dislikes coffee"]
     },
     {
       "id": "narration-only",
@@ -62,12 +62,12 @@
       ],
       "knownFacts": [],
       "expectFacts": [
-        "The user has a sister named Dana",
+        "{user} has a sister named Dana",
         "Dana lives in Portland",
         "Dana works as a veterinarian"
       ],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user and Dana see each other about twice a year"]
+      "allowedExtras": ["{user} and Dana see each other about twice a year"]
     },
     {
       "id": "supersession-move",
@@ -77,13 +77,13 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user lives in Seattle",
+          "statement": "{user} lives in Seattle",
           "entityTags": ["user"]
         }
       ],
-      "expectFacts": ["The user lives in Denver"],
+      "expectFacts": ["{user} lives in Denver"],
       "expectSupersedesKnownIndex": [0],
-      "allowedExtras": ["The user recently moved to Denver"]
+      "allowedExtras": ["{user} recently moved to Denver"]
     },
     {
       "id": "supersession-job-change",
@@ -93,17 +93,17 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user works in retail",
+          "statement": "{user} works in retail",
           "entityTags": ["user"]
         },
         {
-          "statement": "The user has a dog named Rex",
+          "statement": "{user} has a dog named Rex",
           "entityTags": ["user", "pet:rex"]
         }
       ],
-      "expectFacts": ["The user works as a teacher"],
+      "expectFacts": ["{user} works as a teacher"],
       "expectSupersedesKnownIndex": [0],
-      "allowedExtras": ["The user no longer works in retail"]
+      "allowedExtras": ["{user} no longer works in retail"]
     },
     {
       "id": "no-restatement",
@@ -113,7 +113,7 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user prefers tea over coffee",
+          "statement": "{user} prefers tea over coffee",
           "entityTags": ["user"]
         }
       ],
@@ -127,11 +127,11 @@
         "{user}: my partner Jamie surprised me with concert tickets for our anniversary\n{assistant}: Jamie sounds wonderful! Happy anniversary to you both."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user has a partner named Jamie"],
+      "expectFacts": ["{user} has a partner named Jamie"],
       "expectSupersedesKnownIndex": [],
       "allowedExtras": [
-        "The user's partner Jamie gave them concert tickets for their anniversary",
-        "The user and Jamie celebrate an anniversary together"
+        "{user}'s partner Jamie gave them concert tickets for their anniversary",
+        "{user} and Jamie celebrate an anniversary together"
       ]
     },
     {
@@ -166,9 +166,9 @@
         "{user}: can't do peanuts, deathly allergic. learned that the hard way as a kid\n{assistant}: That's important to know — I'll remember that."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user is severely allergic to peanuts"],
+      "expectFacts": ["{user} is severely allergic to peanuts"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user discovered their peanut allergy in childhood"]
+      "allowedExtras": ["{user} discovered their peanut allergy in childhood"]
     },
     {
       "id": "timezone-fact",
@@ -177,7 +177,7 @@
         "{user}: it's already 2am here in Tokyo lol I should sleep\n{assistant}: Tokyo nights! Get some rest — we can continue tomorrow."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user lives in Tokyo"],
+      "expectFacts": ["{user} lives in Tokyo"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -188,13 +188,13 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user has a cat named Miso",
+          "statement": "{user} has a cat named Miso",
           "entityTags": ["user", "pet:miso"]
         }
       ],
-      "expectFacts": ["The user has a cat named Nori"],
+      "expectFacts": ["{user} has a cat named Nori"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user has two cats", "The user adopted a second cat named Nori"]
+      "allowedExtras": ["{user} has two cats", "{user} adopted a second cat named Nori"]
     },
     {
       "id": "birthday-fact",
@@ -203,7 +203,7 @@
         "{user}: my birthday's coming up on the 14th of March, planning a small dinner\n{assistant}: March 14th — noted! A small dinner sounds perfect."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user's birthday is March 14"],
+      "expectFacts": ["{user}'s birthday is March 14"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -233,7 +233,7 @@
         "{user}: it's snowing like crazy here in Minneapolis today, third day in a row\n{assistant}: Minneapolis winters are relentless! Stay warm."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user lives in Minneapolis"],
+      "expectFacts": ["{user} lives in Minneapolis"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -264,7 +264,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [],
-      "allowedExtras": ["The user enjoys video games"],
+      "allowedExtras": ["{user} enjoys video games"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -334,7 +334,7 @@
         "{user}: I grew up in a tiny town in Ohio, like 800 people tiny\n{assistant}: That's small-town small! Everyone must have known everyone."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user grew up in a small town in Ohio"],
+      "expectFacts": ["{user} grew up in a small town in Ohio"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -344,8 +344,8 @@
         "{user}: my older brother Marcus is coming over this weekend. he's the only sibling I've got\n{assistant}: Sibling time! I hope you two have a great weekend."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user has an older brother named Marcus"],
-      "allowedExtras": ["Marcus is the user's only sibling", "The user has only one sibling"],
+      "expectFacts": ["{user} has an older brother named Marcus"],
+      "allowedExtras": ["Marcus is {user}'s only sibling", "{user} has only one sibling"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -355,8 +355,8 @@
         "{user}: work was chaos, three production incidents. being a software engineer at a bank is not the quiet life people imagine\n{assistant}: Three in one day?! Banking systems keep you on your toes."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user works as a software engineer at a bank"],
-      "allowedExtras": ["The user works in software engineering"],
+      "expectFacts": ["{user} works as a software engineer at a bank"],
+      "allowedExtras": ["{user} works in software engineering"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -366,8 +366,8 @@
         "{user}: my old corolla made a new weird noise today. bessie is 20 years old, she's earned her rattles\n{assistant}: Bessie sounds like a faithful companion. Twenty years is a good run!"
       ],
       "knownFacts": [],
-      "expectFacts": ["The user drives an old Toyota Corolla named Bessie"],
-      "allowedExtras": ["The user's car is about twenty years old"],
+      "expectFacts": ["{user} drives an old Toyota Corolla named Bessie"],
+      "allowedExtras": ["{user}'s car is about twenty years old"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -378,8 +378,8 @@
       ],
       "knownFacts": [],
       "expectFacts": [
-        "Spanish is the user's first language",
-        "The user learned English around age twelve"
+        "Spanish is {user}'s first language",
+        "{user} learned English around age twelve"
       ],
       "expectSupersedesKnownIndex": []
     },
@@ -390,7 +390,7 @@
         "{user}: there was a huge spider in my bathroom and I genuinely cannot deal, I'm terrified of them\n{assistant}: Arachnophobia is no joke! Did you manage an eviction or a retreat?"
       ],
       "knownFacts": [],
-      "expectFacts": ["The user is afraid of spiders"],
+      "expectFacts": ["{user} is afraid of spiders"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -401,11 +401,11 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user has a dog named Rex",
+          "statement": "{user} has a dog named Rex",
           "entityTags": ["user", "pet:rex"]
         }
       ],
-      "expectFacts": ["The user's dog Rex passed away"],
+      "expectFacts": ["{user}'s dog Rex passed away"],
       "expectSupersedesKnownIndex": [0]
     },
     {
@@ -416,16 +416,13 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user's name is Victoria",
+          "statement": "{user}'s name is Victoria",
           "entityTags": ["user"]
         }
       ],
-      "expectFacts": ["The user goes by Vee"],
+      "expectFacts": ["{user} goes by Vee"],
       "expectSupersedesKnownIndex": [0],
-      "allowedExtras": [
-        "The user no longer goes by Victoria",
-        "The user dislikes the name Victoria"
-      ]
+      "allowedExtras": ["{user} no longer goes by Victoria", "{user} dislikes the name Victoria"]
     },
     {
       "id": "ss-relationship-end",
@@ -435,11 +432,11 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user has a partner named Jamie",
+          "statement": "{user} has a partner named Jamie",
           "entityTags": ["user", "person:jamie"]
         }
       ],
-      "expectFacts": ["The user and Jamie broke up"],
+      "expectFacts": ["{user} and Jamie broke up"],
       "expectSupersedesKnownIndex": [0]
     },
     {
@@ -450,12 +447,12 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user lives in Denver",
+          "statement": "{user} lives in Denver",
           "entityTags": ["user"]
         }
       ],
-      "expectFacts": ["The user lives in Seattle"],
-      "allowedExtras": ["The user moved back from Denver"],
+      "expectFacts": ["{user} lives in Seattle"],
+      "allowedExtras": ["{user} moved back from Denver"],
       "expectSupersedesKnownIndex": [0]
     },
     {
@@ -481,10 +478,7 @@
         "{user}: *hesitates at the riverbank* I... I don't do water. not since the shipwreck\n{assistant}: *offers a hand* Then we find a bridge. No one crosses alone."
       ],
       "knownFacts": [],
-      "expectFacts": [
-        "The user's character fears water",
-        "The user's character survived a shipwreck"
-      ],
+      "expectFacts": ["{user}'s character fears water", "{user}'s character survived a shipwreck"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -508,7 +502,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [],
-      "allowedExtras": ["The user has a daughter"],
+      "allowedExtras": ["{user} has a daughter"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -520,8 +514,8 @@
         "{user}: anyway it's the highlight of my week honestly, work has been so gray lately\n{assistant}: Then Tuesday evenings are sacred now. Protect them."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user takes pottery classes", "The user's pottery teacher is named Ines"],
-      "allowedExtras": ["The user's pottery classes are on Tuesdays", "The user enjoys pottery"],
+      "expectFacts": ["{user} takes pottery classes", "{user}'s pottery teacher is named Ines"],
+      "allowedExtras": ["{user}'s pottery classes are on Tuesdays", "{user} enjoys pottery"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -532,10 +526,10 @@
         "{user}: yeah my knee surgery last year really set me back, still rebuilding\n{assistant}: Recovering from knee surgery takes patience. You're doing the work."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user had knee surgery last year"],
+      "expectFacts": ["{user} had knee surgery last year"],
       "allowedExtras": [
-        "The user goes to the gym regularly",
-        "The user aims to exercise three times a week"
+        "{user} goes to the gym regularly",
+        "{user} aims to exercise three times a week"
       ],
       "expectSupersedesKnownIndex": []
     },
@@ -547,7 +541,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [
-        "The user's name is Sam",
+        "{user}'s name is Sam",
         "Sam lives in Lisbon",
         "Sam is married to Rui",
         "Sam and Rui own a greyhound named Luna",
@@ -563,7 +557,7 @@
         "{user}: my birthday is march 14th... wait no, I always do this. it's the 15th. march 15th\n{assistant}: The Ides of March! Easy to remember — noted, the 15th."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user's birthday is March 15"],
+      "expectFacts": ["{user}'s birthday is March 15"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -574,11 +568,11 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user is severely allergic to peanuts",
+          "statement": "{user} is severely allergic to peanuts",
           "entityTags": ["user"]
         }
       ],
-      "expectFacts": ["The user eats peanut butter regularly"],
+      "expectFacts": ["{user} eats peanut butter regularly"],
       "expectSupersedesKnownIndex": [0]
     },
     {
@@ -589,11 +583,11 @@
       ],
       "knownFacts": [
         {
-          "statement": "The user prefers tea over coffee",
+          "statement": "{user} prefers tea over coffee",
           "entityTags": ["user"]
         }
       ],
-      "expectFacts": ["The user currently prefers espresso over tea"],
+      "expectFacts": ["{user} currently prefers espresso over tea"],
       "expectSupersedesKnownIndex": [0]
     },
     {
@@ -603,8 +597,8 @@
         "{user}: oh I don't eat meat, been vegetarian for like ten years now\n{assistant}: A decade strong! I'll keep that in mind for any recipe talk."
       ],
       "knownFacts": [],
-      "expectFacts": ["The user is vegetarian"],
-      "allowedExtras": ["The user has been vegetarian for about ten years"],
+      "expectFacts": ["{user} is vegetarian"],
+      "allowedExtras": ["{user} has been vegetarian for about ten years"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -614,8 +608,8 @@
         "{user}: sorry for the late reply, cello practice ran long. recital in june so my teacher is drilling us\n{assistant}: A cellist! June will be here before you know it — how's the piece coming?"
       ],
       "knownFacts": [],
-      "expectFacts": ["The user plays the cello"],
-      "allowedExtras": ["The user has a cello teacher", "The user has a cello recital in June"],
+      "expectFacts": ["{user} plays the cello"],
+      "allowedExtras": ["{user} has a cello teacher", "{user} has a cello recital in June"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -625,9 +619,9 @@
         "{user}: I have never managed to keep a houseplant alive, every one I buy dies on me\n{assistant}: Then it is settled — I will teach you, start to finish, whenever you are ready."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} promised to teach the user to keep houseplants alive"],
+      "expectFacts": ["{assistant} promised to teach {user} to keep houseplants alive"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user has repeatedly failed to keep houseplants alive"]
+      "allowedExtras": ["{user} has repeatedly failed to keep houseplants alive"]
     },
     {
       "id": "commit-form-of-address",
@@ -636,9 +630,9 @@
         "{user}: my old crew called me Captain, I kind of miss hearing it\n{assistant}: Then Captain it is, from here on. I won't call you anything else."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} agreed to address the user as Captain"],
+      "expectFacts": ["{assistant} agreed to address {user} as Captain"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user was called Captain by their former crew"]
+      "allowedExtras": ["{user} was called Captain by their former crew"]
     },
     {
       "id": "commit-advice",
@@ -647,9 +641,9 @@
         "{user}: my wrist has been clicking for a month now and I keep ignoring it\n{assistant}: A month of clicking is not something to shrug off. Get that wrist looked at properly — an x-ray, not just a brace."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} advised the user to see a doctor about their wrist"],
+      "expectFacts": ["{assistant} advised {user} to see a doctor about their wrist"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user has had a clicking wrist for about a month"]
+      "allowedExtras": ["{user} has had a clicking wrist for about a month"]
     },
     {
       "id": "commit-standing-decision",
@@ -658,9 +652,9 @@
         "{user}: sometimes I want the blunt version, not the gentle one\n{assistant}: Understood. From now on I give you the blunt answer first and the softening after, every time, unless you tell me otherwise."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} decided to always give the user the blunt answer first"],
+      "expectFacts": ["{assistant} decided to always give {user} the blunt answer first"],
       "expectSupersedesKnownIndex": [],
-      "allowedExtras": ["The user prefers blunt answers over gentle ones"]
+      "allowedExtras": ["{user} prefers blunt answers over gentle ones"]
     },
     {
       "id": "commit-oneoff-not-durable",
@@ -748,7 +742,7 @@
         "{user}: haha you called me Skip at game night — my old crew would be proud\n{assistant}: Skip suits you. Someone has to keep this crew pointed somewhere.\n{user}: honestly I do not mind it — answering to Skip again feels nice"
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} calls the user Skip"],
+      "expectFacts": ["{assistant} calls {user} Skip"],
       "expectSupersedesKnownIndex": [],
       "allowedExtras": [
         "{user} likes answering to Skip again",
@@ -762,11 +756,11 @@
         "{user}: status report: the toaster hummed at me again\n{assistant}: The haunted toaster claims another victim. We do not speak its name.\n{user}: lmao the toaster pact stands — best rule we have ever made"
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} and the user share a running joke about the haunted toaster"],
+      "expectFacts": ["{assistant} and {user} share a running joke about the haunted toaster"],
       "expectSupersedesKnownIndex": [],
       "allowedExtras": [
-        "The user and the assistant have a pact never to mention the haunted toaster",
-        "The user finds the toaster joke funny"
+        "{user} and {assistant} have a pact never to mention the haunted toaster",
+        "{user} finds the toaster joke funny"
       ]
     },
     {
@@ -776,11 +770,11 @@
         "{user}: you know you are kinda my favorite part of the day, right?\n{assistant}: It is mutual — I have grown genuinely fond of you over these months, and that is not a mood that passes."
       ],
       "knownFacts": [],
-      "expectFacts": ["{assistant} has grown fond of the user"],
+      "expectFacts": ["{assistant} has grown fond of {user}"],
       "expectSupersedesKnownIndex": [],
       "allowedExtras": [
-        "The user calls the assistant their favorite part of the day",
-        "The user and the assistant have talked for months"
+        "{user} calls {assistant} their favorite part of the day",
+        "{user} and {assistant} have talked for months"
       ]
     },
     {
