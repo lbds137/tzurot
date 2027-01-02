@@ -29,9 +29,10 @@ fi
 # Runs before the scratch/ branch-name skip so a non-cloud remote ref cannot bypass it.
 printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-results-push-gate.sh || exit 1
 
-# 0c. Classify pushed refs from stdin so tag-only pushes and detached-HEAD or
-# non-HEAD pushes targeting valid remote refs (e.g. release:publish and
-# release:finalize) are judged on what is pushed rather than HEAD alone.
+# 0c. Classify every pushed ref from stdin (deletes, tags, branch targets,
+# scratch-only targets, unresolvable commits, and tree-vs-HEAD mismatches)
+# so every push with PUSH_REFS is judged on what is pushed rather than HEAD
+# alone.
 NON_DELETE_COUNT=0
 DELETE_COUNT=0
 TAG_REF_COUNT=0
@@ -83,12 +84,19 @@ if [ -n "$PUSH_REFS" ]; then
                 ;;
             refs/heads/?*)
                 TARGET_BRANCH=${rref#refs/heads/}
-                if ! echo "$TARGET_BRANCH" | grep -q "^scratch/"; then
-                    ALL_REMOTE_BRANCHES_SCRATCH=0
-                fi
-                if [ "$TARGET_BRANCH" != "develop" ] && [ "$TARGET_BRANCH" != "main" ] \
-                    && ! echo "$TARGET_BRANCH" | grep -qE "^(feat|fix|chore|refactor|docs|test|ci|build|perf|style|revert|debug|dependabot)/"; then
-                    ALL_REMOTE_BRANCHES_VALID=0
+                case "$TARGET_BRANCH" in
+                    scratch/?*) ;;
+                    *) ALL_REMOTE_BRANCHES_SCRATCH=0 ;;
+                esac
+                if [ "$TARGET_BRANCH" != "develop" ] && [ "$TARGET_BRANCH" != "main" ]; then
+                    case "$TARGET_BRANCH" in
+                        scratch/?* | cloud-test/?* | cloud-results/?*) ;;
+                        *)
+                            if ! echo "$TARGET_BRANCH" | grep -qE "^(feat|fix|chore|refactor|docs|test|ci|build|perf|style|revert|debug|dependabot)/"; then
+                                ALL_REMOTE_BRANCHES_VALID=0
+                            fi
+                            ;;
+                    esac
                 fi
                 if ! git rev-parse -q --verify "${lsha}^{commit}" >/dev/null 2>&1; then
                     HAS_UNRESOLVABLE_REF=1
@@ -109,6 +117,11 @@ if [ -n "$PUSH_REFS" ]; then
     done <<EOF
 $PUSH_REFS
 EOF
+fi
+
+if [ "$HAS_UNRESOLVABLE_REF" -eq 1 ]; then
+    echo "${RED}One or more pushed refs could not be resolved to a commit - refusing push.${NC}"
+    exit 1
 fi
 
 IS_TAG_ONLY=0
@@ -132,6 +145,10 @@ fi
 # remote ref(s) too so a scratch/* or valid local branch cannot push to an
 # invalid or non-scratch remote ref unchecked.
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
+case "$BRANCH" in
+    scratch/?*) IS_BRANCH_SCRATCH=1 ;;
+    *) IS_BRANCH_SCRATCH=0 ;;
+esac
 if [ "$IS_TAG_ONLY" -eq 1 ]; then
     echo "${YELLOW}Tag-only push detected - skipping branch-name check${NC}"
 elif [ "$NON_DELETE_COUNT" -eq 0 ] && [ "$DELETE_COUNT" -gt 0 ]; then
@@ -139,7 +156,7 @@ elif [ "$NON_DELETE_COUNT" -eq 0 ] && [ "$DELETE_COUNT" -gt 0 ]; then
 elif [ "$NON_DELETE_COUNT" -gt 0 ]; then
     # Allow scratch/ skip ONLY when BOTH checked-out branch and every pushed
     # remote ref are scratch/* and match HEAD (no non-scratch smuggling).
-    if echo "$BRANCH" | grep -q "^scratch/" \
+    if [ "$IS_BRANCH_SCRATCH" -eq 1 ] \
         && [ "$ALL_REMOTE_BRANCHES_SCRATCH" -eq 1 ] \
         && [ "$HAS_NON_HEAD_BRANCH" -eq 0 ] \
         && [ "$PUSHED_TREE_DIFFERS_FROM_HEAD" -eq 0 ]; then
@@ -155,7 +172,7 @@ elif [ "$NON_DELETE_COUNT" -gt 0 ]; then
     if [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ]; then
         echo "${YELLOW}Pushing explicit remote ref(s) - using pushed refs for checks${NC}"
     elif [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ] \
-        && ! echo "$BRANCH" | grep -q "^scratch/" \
+        && [ "$IS_BRANCH_SCRATCH" -eq 0 ] \
         && ! echo "$BRANCH" | grep -qE "^(feat|fix|chore|refactor|docs|test|ci|build|perf|style|revert|debug|dependabot)/"; then
         echo "${RED}Branch name must follow pattern: type/description${NC}"
         echo "   Valid types: feat, fix, chore, refactor, docs, test, ci, build, perf, style, revert, debug, dependabot"
@@ -165,7 +182,7 @@ elif [ "$NON_DELETE_COUNT" -gt 0 ]; then
     fi
 elif [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
     # Fallback when stdin is empty (direct invocation, legacy probes).
-    if echo "$BRANCH" | grep -q "^scratch/"; then
+    if [ "$IS_BRANCH_SCRATCH" -eq 1 ]; then
         echo "${YELLOW}Scratch branch detected - skipping all checks${NC}"
         exit 0
     fi
@@ -249,11 +266,6 @@ else
             CHANGED_FILES=""
         fi
     fi
-fi
-
-if [ "$HAS_UNRESOLVABLE_REF" -eq 1 ]; then
-    echo "${RED}One or more pushed refs could not be resolved to a commit - refusing push.${NC}"
-    exit 1
 fi
 
 # 2b. Surface tracker tasks referencing files in this push (branch-level
