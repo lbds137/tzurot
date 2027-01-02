@@ -7,7 +7,7 @@
  * the context-menu path end-to-end.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   ActionRowBuilder,
   ApplicationCommandType,
@@ -239,54 +239,65 @@ describe('Edit Character context-menu command', () => {
     });
   });
 
-  it('opens the character edit dashboard for a swept (>30d) guild webhook reply via fallback lookup', async () => {
-    lookupMock.mockResolvedValue(null);
-    loadPersonalityStrictMock.mockResolvedValue({
-      id: 'char-uuid-99',
-      displayName: 'SampleChar',
-      slug: 'sample-char',
+  describe('swept (>30d) character replies', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-01T12:00:00.000Z'));
     });
-    const mockCharacter = createMockCharacter({
-      id: 'char-uuid-99',
-      slug: 'sample-char',
-      canEdit: true,
+
+    afterEach(() => {
+      vi.useRealTimers();
     });
-    vi.mocked(api.fetchCharacter).mockResolvedValue(mockCharacter);
 
-    const interaction = {
-      targetId: '123456789012345678',
-      targetMessage: {
-        id: '123456789012345678',
-        content: 'Old swept character reply',
-        createdTimestamp: Date.now() - 45 * 86_400_000,
-        webhookId: 'wh-1',
-        applicationId: 'bot-1',
-        author: { id: 'wh-author', username: 'SampleChar · TestBot' },
-      },
-      user: { id: 'user-123' },
-      client: { user: { id: 'bot-1', tag: 'TestBot' } },
-      guild: { id: 'guild-1' },
-      guildId: 'guild-1',
-      member: null,
-      channel: { id: 'channel-456', type: ChannelType.GuildText },
-      channelId: 'channel-456',
-      commandName: 'Edit Character',
-      editReply: vi.fn().mockResolvedValue({ id: 'reply-123' }),
-      followUp: vi.fn().mockResolvedValue(undefined),
-      deleteReply: vi.fn().mockResolvedValue(undefined),
-    } as unknown as MessageContextMenuCommandInteraction;
+    it('opens the character edit dashboard for a swept (>30d) guild webhook reply via fallback lookup', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'char-uuid-99',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const mockCharacter = createMockCharacter({
+        id: 'char-uuid-99',
+        slug: 'sample-char',
+        canEdit: true,
+      });
+      vi.mocked(api.fetchCharacter).mockResolvedValue(mockCharacter);
 
-    await editCharacterMessageCommand.execute(interaction);
+      const interaction = {
+        targetId: '123456789012345678',
+        targetMessage: {
+          id: '123456789012345678',
+          content: 'Old swept character reply',
+          createdTimestamp: Date.now() - 45 * 86_400_000,
+          webhookId: 'wh-1',
+          applicationId: 'bot-1',
+          author: { id: 'wh-author', username: 'SampleChar · TestBot' },
+        },
+        user: { id: 'user-123' },
+        client: { user: { id: 'bot-1', tag: 'TestBot' } },
+        guild: { id: 'guild-1' },
+        guildId: 'guild-1',
+        member: null,
+        channel: { id: 'channel-456', type: ChannelType.GuildText },
+        channelId: 'channel-456',
+        commandName: 'Edit Character',
+        editReply: vi.fn().mockResolvedValue({ id: 'reply-123' }),
+        followUp: vi.fn().mockResolvedValue(undefined),
+        deleteReply: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MessageContextMenuCommandInteraction;
 
-    expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-123');
-    expect(api.fetchCharacter).toHaveBeenCalledWith(
-      'sample-char',
-      { GATEWAY_URL: 'http://localhost:3000' },
-      { stub: true }
-    );
-    expect(interaction.editReply).toHaveBeenCalledWith({
-      embeds: expect.any(Array),
-      components: expect.any(Array),
+      await editCharacterMessageCommand.execute(interaction);
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-123');
+      expect(api.fetchCharacter).toHaveBeenCalledWith(
+        'sample-char',
+        { GATEWAY_URL: 'http://localhost:3000' },
+        { stub: true }
+      );
+      expect(interaction.editReply).toHaveBeenCalledWith({
+        embeds: expect.any(Array),
+        components: expect.any(Array),
+      });
     });
   });
 });

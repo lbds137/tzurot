@@ -300,5 +300,71 @@ describe('Chime In context-menu command', () => {
       });
       expect(runCharacterTurnMock).not.toHaveBeenCalled();
     });
+
+    function makeSweptDmInteraction(content: string): MessageContextMenuCommandInteraction {
+      const targetId = '123456789012345679';
+      return {
+        targetId,
+        targetMessage: {
+          id: targetId,
+          content,
+          createdTimestamp: POST_CUTOFF_MS,
+          webhookId: null,
+          applicationId: null,
+          author: { id: 'bot-1', username: 'TestBot' },
+        },
+        user: { id: 'user-1', displayName: 'Tester' },
+        client: { user: { id: 'bot-1', tag: 'TestBot' } },
+        guild: null,
+        guildId: null,
+        member: null,
+        channel: { id: 'dm-1', type: ChannelType.DM },
+        channelId: 'dm-1',
+        commandName: 'Chime In',
+        editReply: vi.fn().mockResolvedValue(undefined),
+        followUp: vi.fn().mockResolvedValue(undefined),
+        deleteReply: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MessageContextMenuCommandInteraction;
+    }
+
+    it('resolves a swept DM reply with a normal footer and runs with incognitoOption=false', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-55',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const interaction = makeSweptDmInteraction(`**SampleChar:** Old DM reply\n${MODEL_FOOTER}`);
+
+      await chimeInMessageCommand.execute(interaction);
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-1');
+      expect(runCharacterTurnMock).toHaveBeenCalledWith(expect.anything(), {
+        characterArg: 'sample-char',
+        message: null,
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: false,
+      });
+    });
+
+    it('resolves a swept DM reply with no footer and runs with incognitoOption=true', async () => {
+      lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-55',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
+      const interaction = makeSweptDmInteraction('**SampleChar:** Old footerless DM reply');
+
+      await chimeInMessageCommand.execute(interaction);
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-1');
+      expect(runCharacterTurnMock).toHaveBeenCalledWith(expect.anything(), {
+        characterArg: 'sample-char',
+        message: null,
+        filters: { excludePrivate: false, onlyMine: false },
+        incognitoOption: true,
+      });
+    });
   });
 });

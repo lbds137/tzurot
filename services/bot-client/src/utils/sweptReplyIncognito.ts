@@ -147,6 +147,16 @@ function compareMessageOrder(
   return (getMessageTimestampMs(a) ?? 0) - (getMessageTimestampMs(b) ?? 0);
 }
 
+/**
+ * Match a candidate message as a continuation chunk of `target`.
+ *
+ * Privacy invariant: post-cutoff incognito turns always render a no-trace mode
+ * tag even when `footerStyle` is `'off'` (pinned in `sweptReplyIncognito.test.ts`),
+ * so a footerless clicked chunk cannot itself be a single-chunk incognito turn.
+ * That guarantees scanning forward within the 15 s window cannot weaken privacy
+ * by reading a subsequent non-incognito turn's footer. In DMs, continuation also
+ * stops at the next `**Name:**` prefix so the scan never crosses into a new turn.
+ */
 function isContinuationCandidate(
   candidate: TimestampedCharacterMessage,
   target: TimestampedCharacterMessage,

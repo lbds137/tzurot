@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3193,
-    "sites": 7302
+    "entries": 3194,
+    "sites": 7299
   },
   "entries": [
     {
@@ -2137,13 +2137,7 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
-      "symbol": "applicationId",
-      "count": 3
-    },
-    {
-      "category": "client-methods",
-      "file": "services/bot-client/src/commands/editResponse.ts",
-      "symbol": "author",
+      "symbol": "channel",
       "count": 1
     },
     {
@@ -2185,8 +2179,14 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
+      "symbol": "guildId",
+      "count": 1
+    },
+    {
+      "category": "client-methods",
+      "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "id",
-      "count": 8
+      "count": 7
     },
     {
       "category": "client-methods",
@@ -2209,13 +2209,13 @@
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
-      "symbol": "user",
-      "count": 2
+      "symbol": "type",
+      "count": 1
     },
     {
       "category": "client-methods",
       "file": "services/bot-client/src/commands/editResponse.ts",
-      "symbol": "webhookId",
+      "symbol": "user",
       "count": 2
     },
     {
@@ -13700,6 +13700,12 @@
       "category": "discord-enums",
       "file": "services/bot-client/src/commands/editResponse.ts",
       "symbol": "ApplicationCommandType.Message",
+      "count": 1
+    },
+    {
+      "category": "discord-enums",
+      "file": "services/bot-client/src/commands/editResponse.ts",
+      "symbol": "ChannelType.DM",
       "count": 1
     },
     {

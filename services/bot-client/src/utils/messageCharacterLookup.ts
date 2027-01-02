@@ -14,7 +14,11 @@
  * `fallbackContext` is supplied (with `allowFallback` not disabled), falls back
  * to the shared bot-character display-name parser and strict personality loader,
  * inferring incognito from the rendered footer (scanning forward through
- * multi-part continuation chunks when needed).
+ * multi-part continuation chunks when needed). Swept-row lookup resolves by
+ * display name/alias via `loadPersonalityStrict` (matching
+ * `ReplyResolutionService` tier 3), so a renamed character or colliding display
+ * name/alias can resolve to a different character visible to the caller (Edit
+ * Character remains gated by `canEdit`).
  */
 
 import {
@@ -51,11 +55,10 @@ export const CHARACTER_UNAVAILABLE_MESSAGE =
   "I couldn't find a character you can use matching this reply (it may have been renamed, deleted, or made private).";
 
 /** Error detail rendered when a history-requiring action targets a swept (>retention) reply. */
-export const TOO_OLD_TO_REROLL_MESSAGE = `This reply is older than ${CLEANUP_DEFAULTS.DAYS_TO_KEEP_HISTORY} days and can no longer be rerolled.`;
+export const TOO_OLD_MESSAGE = `This reply is older than ${CLEANUP_DEFAULTS.DAYS_TO_KEEP_HISTORY} days and requires its stored history.`;
 
 /** Error detail rendered when a history-requiring action targets a reply whose row is absent before the retention cutoff. */
-export const HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE =
-  "This reply's history is no longer available, so it can't be rerolled.";
+export const HISTORY_UNAVAILABLE_MESSAGE = "This reply's history is no longer available.";
 
 export interface ResolvedMessageCharacter {
   personalityId: string;
@@ -247,18 +250,23 @@ const FAILURE_REASON_MESSAGES: Record<
 > = {
   [NOT_CHARACTER_REASON]: NOT_A_CHARACTER_MESSAGE,
   'character-unavailable': CHARACTER_UNAVAILABLE_MESSAGE,
-  'too-old': TOO_OLD_TO_REROLL_MESSAGE,
-  'history-unavailable': HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
+  'too-old': TOO_OLD_MESSAGE,
+  'history-unavailable': HISTORY_UNAVAILABLE_MESSAGE,
 };
 
 function buildFallbackContext(
   interaction: MessageContextMenuCommandInteraction
-): ResolveMessageCharacterFallbackContext {
+): ResolveMessageCharacterFallbackContext | null {
+  const userId = interaction.user?.id ?? '';
   const clientUser = interaction.client?.user ?? interaction.targetMessage.client?.user;
+  const clientUserId = clientUser?.id ?? '';
+  if (userId.length === 0 || clientUserId.length === 0) {
+    return null;
+  }
   return {
-    userId: interaction.user?.id ?? '',
+    userId,
     isDM: interaction.channel?.type === ChannelType.DM || interaction.guildId === null,
-    clientUserId: clientUser?.id ?? '',
+    clientUserId,
     botTag: clientUser?.tag ?? null,
     channel: interaction.channel,
   };
@@ -271,7 +279,11 @@ function buildFallbackContext(
  */
 export async function resolveMessageCharacterOrReply(
   interaction: MessageContextMenuCommandInteraction,
-  opts?: { needIncognito?: boolean; allowFallback?: boolean }
+  opts?: {
+    needIncognito?: boolean;
+    allowFallback?: boolean;
+    refusalMessages?: Partial<Record<'too-old' | 'history-unavailable', string>>;
+  }
 ): Promise<ResolvedMessageCharacter | null> {
   const fallbackContext = buildFallbackContext(interaction);
 
@@ -280,7 +292,7 @@ export async function resolveMessageCharacterOrReply(
     outcome = await resolveMessageCharacterOutcome(interaction.targetMessage, {
       needIncognito: opts?.needIncognito,
       allowFallback: opts?.allowFallback,
-      fallbackContext,
+      ...(fallbackContext !== null ? { fallbackContext } : {}),
     });
   } catch (error) {
     logger.warn(
@@ -297,8 +309,13 @@ export async function resolveMessageCharacterOrReply(
     return outcome.character;
   }
 
+  const reasonMessage =
+    outcome.reason === 'too-old' || outcome.reason === 'history-unavailable'
+      ? (opts?.refusalMessages?.[outcome.reason] ?? FAILURE_REASON_MESSAGES[outcome.reason])
+      : FAILURE_REASON_MESSAGES[outcome.reason];
+
   await interaction.editReply({
-    content: renderSpec(CATALOG.error.validation(FAILURE_REASON_MESSAGES[outcome.reason])),
+    content: renderSpec(CATALOG.error.validation(reasonMessage)),
   });
   return null;
 }

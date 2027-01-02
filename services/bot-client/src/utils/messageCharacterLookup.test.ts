@@ -3,7 +3,7 @@
  * for message context-menu actions).
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChannelType, type MessageContextMenuCommandInteraction } from 'discord.js';
 import { InfraError } from '@tzurot/clients';
 import { CATALOG } from '../ux/catalog/catalog.js';
@@ -12,9 +12,9 @@ import { renderSpec } from '../ux/render/render.js';
 import type { lookupPersonalityFromMessage } from './gatewayServiceCalls.js';
 import {
   CHARACTER_UNAVAILABLE_MESSAGE,
-  HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
+  HISTORY_UNAVAILABLE_MESSAGE,
   NOT_A_CHARACTER_MESSAGE,
-  TOO_OLD_TO_REROLL_MESSAGE,
+  TOO_OLD_MESSAGE,
   footerIsIncognito,
   resolveMessageCharacter,
   resolveMessageCharacterOrReply,
@@ -339,12 +339,16 @@ describe('resolveMessageCharacterOrReply', () => {
       '-# [anthropic/claude-haiku-4.5](<https://openrouter.ai/anthropic/claude-haiku-4.5>)';
 
     function makeSweptInteraction(overrides: {
+      id?: string;
       content?: string;
       createdTimestamp?: number;
       webhookId?: string | null;
       applicationId?: string | null;
       author?: { id?: string; username?: string };
       isDM?: boolean;
+      channel?: unknown;
+      user?: { id?: string } | null;
+      client?: { user?: { id?: string; tag?: string } | null } | null;
     }): {
       interaction: MessageContextMenuCommandInteraction;
       editReply: ReturnType<typeof vi.fn>;
@@ -352,12 +356,18 @@ describe('resolveMessageCharacterOrReply', () => {
       const editReply = vi.fn().mockResolvedValue(undefined);
       const isDM = overrides.isDM ?? false;
       const interaction = {
-        user: { id: 'user-42' },
+        user: overrides.user !== undefined ? overrides.user : { id: 'user-42' },
         guildId: isDM ? null : 'guild-1',
-        channel: { id: 'chan-1', type: isDM ? ChannelType.DM : ChannelType.GuildText },
-        client: { user: { id: 'bot-1', tag: 'TestBot' } },
+        channel:
+          overrides.channel !== undefined
+            ? overrides.channel
+            : { id: 'chan-1', type: isDM ? ChannelType.DM : ChannelType.GuildText },
+        client:
+          overrides.client !== undefined
+            ? overrides.client
+            : { user: { id: 'bot-1', tag: 'TestBot' } },
         targetMessage: {
-          id: '123456789012345678',
+          id: overrides.id ?? '123456789012345678',
           content: overrides.content ?? `Swept reply\n${COMPACT_MODEL_FOOTER}`,
           createdTimestamp: overrides.createdTimestamp ?? POST_CUTOFF_MS,
           webhookId: overrides.webhookId !== undefined ? overrides.webhookId : isDM ? null : 'wh-1',
@@ -467,39 +477,179 @@ describe('resolveMessageCharacterOrReply', () => {
       });
     });
 
-    it('replies with TOO_OLD_TO_REROLL_MESSAGE when allowFallback=false on a >30d character reply', async () => {
+    it('scans multi-chunk continuation via interaction.channel.messages.fetch on a footerless swept reply', async () => {
       lookupMock.mockResolvedValue(null);
-      const { interaction, editReply } = makeSweptInteraction({
-        createdTimestamp: Date.now() - 35 * 86_400_000,
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-99',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
       });
 
-      const result = await resolveMessageCharacterOrReply(interaction, {
+      const normalChunk1 = {
+        id: '1001',
+        content: `Part two\n${COMPACT_MODEL_FOOTER}`,
+        createdTimestamp: POST_CUTOFF_MS + 1_000,
+        webhookId: 'wh-1',
+        applicationId: 'bot-1',
+        author: { id: 'wh-author', username: 'SampleChar · TestBot' },
+      };
+      const fetchNormal = vi.fn().mockResolvedValue(new Map([['1001', normalChunk1]]));
+      const { interaction: normalInteraction } = makeSweptInteraction({
+        id: '1000',
+        content: 'Part one without footer',
+        channel: { id: 'chan-1', type: ChannelType.GuildText, messages: { fetch: fetchNormal } },
+      });
+
+      const normalResult = await resolveMessageCharacterOrReply(normalInteraction, {
         needIncognito: true,
-        allowFallback: false,
       });
 
-      expect(result).toBeNull();
-      expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
-      expect(editReply).toHaveBeenCalledWith({
-        content: renderSpec(CATALOG.error.validation(TOO_OLD_TO_REROLL_MESSAGE)),
+      expect(fetchNormal).toHaveBeenCalledWith({ after: '1000', limit: 19 });
+      expect(normalResult?.incognito).toBe(false);
+
+      const incognitoChunk1 = {
+        id: '2001',
+        content: `Part two\n${COMPACT_MODEL_FOOTER} · 👻`,
+        createdTimestamp: POST_CUTOFF_MS + 1_000,
+        webhookId: 'wh-1',
+        applicationId: 'bot-1',
+        author: { id: 'wh-author', username: 'SampleChar · TestBot' },
+      };
+      const fetchIncognito = vi.fn().mockResolvedValue(new Map([['2001', incognitoChunk1]]));
+      const { interaction: incognitoInteraction } = makeSweptInteraction({
+        id: '2000',
+        content: 'Part one without footer',
+        channel: { id: 'chan-1', type: ChannelType.GuildText, messages: { fetch: fetchIncognito } },
       });
+
+      const incognitoResult = await resolveMessageCharacterOrReply(incognitoInteraction, {
+        needIncognito: true,
+      });
+
+      expect(fetchIncognito).toHaveBeenCalledWith({ after: '2000', limit: 19 });
+      expect(incognitoResult?.incognito).toBe(true);
     });
 
-    it('replies with HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE when allowFallback=false on a <30d character reply', async () => {
+    it('derives isDM from guildId === null when interaction.channel is null (uncached DM)', async () => {
       lookupMock.mockResolvedValue(null);
+      loadPersonalityStrictMock.mockResolvedValue({
+        id: 'pers-99',
+        displayName: 'SampleChar',
+        slug: 'sample-char',
+      });
       const { interaction, editReply } = makeSweptInteraction({
-        createdTimestamp: Date.now() - 5 * 86_400_000,
+        isDM: true,
+        channel: null,
+        content: `**SampleChar:** Swept uncached DM reply\n${COMPACT_MODEL_FOOTER}`,
       });
 
-      const result = await resolveMessageCharacterOrReply(interaction, {
-        needIncognito: true,
-        allowFallback: false,
+      const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+      expect(loadPersonalityStrictMock).toHaveBeenCalledWith('SampleChar', 'user-42');
+      expect(result).toEqual({
+        personalityId: 'pers-99',
+        personalityName: 'SampleChar',
+        personalitySlug: 'sample-char',
+        incognito: false,
+      });
+      expect(editReply).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['empty userId', { user: { id: '' } }],
+      ['empty clientUserId', { client: { user: { id: '', tag: 'TestBot' } } }],
+    ])(
+      'returns NOT_A_CHARACTER_MESSAGE without calling loadPersonalityStrict on a swept reply with %s',
+      async (_label, overrides) => {
+        lookupMock.mockResolvedValue(null);
+        const { interaction, editReply } = makeSweptInteraction(overrides);
+
+        const result = await resolveMessageCharacterOrReply(interaction, { needIncognito: true });
+
+        expect(result).toBeNull();
+        expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
+        expect(editReply).toHaveBeenCalledWith({
+          content: renderSpec(CATALOG.error.validation(NOT_A_CHARACTER_MESSAGE)),
+        });
+      }
+    );
+
+    describe('allowFallback=false refusal messages', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-01T12:00:00.000Z'));
       });
 
-      expect(result).toBeNull();
-      expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
-      expect(editReply).toHaveBeenCalledWith({
-        content: renderSpec(CATALOG.error.validation(HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE)),
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('replies with generic TOO_OLD_MESSAGE when allowFallback=false on a >30d character reply', async () => {
+        lookupMock.mockResolvedValue(null);
+        const { interaction, editReply } = makeSweptInteraction({
+          createdTimestamp: Date.now() - 35 * 86_400_000,
+        });
+
+        const result = await resolveMessageCharacterOrReply(interaction, {
+          needIncognito: true,
+          allowFallback: false,
+        });
+
+        expect(result).toBeNull();
+        expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
+        expect(editReply).toHaveBeenCalledWith({
+          content: renderSpec(CATALOG.error.validation(TOO_OLD_MESSAGE)),
+        });
+      });
+
+      it('replies with generic HISTORY_UNAVAILABLE_MESSAGE when allowFallback=false on a <30d character reply', async () => {
+        lookupMock.mockResolvedValue(null);
+        const { interaction, editReply } = makeSweptInteraction({
+          createdTimestamp: Date.now() - 5 * 86_400_000,
+        });
+
+        const result = await resolveMessageCharacterOrReply(interaction, {
+          needIncognito: true,
+          allowFallback: false,
+        });
+
+        expect(result).toBeNull();
+        expect(loadPersonalityStrictMock).not.toHaveBeenCalled();
+        expect(editReply).toHaveBeenCalledWith({
+          content: renderSpec(CATALOG.error.validation(HISTORY_UNAVAILABLE_MESSAGE)),
+        });
+      });
+
+      it('uses caller-provided refusalMessages overrides when supplied', async () => {
+        lookupMock.mockResolvedValue(null);
+        const customTooOld = 'Custom too-old refusal.';
+        const customUnavailable = 'Custom history-unavailable refusal.';
+
+        const { interaction: oldInteraction, editReply: oldEditReply } = makeSweptInteraction({
+          createdTimestamp: Date.now() - 35 * 86_400_000,
+        });
+        await resolveMessageCharacterOrReply(oldInteraction, {
+          needIncognito: true,
+          allowFallback: false,
+          refusalMessages: { 'too-old': customTooOld, 'history-unavailable': customUnavailable },
+        });
+        expect(oldEditReply).toHaveBeenCalledWith({
+          content: renderSpec(CATALOG.error.validation(customTooOld)),
+        });
+
+        const { interaction: recentInteraction, editReply: recentEditReply } = makeSweptInteraction(
+          {
+            createdTimestamp: Date.now() - 5 * 86_400_000,
+          }
+        );
+        await resolveMessageCharacterOrReply(recentInteraction, {
+          needIncognito: true,
+          allowFallback: false,
+          refusalMessages: { 'too-old': customTooOld, 'history-unavailable': customUnavailable },
+        });
+        expect(recentEditReply).toHaveBeenCalledWith({
+          content: renderSpec(CATALOG.error.validation(customUnavailable)),
+        });
       });
     });
   });

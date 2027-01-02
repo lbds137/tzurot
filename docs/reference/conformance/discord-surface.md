@@ -369,20 +369,20 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/deny/view.ts | escapeMarkdown | 2 |
 | services/bot-client/src/commands/editCharacterMessage.ts | setName | 1 |
 | services/bot-client/src/commands/editCharacterMessage.ts | setType | 1 |
-| services/bot-client/src/commands/editResponse.ts | applicationId | 3 |
-| services/bot-client/src/commands/editResponse.ts | author | 1 |
+| services/bot-client/src/commands/editResponse.ts | channel | 1 |
 | services/bot-client/src/commands/editResponse.ts | channelId | 1 |
 | services/bot-client/src/commands/editResponse.ts | client | 2 |
 | services/bot-client/src/commands/editResponse.ts | content | 1 |
 | services/bot-client/src/commands/editResponse.ts | customId | 3 |
 | services/bot-client/src/commands/editResponse.ts | fields | 1 |
 | services/bot-client/src/commands/editResponse.ts | getTextInputValue | 1 |
-| services/bot-client/src/commands/editResponse.ts | id | 8 |
+| services/bot-client/src/commands/editResponse.ts | guildId | 1 |
+| services/bot-client/src/commands/editResponse.ts | id | 7 |
 | services/bot-client/src/commands/editResponse.ts | setName | 1 |
 | services/bot-client/src/commands/editResponse.ts | setType | 1 |
 | services/bot-client/src/commands/editResponse.ts | targetMessage | 1 |
+| services/bot-client/src/commands/editResponse.ts | type | 1 |
 | services/bot-client/src/commands/editResponse.ts | user | 2 |
-| services/bot-client/src/commands/editResponse.ts | webhookId | 2 |
 | services/bot-client/src/commands/feedback/index.ts | client | 1 |
 | services/bot-client/src/commands/feedback/index.ts | escapeMarkdown | 1 |
 | services/bot-client/src/commands/feedback/index.ts | id | 1 |
@@ -2312,6 +2312,7 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/commands/deny/index.ts | ChannelType.PublicThread | 1 |
 | services/bot-client/src/commands/editCharacterMessage.ts | ApplicationCommandType.Message | 1 |
 | services/bot-client/src/commands/editResponse.ts | ApplicationCommandType.Message | 1 |
+| services/bot-client/src/commands/editResponse.ts | ChannelType.DM | 1 |
 | services/bot-client/src/commands/inspect/browse.ts | ButtonStyle.Secondary | 1 |
 | services/bot-client/src/commands/inspect/components.ts | ButtonStyle.Primary | 1 |
 | services/bot-client/src/commands/inspect/components.ts | ButtonStyle.Secondary | 1 |
@@ -3263,4 +3264,4 @@ An option key of `*` marks a call whose payload is a parameter or variable of a 
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | files | 1 |
 | services/bot-client/src/utils/editResponse/ttsRegen.ts | threadId | 1 |
 
-Total: 3193 entries across 7302 sites.
+Total: 3194 entries across 7299 sites.

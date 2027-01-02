@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApplicationCommandType, type MessageContextMenuCommandInteraction } from 'discord.js';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
 import { REROLL_MEMORY_LOCKED_MESSAGE } from '../utils/editResponse/rerollPreflight.js';
-import rerollMessageCommand from './rerollMessage.js';
+import rerollMessageCommand, {
+  HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
+  TOO_OLD_TO_REROLL_MESSAGE,
+} from './rerollMessage.js';
 
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
@@ -87,6 +90,10 @@ describe('Reroll context-menu command', () => {
     expect(mocks.resolveMessageCharacterOrReply).toHaveBeenCalledWith(interaction, {
       needIncognito: true,
       allowFallback: false,
+      refusalMessages: {
+        'too-old': TOO_OLD_TO_REROLL_MESSAGE,
+        'history-unavailable': HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
+      },
     });
     expect(mocks.submitRerollTurn).toHaveBeenCalledWith(
       expect.objectContaining({ preflight, personality: { id: 'pers-1' } })
