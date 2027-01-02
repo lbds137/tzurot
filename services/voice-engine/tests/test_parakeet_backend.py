@@ -559,6 +559,47 @@ async def test_gap_retry_empty_result_warns_without_transcript_text(
     )
     assert getattr(warning, "piece", None) == 1
     assert getattr(warning, "gap_sec", None) == 4.5
+    assert getattr(warning, "dropped_preroll", None) == 0
+    for record in caplog.records:
+        assert "PRIVATE_ALPHA" not in record.getMessage()
+        assert "PRIVATE_OMEGA" not in record.getMessage()
+        assert "PRIVATE_ALPHA" not in repr(record.__dict__)
+        assert "PRIVATE_OMEGA" not in repr(record.__dict__)
+
+
+async def test_gap_retry_all_preroll_dropped_warns_with_count_without_text(
+    client: httpx.AsyncClient,
+    cpp: dict[str, str],
+    run: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_audio(monkeypatch, 10)
+    run.side_effect = [
+        _done(
+            _cli_json(
+                [("PRIVATE_ALPHA", 0.5, 2.0), ("PRIVATE_OMEGA", 6.0, 9.5)],
+                text="PRIVATE_ALPHA PRIVATE_OMEGA",
+            )
+        ),
+        # Crossing duplicate of prev_word -> dropped by pre-roll dedup, leaving shifted empty.
+        _done(_cli_json([("PRIVATE_ALPHA", 0.1, 0.4)])),
+    ]
+    monkeypatch.setattr(logging.getLogger("voice-engine"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="voice-engine"):
+        async with server.lifespan(server.app):
+            response = await _post(client)
+
+    assert run.call_count == 2
+    assert response.json() == {"text": "PRIVATE_ALPHA PRIVATE_OMEGA"}
+    warning = next(
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and r.getMessage() == "parakeet-cpp gap retry returned no words"
+    )
+    assert getattr(warning, "piece", None) == 1
+    assert getattr(warning, "gap_sec", None) == 4.0
+    assert getattr(warning, "dropped_preroll", None) == 1
     for record in caplog.records:
         assert "PRIVATE_ALPHA" not in record.getMessage()
         assert "PRIVATE_OMEGA" not in record.getMessage()
@@ -618,17 +659,19 @@ async def test_gap_retry_never_loops_on_partial_recovery(
 async def test_gap_retry_deduplicates_preroll_overlap(
     client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Direct unit check of pre-roll boundary behavior.
+    # Direct unit check of pre-roll boundary behavior (midpoint + prev_word crossing dedup).
     words = [
         parakeet_backend.TimedWord("dup_before", 0.0, 0.15),
         parakeet_backend.TimedWord("dup_exact", 0.0, 0.2),
-        parakeet_backend.TimedWord("crossing", 0.1, 0.35),
+        parakeet_backend.TimedWord("frag_mid", 0.0, 0.3),
+        parakeet_backend.TimedWord("HELLO", 0.1, 0.4),
+        parakeet_backend.TimedWord("bridge", 0.16, 0.6),
         parakeet_backend.TimedWord("inside", 0.5, 1.0),
     ]
-    shifted = parakeet_backend.offset_retry_words(words, retry_start=1.8, gap_start=2.0)
-    assert [w.word for w in shifted] == ["crossing", "inside"]
-    assert shifted[0].start == pytest.approx(1.9)
-    assert shifted[0].end == pytest.approx(2.15)
+    shifted = parakeet_backend.offset_retry_words(words, retry_start=1.8, gap_start=2.0, prev_word="hello")
+    assert [w.word for w in shifted] == ["bridge", "inside"]
+    assert shifted[0].start == pytest.approx(1.96)
+    assert shifted[0].end == pytest.approx(2.4)
     assert shifted[1].start == pytest.approx(2.3)
     assert shifted[1].end == pytest.approx(2.8)
 
@@ -638,17 +681,112 @@ async def test_gap_retry_deduplicates_preroll_overlap(
     )
     assert zero_shifted == [parakeet_backend.TimedWord("zero", 0.0, 0.0)]
 
-    # End-to-end check: pre-roll duplicate of "hello" is dropped while crossing word is kept.
+    # End-to-end check: late-crossing duplicate "Hello" and midpoint-in-preroll fragment "lo"
+    # are dropped, while crossing new word "bridge" and in-gap "middle" are kept.
     _set_audio(monkeypatch, 10)
     run.side_effect = [
         _done(_cli_json([("hello", 0.5, 2.0), ("world", 6.0, 9.5)])),
-        _done(_cli_json([("hello", 0.0, 0.2), ("bridge", 0.1, 0.35), ("middle", 1.0, 2.0)])),
+        _done(_cli_json([("Hello", 0.1, 0.4), ("lo", 0.0, 0.3), ("bridge", 0.16, 0.6), ("middle", 1.0, 2.0)])),
     ]
     async with server.lifespan(server.app):
         response = await _post(client)
 
     assert run.call_count == 2
     assert response.json() == {"text": "hello bridge middle world"}
+
+
+async def test_gap_retry_retries_multiple_gaps_in_one_piece(
+    client: httpx.AsyncClient,
+    cpp: dict[str, str],
+    run: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_audio(monkeypatch, 18)
+    run.side_effect = [
+        _done(_cli_json([("one", 0.5, 2.0), ("three", 6.0, 8.0), ("five", 14.0, 17.5)])),
+        _done(_cli_json([("mid1", 1.0, 2.0)])),
+        _done(_cli_json([("mid2", 1.5, 2.5)])),
+    ]
+    monkeypatch.setattr(logging.getLogger("voice-engine"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="voice-engine"):
+        async with server.lifespan(server.app):
+            response = await _post(client)
+
+    assert run.call_count == 3
+    assert _wav_frames(run.call_args_list[1].kwargs["input"]) == round(4.2 * SR)
+    assert _wav_frames(run.call_args_list[2].kwargs["input"]) == round(6.2 * SR)
+    assert response.json() == {"text": "one mid1 three mid2 five"}
+
+    transcribed = next(r for r in caplog.records if r.getMessage() == "Transcribed audio")
+    assert getattr(transcribed, "gap_retries", None) == 2
+    assert getattr(transcribed, "gap_retry_sec", None) == 10.0
+
+
+async def test_gap_retry_recovers_hole_in_second_piece_of_multipiece_audio(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 130 s audio with 0.4 s pauses at 50.0 s and 100.0 s -> cuts at 50.2 s and 100.2 s:
+    # piece 1 = [0.0, 50.2), piece 2 = [50.2, 100.2), piece 3 = [100.2, 130.0).
+    # Distinct amplitudes verify the retry slices piece-2-local bytes, not piece 1 or offset 0.
+    audio = np.full(130 * SR, 0.25, dtype=np.float32)
+    audio[50 * SR : round(50.4 * SR)] = 0.0
+    audio[round(50.4 * SR) : 100 * SR] = 0.5
+    # Piece-2 local retry window [9.8, 15.0) maps to global [60.0, 65.2).
+    audio[60 * SR : round(65.2 * SR)] = 0.625
+    audio[100 * SR : round(100.4 * SR)] = 0.0
+    audio[round(100.4 * SR) :] = 0.75
+    _set_audio_array(monkeypatch, audio)
+    run.side_effect = [
+        _done(_cli_json([("p1", 0.0, 50.2)])),
+        _done(_cli_json([("p2_start", 0.5, 10.0), ("p2_end", 15.0, 49.5)])),
+        _done(_cli_json([("p2_mid", 1.0, 2.0)])),
+        _done(_cli_json([("p3", 0.0, 29.8)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 4
+    retry_wav = run.call_args_list[2].kwargs["input"]
+    expected_retry_pcm = parakeet_backend.to_pcm16(audio[60 * SR : round(65.2 * SR)])
+    assert retry_wav == parakeet_backend.encode_wav(expected_retry_pcm, SR)
+    assert _piece_tag(retry_wav) == str(int(0.625 * 32767))
+    assert response.json() == {"text": "p1 p2_start p2_mid p2_end p3"}
+
+
+async def test_gap_retry_skips_quiet_noise_floor(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 0.002 float -> int16 RMS ~65, well below GAP_LOUD_MIN_RMS (300.0).
+    _set_audio_array(monkeypatch, np.full(10 * SR, 0.002, dtype=np.float32))
+    run.side_effect = [
+        _done(_cli_json([("start", 0.5, 2.0), ("end", 6.0, 9.5)], text="Start, end.")),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 1
+    assert response.json() == {"text": "Start, end."}
+
+
+async def test_gap_retry_recovers_loud_gap_in_mostly_silent_piece(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # >50% exact digital silence (median_rms == 0.0), with loud speech inside [2.0, 6.0].
+    audio = np.zeros(12 * SR, dtype=np.float32)
+    audio[2 * SR : 6 * SR] = 0.5
+    _set_audio_array(monkeypatch, audio)
+    run.side_effect = [
+        _done(_cli_json([("start", 0.5, 2.0), ("end", 6.0, 11.5)])),
+        _done(_cli_json([("recovered", 1.0, 2.0)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    assert response.json() == {"text": "start recovered end"}
+    # An all-silent piece still produces no gaps.
+    assert parakeet_backend.find_speech_gaps([], np.zeros(10 * SR, dtype=np.int16), SR) == []
 
 
 @pytest.mark.parametrize(

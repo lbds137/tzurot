@@ -62,6 +62,11 @@ GAP_LOUD_MIN_SEC: float = 2.0
 GAP_BLOCK_SEC: float = 0.5
 # Fraction of the piece's median block RMS above which a block counts as loud.
 GAP_LOUD_RMS_RATIO: float = 0.5
+# Absolute int16 PCM RMS floor (~-40.8 dBFS): prevents quiet room hiss from
+# triggering retries when median_rms is tiny, and enables detecting loud dropped
+# speech even when >50% of a piece is digital silence (normal speech with
+# median_rms >= 600 keeps GAP_LOUD_RMS_RATIO * median_rms unchanged).
+GAP_LOUD_MIN_RMS: float = 300.0
 # Pre-roll seconds subtracted from gap_start on retry (clamped at 0.0).
 GAP_RETRY_LEAD_SEC: float = 0.2
 
@@ -255,9 +260,7 @@ def find_speech_gaps(
     blocks = pcm[: n_blocks * block_samples].astype(np.float64).reshape(n_blocks, block_samples)
     block_rms: npt.NDArray[np.float64] = np.sqrt(np.mean(blocks * blocks, axis=1))
     median_rms = float(np.median(block_rms))
-    threshold = GAP_LOUD_RMS_RATIO * median_rms
-    if threshold <= 0.0:
-        return []
+    threshold = max(GAP_LOUD_RMS_RATIO * median_rms, GAP_LOUD_MIN_RMS)
 
     midpoints = (np.arange(n_blocks, dtype=np.float64) + 0.5) * GAP_BLOCK_SEC
     loud_mask = block_rms > threshold
@@ -290,14 +293,24 @@ def slice_pcm_window(
     return pcm[s:e]
 
 
-def offset_retry_words(words: Sequence[TimedWord], retry_start: float, gap_start: float) -> list[TimedWord]:
-    """Shift retry word timestamps into piece coordinates and drop pre-roll-only words."""
+def offset_retry_words(
+    words: Sequence[TimedWord],
+    retry_start: float,
+    gap_start: float,
+    prev_word: str | None = None,
+) -> list[TimedWord]:
+    """Shift retry word timestamps into piece coordinates and drop pre-roll overlaps."""
+    prev_folded = prev_word.casefold() if prev_word is not None else None
     shifted: list[TimedWord] = []
     for w in words:
         start = w.start + retry_start
         end = w.end + retry_start
-        if gap_start > 0.0 and end <= gap_start:
-            continue
+        if gap_start > 0.0:
+            midpoint = (start + end) / 2.0
+            if midpoint <= gap_start:
+                continue
+            if prev_folded is not None and start < gap_start and w.word.casefold() == prev_folded:
+                continue
         shifted.append(TimedWord(word=w.word, start=start, end=end))
     return shifted
 
@@ -306,5 +319,9 @@ def merge_piece_words(initial: PieceTranscript, recovered: Sequence[TimedWord]) 
     """Return initial text unchanged when nothing was recovered, else merge words in timestamp order."""
     if not recovered:
         return initial.text
+    # Rebuilding text via " ".join(w.word ...) relies on parakeet-cli v0.6.1 --json --timestamps
+    # carrying punctuation and casing on words[].w tokens (observed on real-audio replay;
+    # not guaranteed across CLI versions). Any tokens omitted from a partial words list
+    # do not survive a merge.
     merged = sorted([*initial.words, *recovered], key=lambda w: (w.start, w.end))
     return " ".join(w.word for w in merged if w.word.strip())

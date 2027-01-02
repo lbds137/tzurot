@@ -749,11 +749,16 @@ async def _run_parakeet_cpp(
             gap_sec = gap_end - gap_start
             gap_retries += 1
             gap_retry_sec += gap_sec
-            shifted = offset_retry_words(retry_transcript.words, retry_start, gap_start)
+            prev_word = next((w.word for w in reversed(transcript.words) if w.end <= gap_start), None)
+            shifted = offset_retry_words(retry_transcript.words, retry_start, gap_start, prev_word=prev_word)
             if not shifted:
                 logger.warning(
                     "parakeet-cpp gap retry returned no words",
-                    extra={"piece": piece_index, "gap_sec": round(gap_sec, 2)},
+                    extra={
+                        "piece": piece_index,
+                        "gap_sec": round(gap_sec, 2),
+                        "dropped_preroll": len(retry_transcript.words),
+                    },
                 )
             else:
                 recovered.extend(shifted)
