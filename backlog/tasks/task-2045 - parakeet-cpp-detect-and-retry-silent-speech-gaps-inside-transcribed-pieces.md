@@ -1,13 +1,14 @@
 ---
 id: TASK-2045
 title: 'parakeet-cpp: detect and retry silent speech gaps inside transcribed pieces'
-status: In Progress
-assignee:
-  - tzurot
+status: Done
+assignee: []
 created_date: '2027-01-02T01:43:54Z'
-updated_date: '2027-01-02T03:04:51Z'
+updated_date: '2027-01-02T04:14:30Z'
 field_updated_at:
-  content: '2027-01-02T03:04:51.642Z'
+  content: '2027-01-02T04:14:30.367Z'
+  status: '2027-01-02T04:14:30.367Z'
+  assignee: '2027-01-02T04:14:30.367Z'
 labels:
   - area:voice
   - size:M
@@ -18,6 +19,10 @@ ordinal: 2002000
 workflow_history:
   - at: '2027-01-02T01:44:02Z'
     status: In Progress
+  - at: '2027-01-02T04:14:30Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4, 5]}
 ---
 
 ## Description
@@ -32,15 +37,17 @@ Verified fix design (3/3 failing variants repaired): invoke parakeet-cli with --
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Unit tests with fake CLI output cover: loud speech hole -> single retry + timestamp-ordered insertion
-- [ ] #2 Silent hole -> no retry
-- [ ] #3 Empty retry -> warning logged (piece number + gap length, never text), existing text kept
-- [ ] #4 Hole at start, middle, and end of a piece
-- [ ] #5 Real-audio replay verified before merge and Rotzot rerun verified before prod switch
+- [x] #1 Unit tests with fake CLI output cover: loud speech hole -> single retry + timestamp-ordered insertion
+- [x] #2 Silent hole -> no retry
+- [x] #3 Empty retry -> warning logged (piece number + gap length, never text), existing text kept
+- [x] #4 Hole at start, middle, and end of a piece
+- [x] #5 Real-audio replay verified before merge and Rotzot rerun verified before prod switch
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-PR #3222 merged to develop at a2818ba71a8222050e31fb555207cc520b8f1144 (round 2 e23fa8765, claude-review PASS, 26/26 CI green, cloud-test GREEN tree 5994835e51, 174 pytest passed). Real-audio replays passed on both round 1 (12ba863b8) and round 2 (e23fa8765, byte-identical: 342 -> 364 words, 1 retry / 12.05 s gap, 0 false retries across 27 other clips). Keeping In Progress awaiting Rotzot rerun to satisfy AC #5.
+PR #3222 merged to develop at a2818ba71a8222050e31fb555207cc520b8f1144 (round 2 e23fa8765, claude-review PASS, 26/26 CI green, cloud-test GREEN tree 5994835e51, 174 pytest passed). Real-audio replays passed on both round 1 (12ba863b8) and round 2 (e23fa8765, byte-identical: 342 -> 364 words, 1 retry / 12.05 s gap, 0 false retries across 27 other clips).
+
+Lila's Rotzot rerun on live a2818ba71 passed at 22:08 EST on 2027-01-01 ("Looks like the missing words are back"), relayed via Deck peer message cb446bdf. AC #5 satisfied; task closed.
 <!-- SECTION:NOTES:END -->
