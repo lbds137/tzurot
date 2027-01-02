@@ -927,3 +927,52 @@ describe('opt-in sharing tier scoping', () => {
     expect(result.parentValues.shareHistoryAcrossPersonalities).toBe('never');
   });
 });
+
+describe('admin-only field tier scoping (voiceTranscriptionEnabled)', () => {
+  it('ignores legacy voiceTranscriptionEnabled at every non-admin tier (falls back to hardcoded true)', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: { voiceTranscriptionEnabled: false },
+    });
+    mockPrisma.channelSettings.findUnique.mockResolvedValue({
+      configOverrides: { voiceTranscriptionEnabled: false },
+    });
+    mockPrisma.user.findFirst.mockResolvedValue({
+      id: 'u1',
+      configDefaults: { voiceTranscriptionEnabled: false },
+      personalityConfigs: [{ configOverrides: { voiceTranscriptionEnabled: false } }],
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const result = await resolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+
+    expect(result.voiceTranscriptionEnabled).toBe(true);
+    expect(result.sources.voiceTranscriptionEnabled).toBe('hardcoded');
+    expect(result.parentValues.voiceTranscriptionEnabled).toBe(true);
+  });
+
+  it('applies admin voiceTranscriptionEnabled and ignores non-admin overrides above it', async () => {
+    const mockPrisma = createMockPrisma();
+    mockPrisma.adminSettings.findUnique.mockResolvedValue({
+      configDefaults: { voiceTranscriptionEnabled: false },
+    });
+    mockPrisma.personality.findUnique.mockResolvedValue({
+      configDefaults: { voiceTranscriptionEnabled: true },
+    });
+    mockPrisma.channelSettings.findUnique.mockResolvedValue({
+      configOverrides: { voiceTranscriptionEnabled: true },
+    });
+    mockPrisma.user.findFirst.mockResolvedValue({
+      id: 'u1',
+      configDefaults: { voiceTranscriptionEnabled: true },
+      personalityConfigs: [{ configOverrides: { voiceTranscriptionEnabled: true } }],
+    });
+
+    const resolver = new ConfigCascadeResolver(mockPrisma as never, { enableCleanup: false });
+    const result = await resolver.resolveOverrides('user-1', 'personality-1', 'channel-1');
+
+    expect(result.voiceTranscriptionEnabled).toBe(false);
+    expect(result.sources.voiceTranscriptionEnabled).toBe('admin');
+    expect(result.parentValues.voiceTranscriptionEnabled).toBe(true);
+  });
+});

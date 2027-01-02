@@ -19,7 +19,6 @@ import {
   type SettingUpdateHandler,
   type SettingsResetHandler,
   createSettingsCommandHandlers,
-  VOICE_CASCADE_SETTINGS,
 } from '../../utils/dashboard/settings/index.js';
 import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { VOICE_ENABLED_DESCRIPTION_NOTE } from '../../utils/dashboard/settings/settingsConfig.js';
@@ -42,8 +41,8 @@ const ENTITY_TYPE = 'character-overrides';
 /** The cascade tier this dashboard writes: one user's choice for one character. */
 const OVERRIDE_TIER = 'user-personality';
 
-/** The shared topic pages; a non-admin tier's Voice page is the cascade subset. */
-const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
+/** The shared topic pages derived from tier policies for the user-personality tier. */
+const CASCADE_PAGES = buildCascadePages(OVERRIDE_TIER);
 
 /**
  * Dashboard configuration for character overrides

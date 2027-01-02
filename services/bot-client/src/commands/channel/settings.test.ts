@@ -26,7 +26,7 @@ import {
   EXTENDED_CONTEXT_SETTINGS,
   MEMORY_SETTINGS,
   DISPLAY_SETTINGS,
-  VOICE_CASCADE_SETTINGS,
+  VOICE_SETTINGS,
 } from '../../utils/dashboard/settings/settingsConfig.js';
 import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 
@@ -672,9 +672,9 @@ describe('Channel Settings Dashboard', () => {
       ...EXTENDED_CONTEXT_SETTINGS,
       ...MEMORY_SETTINGS,
       ...DISPLAY_SETTINGS,
-      ...VOICE_CASCADE_SETTINGS,
+      ...VOICE_SETTINGS.filter(s => s.id !== 'voiceTranscriptionEnabled'),
     ].map(s => s.id);
-    const CASCADE_TIER = buildCascadePages(VOICE_CASCADE_SETTINGS);
+    const CASCADE_TIER = buildCascadePages('channel');
 
     it('keeps the settings set identical to the pre-split flat list', () => {
       const ids = CHANNEL_SETTINGS_CONFIG.settings.map(s => s.id);

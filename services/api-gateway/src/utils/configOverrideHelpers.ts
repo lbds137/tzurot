@@ -7,7 +7,7 @@
  */
 
 import type { Request, Response } from 'express';
-import type { ConfigOverrideSource } from '@tzurot/common-types/schemas/api/configOverrides';
+import type { WritableConfigTier } from '@tzurot/common-types/schemas/api/configOverrides';
 import { Prisma } from '@tzurot/common-types/services/prisma';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { mergeConfigOverrides } from './configOverrideMerge.js';
@@ -63,8 +63,8 @@ export interface MergeOverridesResult {
  *
  * Sends error response and returns `{ merged: undefined }` if:
  * - Body is not a JSON object
- * - Merged result is 'invalid' (schema validation failed)
- * - Merged result is 'disallowed' (value not permitted at the given cascade tier)
+ * - Merged result has `kind: 'invalid'` (schema validation failed)
+ * - Merged result has `kind: 'disallowed'` (field or value not permitted at `tier`)
  *
  * @returns merged value + Prisma-safe value, or undefined merged if error was sent
  */
@@ -72,7 +72,7 @@ export function mergeAndValidateOverrides(
   currentConfig: unknown,
   body: unknown,
   res: Response,
-  tier: ConfigOverrideSource
+  tier: WritableConfigTier
 ): MergeOverridesResult {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     sendError(res, ErrorResponses.validationError('Request body must be a JSON object'));
@@ -80,25 +80,17 @@ export function mergeAndValidateOverrides(
   }
 
   const input = body as Record<string, unknown>;
-  const merged = mergeConfigOverrides(currentConfig, input, tier);
+  const result = mergeConfigOverrides(currentConfig, input, tier);
 
-  if (merged === 'invalid') {
-    sendError(res, ErrorResponses.validationError('Invalid config format'));
+  if (!result.ok) {
+    const message = result.kind === 'disallowed' ? result.reason : 'Invalid config format';
+    sendError(res, ErrorResponses.validationError(message));
     return { merged: undefined, prismaValue: undefined };
   }
 
-  if (merged === 'disallowed') {
-    sendError(
-      res,
-      ErrorResponses.validationError(
-        'Cross-channel history and shared memories can only be enabled in user settings'
-      )
-    );
-    return { merged: undefined, prismaValue: undefined };
-  }
-
-  const prismaValue = merged === null ? Prisma.JsonNull : (merged as Prisma.InputJsonValue);
-  return { merged, prismaValue };
+  const prismaValue =
+    result.merged === null ? Prisma.JsonNull : (result.merged as Prisma.InputJsonValue);
+  return { merged: result.merged, prismaValue };
 }
 
 // ============================================================================

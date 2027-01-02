@@ -24,6 +24,18 @@ import type { RouteDeps } from '../routeDeps.js';
 
 // Mock isBotOwner - must be before vi.mock to be hoisted
 const mockIsBotOwner = vi.fn().mockReturnValue(true);
+const mockMergeOverride = vi.fn();
+
+vi.mock('../../utils/configOverrideMerge.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../utils/configOverrideMerge.js')>();
+  return {
+    ...actual,
+    mergeConfigOverrides: (...args: Parameters<typeof actual.mergeConfigOverrides>) => {
+      const override = mockMergeOverride(...args);
+      return override !== undefined ? override : actual.mergeConfigOverrides(...args);
+    },
+  };
+});
 
 // Mock dependencies
 vi.mock('@tzurot/common-types/utils/logger', async () => {
@@ -341,6 +353,36 @@ describe('Admin Settings Routes (Singleton)', () => {
         .send({ maxMessages: 'not-a-number' });
 
       expect(response.status).toBe(400);
+      expect(response.body.message).toBe('Invalid config format');
+    });
+
+    it('should return the policy reason verbatim when mergeConfigOverrides returns disallowed', async () => {
+      const reason = 'Setting "example" cannot be configured at the admin level';
+      mockMergeOverride.mockReturnValueOnce({ ok: false, kind: 'disallowed', reason });
+
+      const response = await request(app)
+        .patch('/admin/settings/config-defaults')
+        .send({ maxMessages: 30 });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe('VALIDATION_ERROR');
+      expect(response.body.message).toBe(reason);
+      expect(mockPrisma.adminSettings.update).not.toHaveBeenCalled();
+    });
+
+    it('should allow configuring voiceTranscriptionEnabled at the admin tier', async () => {
+      const updatedSettings = createDefaultSettings({
+        configDefaults: { voiceTranscriptionEnabled: false },
+        updatedBy: MOCK_USER_UUID,
+      });
+      mockPrisma.adminSettings.update.mockResolvedValue(updatedSettings);
+
+      const response = await request(app)
+        .patch('/admin/settings/config-defaults')
+        .send({ voiceTranscriptionEnabled: false });
+
+      expect(response.status).toBe(200);
+      expect(response.body.configDefaults).toEqual({ voiceTranscriptionEnabled: false });
     });
 
     it('should merge with existing configDefaults', async () => {

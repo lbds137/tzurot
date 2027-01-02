@@ -22,6 +22,8 @@ import {
   HARDCODED_CONFIG_DEFAULTS,
   ConfigOverridesSchema,
   normalizeLegacyConfigOverrides,
+  isDisallowedTierOverrideValue,
+  stripDisallowedTierOverrides,
   type ConfigOverrideSource,
 } from '@tzurot/common-types/schemas/api/configOverrides';
 import { Prisma } from '@tzurot/common-types/services/prisma';
@@ -62,6 +64,7 @@ function parseConfigTier(raw: unknown): Record<string, unknown> | null {
 
 const INVALID_CHANNEL_ID_MESSAGE = 'Invalid channelId format';
 const INVALID_PERSONALITY_ID_MESSAGE = 'Invalid personalityId format';
+const USER_DEFAULT_TIER = 'user-default' as const;
 
 /** Query schema for resolve endpoint */
 const resolveQuerySchema = z.object({
@@ -112,7 +115,7 @@ export const handleResolveUserDefaults = (deps: RouteDeps): RequestHandler => {
 
     if (adminDefaults !== null) {
       for (const [key, value] of Object.entries(adminDefaults)) {
-        if (value !== undefined) {
+        if (value !== undefined && !isDisallowedTierOverrideValue('admin', key, value)) {
           parentValues[key] = resolved[key];
           resolved[key] = value;
           sources[key] = 'admin';
@@ -122,10 +125,10 @@ export const handleResolveUserDefaults = (deps: RouteDeps): RequestHandler => {
 
     if (userDefaults !== null) {
       for (const [key, value] of Object.entries(userDefaults)) {
-        if (value !== undefined) {
+        if (value !== undefined && !isDisallowedTierOverrideValue(USER_DEFAULT_TIER, key, value)) {
           parentValues[key] = resolved[key];
           resolved[key] = value;
-          sources[key] = 'user-default';
+          sources[key] = USER_DEFAULT_TIER;
         }
       }
     }
@@ -136,7 +139,12 @@ export const handleResolveUserDefaults = (deps: RouteDeps): RequestHandler => {
     // assertion in packages/common-types/src/schemas/api/configOverrides.ts.
     sendCustomSuccess(
       res,
-      { ...resolved, sources, parentValues, userOverrides: userDefaults },
+      {
+        ...resolved,
+        sources,
+        parentValues,
+        userOverrides: stripDisallowedTierOverrides(userDefaults, USER_DEFAULT_TIER),
+      },
       StatusCodes.OK
     );
   });
@@ -153,14 +161,14 @@ export const handleGetUserDefaults = (deps: RouteDeps): RequestHandler => {
       select: { configDefaults: true },
     });
 
+    const normalizedDefaults =
+      (normalizeLegacyConfigOverrides(user?.configDefaults) as Record<string, unknown> | null) ??
+      null;
+
     sendCustomSuccess(
       res,
       {
-        configDefaults:
-          (normalizeLegacyConfigOverrides(user?.configDefaults) as Record<
-            string,
-            unknown
-          > | null) ?? null,
+        configDefaults: stripDisallowedTierOverrides(normalizedDefaults, USER_DEFAULT_TIER),
       },
       StatusCodes.OK
     );
@@ -182,7 +190,7 @@ export const handleUpdateUserDefaults = (deps: RouteDeps): RequestHandler => {
       user?.configDefaults,
       req.body,
       res,
-      'user-default'
+      USER_DEFAULT_TIER
     );
     if (merged === undefined) {
       return;

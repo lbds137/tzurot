@@ -250,8 +250,9 @@ export const DISPLAY_SETTINGS: SettingDefinition[] = [
 ];
 
 /**
- * Voice transcription setting — admin tier only.
- * voiceTranscriptionEnabled is only read in VoiceMessageProcessor.ts at the admin level.
+ * Voice transcription setting.
+ * Tier visibility is declared by `CONFIG_FIELD_TIER_POLICIES` in
+ * `@tzurot/common-types/schemas/api/configOverrides`.
  */
 const VOICE_TRANSCRIPTION_SETTING: SettingDefinition = {
   id: 'voiceTranscriptionEnabled',
@@ -297,23 +298,17 @@ const VOICE_RESPONSE_MODE_SETTING: SettingDefinition = {
   helpText: 'The character also needs a voice set up.',
 };
 
-/** All voice settings (admin tier only — includes transcription) */
+/**
+ * All voice settings. Tier visibility is declared by `CONFIG_FIELD_TIER_POLICIES`
+ * in `@tzurot/common-types/schemas/api/configOverrides`.
+ */
 export const VOICE_SETTINGS: SettingDefinition[] = [
   VOICE_TRANSCRIPTION_SETTING,
   VOICE_RESPONSE_MODE_SETTING,
 ];
 
 /**
- * Voice cascade settings (voiceResponseMode only — for non-admin tiers).
- * voiceTranscriptionEnabled is only read at admin tier, so exposing it
- * in non-admin dashboards would mislead users.
- */
-export const VOICE_CASCADE_SETTINGS: SettingDefinition[] = [VOICE_RESPONSE_MODE_SETTING];
-
-/**
  * All known settings across all groups. Single source of truth for setting lookups.
- * Note: VOICE_CASCADE_SETTINGS is intentionally excluded — it's a render-time subset
- * of VOICE_SETTINGS, not a separate group. All voice settings are included via VOICE_SETTINGS.
  */
 export const ALL_SETTINGS: SettingDefinition[] = [
   ...EXTENDED_CONTEXT_SETTINGS,

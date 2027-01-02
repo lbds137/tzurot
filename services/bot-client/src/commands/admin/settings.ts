@@ -38,7 +38,6 @@ import {
   handleSettingsButton,
   handleSettingsModal,
   isSettingsInteraction,
-  VOICE_SETTINGS,
   SYSTEM_SETTINGS_DEFINITIONS,
   SYSTEM_SETTINGS_PAGES,
   isSystemSettingId,
@@ -59,8 +58,8 @@ const logger = createLogger('admin-settings');
  */
 const ENTITY_TYPE = 'admin-settings';
 
-/** The shared topic pages (admin tier includes the transcription toggle). */
-const CASCADE_PAGES = buildCascadePages(VOICE_SETTINGS);
+/** The shared topic pages derived from tier policies for the admin tier. */
+const CASCADE_PAGES = buildCascadePages('admin');
 
 /**
  * Dashboard configuration: the shared topic pages followed by the owner-only

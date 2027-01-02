@@ -35,7 +35,6 @@ import {
   handleSettingsButton,
   handleSettingsModal,
   isSettingsInteraction,
-  VOICE_CASCADE_SETTINGS,
   mapSettingToApiUpdate,
   buildClearBody,
   buildCascadeSettingsData,
@@ -54,14 +53,17 @@ const logger = createLogger('user-defaults-settings');
  */
 const ENTITY_TYPE = 'user-defaults-settings';
 
-/** The shared topic pages; the user tier's Voice page is the cascade subset. */
-const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS);
+/** The cascade tier this dashboard writes: one user's defaults across characters. */
+const USER_DEFAULT_TIER = 'user-default' as const;
+
+/** The shared topic pages derived from tier policies for the user-default tier. */
+const CASCADE_PAGES = buildCascadePages(USER_DEFAULT_TIER);
 
 /**
  * Dashboard configuration for user default settings
  */
 export const USER_DEFAULTS_CONFIG: SettingsDashboardConfig = {
-  level: 'user-default',
+  level: USER_DEFAULT_TIER,
   entityType: ENTITY_TYPE,
   titlePrefix: 'Your Default',
   // BLURPLE per the design system's button/color vocabulary (green is
@@ -176,7 +178,7 @@ async function fetchAndConvertSettingsData(userClient: UserClient): Promise<Sett
   }
 
   const { resolved, userOverrides } = convertResolveDefaultsResponse(result.data);
-  return buildCascadeSettingsData(resolved, userOverrides, 'user-default');
+  return buildCascadeSettingsData(resolved, userOverrides, USER_DEFAULT_TIER);
 }
 
 /**

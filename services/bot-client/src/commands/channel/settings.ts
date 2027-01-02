@@ -43,7 +43,6 @@ import {
   type SettingsResetHandler,
   createSettingsDashboard,
   createSettingsCommandHandlers,
-  VOICE_CASCADE_SETTINGS,
   mapSettingToApiUpdate,
   buildClearBody,
   buildCascadeSettingsData,
@@ -60,8 +59,8 @@ const logger = createLogger('channel-settings');
  */
 const ENTITY_TYPE = 'channel-settings';
 
-/** The shared topic pages; a non-admin tier's Voice page is the cascade subset. */
-const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS, { tier: 'channel' });
+/** The shared topic pages derived from tier policies for the channel tier. */
+const CASCADE_PAGES = buildCascadePages('channel');
 
 /**
  * Dashboard configuration for channel settings.

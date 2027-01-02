@@ -25,13 +25,15 @@ import {
   NULL_TERMINAL_FIELDS,
   isNullTerminalField,
   CONFIG_WIRE_OFF,
-  USER_OPT_IN_ONLY_FIELDS,
-  NO_OPT_IN_ENABLE_TIERS,
-  isUserOptInOnlyField,
+  WRITABLE_CONFIG_TIERS,
+  CONFIG_FIELD_TIER_POLICIES,
+  isFieldAllowedAtTier,
+  getDisallowedTierOverrideReason,
   isDisallowedTierOverrideValue,
   stripDisallowedTierOverrides,
   shouldScopeHistoryToPersonality,
   normalizeLegacyConfigOverrides,
+  type ConfigFieldTierPolicyTable,
   type ConfigOverrideSource,
   type ShareHistoryAcrossPersonalitiesMode,
 } from './configOverrides.js';
@@ -682,58 +684,103 @@ describe('normalizeLegacyConfigOverrides', () => {
   });
 });
 
-describe('opt-in sharing tier rules', () => {
-  const ALL_TIERS: readonly ConfigOverrideSource[] = [
-    'hardcoded',
-    'admin',
-    'personality',
-    'channel',
-    'user-default',
-    'user-personality',
-  ];
+describe('CONFIG_FIELD_TIER_POLICIES', () => {
+  const ALL_TIERS: readonly ConfigOverrideSource[] = ['hardcoded', ...WRITABLE_CONFIG_TIERS];
 
-  describe('isUserOptInOnlyField', () => {
-    it('matches exactly crossChannelHistoryEnabled and shareLtmAcrossPersonalities across all config keys', () => {
-      expect(USER_OPT_IN_ONLY_FIELDS).toEqual([
-        'crossChannelHistoryEnabled',
-        'shareLtmAcrossPersonalities',
-      ]);
-      for (const key of CONFIG_OVERRIDES_KEYS) {
-        const expected =
-          key === 'crossChannelHistoryEnabled' || key === 'shareLtmAcrossPersonalities';
-        expect(isUserOptInOnlyField(key), key).toBe(expected);
-      }
-      expect(isUserOptInOnlyField('shareHistoryAcrossPersonalities')).toBe(false);
-      expect(isUserOptInOnlyField('unknownField')).toBe(false);
-    });
+  it('declares an entry for every field in CONFIG_OVERRIDES_KEYS with no extras', () => {
+    expect(Object.keys(CONFIG_FIELD_TIER_POLICIES).sort()).toEqual(
+      [...CONFIG_OVERRIDES_KEYS].sort()
+    );
   });
 
-  describe('isDisallowedTierOverrideValue', () => {
-    it('flags only true on opt-in fields for personality and channel tiers', () => {
-      expect(NO_OPT_IN_ENABLE_TIERS).toEqual(['personality', 'channel']);
+  it('requires every ConfigOverrides field at compile time', () => {
+    // @ts-expect-error -- omitting maxMessages from ConfigFieldTierPolicyTable must fail to compile
+    const incompletePolicyTable: ConfigFieldTierPolicyTable = {
+      maxAge: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      maxImages: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      memoryScoreThreshold: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      memoryLimit: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      crossChannelHistoryEnabled: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      crossChannelMaxMessages: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      sameChannelRenderMode: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      sameChannelVerbatimExchanges: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      shareLtmAcrossPersonalities: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      footerStyle: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      voiceResponseMode: { allowedTiers: WRITABLE_CONFIG_TIERS },
+      voiceTranscriptionEnabled: { allowedTiers: ['admin'] },
+      shareHistoryAcrossPersonalities: { allowedTiers: WRITABLE_CONFIG_TIERS },
+    };
+    expect(incompletePolicyTable).toBeDefined();
+  });
 
-      const values: readonly unknown[] = [true, false, null, undefined, 'true', 1, 'always'];
-      const fields = [
-        'crossChannelHistoryEnabled',
-        'shareLtmAcrossPersonalities',
-        'shareHistoryAcrossPersonalities',
-        'maxMessages',
-        'voiceTranscriptionEnabled',
-      ];
+  describe('exhaustive field x tier policy matrix', () => {
+    const OPT_IN_FIELDS = new Set(['crossChannelHistoryEnabled', 'shareLtmAcrossPersonalities']);
+    const OPT_IN_DISALLOWED_TIERS = new Set<ConfigOverrideSource>(['personality', 'channel']);
+    const OPT_IN_REASON =
+      'Cross-channel history and shared memories can only be enabled in user settings';
+    const VOICE_TRANSCRIPTION_REASON =
+      'Voice transcription can only be configured in admin settings';
 
-      for (const tier of ALL_TIERS) {
-        for (const field of fields) {
-          for (const value of values) {
-            const expected =
-              (tier === 'personality' || tier === 'channel') &&
-              (field === 'crossChannelHistoryEnabled' || field === 'shareLtmAcrossPersonalities') &&
-              value === true;
-            expect(
-              isDisallowedTierOverrideValue(tier, field, value),
-              `${tier}.${field}=${String(value)}`
-            ).toBe(expected);
+    it('matches expected field availability across every field and every tier', () => {
+      for (const field of CONFIG_OVERRIDES_KEYS) {
+        for (const tier of ALL_TIERS) {
+          const expectedAllowed =
+            field === 'voiceTranscriptionEnabled' ? tier === 'hardcoded' || tier === 'admin' : true;
+          expect(isFieldAllowedAtTier(tier, field), `${tier}.${field}`).toBe(expectedAllowed);
+        }
+      }
+    });
+
+    it('enforces tier and value rules across every field, tier, and representative value', () => {
+      const sampleValues: readonly unknown[] = [true, false, null, undefined, 'always', 10];
+
+      for (const field of CONFIG_OVERRIDES_KEYS) {
+        for (const tier of ALL_TIERS) {
+          for (const value of sampleValues) {
+            let expectedReason: string | null = null;
+
+            if (tier !== 'hardcoded' && value !== undefined) {
+              if (field === 'voiceTranscriptionEnabled' && tier !== 'admin') {
+                expectedReason = VOICE_TRANSCRIPTION_REASON;
+              } else if (
+                OPT_IN_FIELDS.has(field) &&
+                OPT_IN_DISALLOWED_TIERS.has(tier) &&
+                value === true
+              ) {
+                expectedReason = OPT_IN_REASON;
+              }
+            }
+
+            const label = `${tier}.${field}=${String(value)}`;
+            expect(getDisallowedTierOverrideReason(tier, field, value), label).toBe(expectedReason);
+            expect(isDisallowedTierOverrideValue(tier, field, value), label).toBe(
+              expectedReason !== null
+            );
           }
         }
+      }
+    });
+
+    it('allows clearing (undefined) for every field at every tier', () => {
+      for (const field of CONFIG_OVERRIDES_KEYS) {
+        for (const tier of ALL_TIERS) {
+          expect(
+            getDisallowedTierOverrideReason(tier, field, undefined),
+            `${tier}.${field}`
+          ).toBeNull();
+          expect(isDisallowedTierOverrideValue(tier, field, undefined), `${tier}.${field}`).toBe(
+            false
+          );
+        }
+      }
+    });
+
+    it('does not treat prototype or unknown keys as allowed fields', () => {
+      for (const key of ['toString', 'constructor', '__proto__', 'unknownField']) {
+        expect(isFieldAllowedAtTier('admin', key), key).toBe(false);
+        expect(isFieldAllowedAtTier('hardcoded', key), key).toBe(false);
+        expect(getDisallowedTierOverrideReason('admin', key, true), key).toBeNull();
+        expect(isDisallowedTierOverrideValue('admin', key, true), key).toBe(false);
       }
     });
   });
@@ -757,11 +804,31 @@ describe('opt-in sharing tier rules', () => {
       ).toBeNull();
     });
 
+    it('strips voiceTranscriptionEnabled at every non-admin writable tier and keeps it at admin', () => {
+      for (const tier of ['personality', 'channel', 'user-default', 'user-personality'] as const) {
+        expect(
+          stripDisallowedTierOverrides({ voiceTranscriptionEnabled: false }, tier),
+          tier
+        ).toBeNull();
+        expect(
+          stripDisallowedTierOverrides({ voiceTranscriptionEnabled: true, maxMessages: 20 }, tier),
+          tier
+        ).toEqual({ maxMessages: 20 });
+      }
+      expect(stripDisallowedTierOverrides({ voiceTranscriptionEnabled: false }, 'admin')).toEqual({
+        voiceTranscriptionEnabled: false,
+      });
+      expect(
+        stripDisallowedTierOverrides({ voiceTranscriptionEnabled: false }, 'hardcoded')
+      ).toEqual({ voiceTranscriptionEnabled: false });
+    });
+
     it('omits disallowed entries without mutating input and keeps allowed entries', () => {
       const input = {
         crossChannelHistoryEnabled: true,
         shareLtmAcrossPersonalities: false,
         shareHistoryAcrossPersonalities: 'never',
+        voiceTranscriptionEnabled: false,
         maxMessages: 25,
       };
       const result = stripDisallowedTierOverrides(input, 'channel');
@@ -773,6 +840,7 @@ describe('opt-in sharing tier rules', () => {
       });
       expect(result).not.toBe(input);
       expect(input.crossChannelHistoryEnabled).toBe(true);
+      expect(input.voiceTranscriptionEnabled).toBe(false);
     });
 
     it('preserves true opt-in entries at admin and user tiers (shallow copy)', () => {

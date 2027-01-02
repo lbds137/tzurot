@@ -96,7 +96,7 @@ describe('mergeAndValidateOverrides', () => {
 
   it('should return merged value on success and forward tier to mergeConfigOverrides', () => {
     const merged = { maxMessages: 50 };
-    mockMerge.mockReturnValue(merged);
+    mockMerge.mockReturnValue({ ok: true, merged });
 
     const result = mergeAndValidateOverrides(
       { maxMessages: 25 },
@@ -111,7 +111,7 @@ describe('mergeAndValidateOverrides', () => {
   });
 
   it('should return null merged with Prisma.JsonNull when merge clears all', () => {
-    mockMerge.mockReturnValue(null);
+    mockMerge.mockReturnValue({ ok: true, merged: null });
 
     const result = mergeAndValidateOverrides(
       { maxMessages: 25 },
@@ -125,15 +125,19 @@ describe('mergeAndValidateOverrides', () => {
   });
 
   it('should send error on invalid merge result', () => {
-    mockMerge.mockReturnValue('invalid');
+    mockMerge.mockReturnValue({ ok: false, kind: 'invalid' });
 
     const result = mergeAndValidateOverrides({}, { bad: 'data' }, mockRes, 'user-default');
     expect(result.merged).toBeUndefined();
-    expect(mockSendError).toHaveBeenCalledOnce();
+    expect(mockSendError).toHaveBeenCalledWith(mockRes, {
+      error: 'VALIDATION',
+      message: 'Invalid config format',
+    });
   });
 
-  it('should send 400 validation error on disallowed merge result', () => {
-    mockMerge.mockReturnValue('disallowed');
+  it('should propagate disallowed merge reason verbatim for opt-in sharing fields', () => {
+    const reason = 'Cross-channel history and shared memories can only be enabled in user settings';
+    mockMerge.mockReturnValue({ ok: false, kind: 'disallowed', reason });
 
     const result = mergeAndValidateOverrides(
       {},
@@ -146,7 +150,30 @@ describe('mergeAndValidateOverrides', () => {
     expect(result.prismaValue).toBeUndefined();
     expect(mockSendError).toHaveBeenCalledWith(mockRes, {
       error: 'VALIDATION',
-      message: 'Cross-channel history and shared memories can only be enabled in user settings',
+      message: reason,
+    });
+  });
+
+  it('should propagate disallowed merge reason verbatim for admin-only fields', () => {
+    const reason = 'Voice transcription can only be configured in admin settings';
+    mockMerge.mockReturnValue({ ok: false, kind: 'disallowed', reason });
+
+    const result = mergeAndValidateOverrides(
+      {},
+      { voiceTranscriptionEnabled: false },
+      mockRes,
+      'user-default'
+    );
+    expect(mockMerge).toHaveBeenCalledWith(
+      {},
+      { voiceTranscriptionEnabled: false },
+      'user-default'
+    );
+    expect(result.merged).toBeUndefined();
+    expect(result.prismaValue).toBeUndefined();
+    expect(mockSendError).toHaveBeenCalledWith(mockRes, {
+      error: 'VALIDATION',
+      message: reason,
     });
   });
 });

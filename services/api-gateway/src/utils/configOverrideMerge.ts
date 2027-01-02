@@ -6,32 +6,19 @@
 import {
   ConfigOverridesSchema,
   isNullTerminalField,
-  isDisallowedTierOverrideValue,
+  getDisallowedTierOverrideReason,
   stripDisallowedTierOverrides,
   normalizeLegacyConfigOverrides,
   CONFIG_WIRE_OFF,
-  type ConfigOverrideSource,
+  type WritableConfigTier,
 } from '@tzurot/common-types/schemas/api/configOverrides';
 
-/**
- * Merge partial config overrides into existing JSONB.
- * Validates input against ConfigOverridesSchema.partial(), merges with existing,
- * and strips cleared fields to keep JSONB clean.
- *
- * Wire contract per field:
- * - value            → set the override
- * - null             → clear the override (key removed from JSONB)
- * - CONFIG_WIRE_OFF  → explicit OFF for NULL_TERMINAL_FIELDS: persisted as stored
- *                      JSON null, which cascade resolution treats as terminal
- *                      (an OFF at any tier stops fall-through). On any other
- *                      field the sentinel fails schema validation → 'invalid'.
- *
- * @param existing - Current JSONB value from the database (may be null, non-object, etc.)
- * @param input - Partial config overrides to merge in
- * @param tier - Optional cascade tier for tier-scoped value rules and legacy-row scrubbing
- * @returns Merged object, null if empty after merge, 'invalid' if input fails validation,
- *          or 'disallowed' if input sets a value not permitted at `tier`
- */
+/** Result of merging and validating partial config overrides at a specific cascade tier. */
+export type MergeConfigOverridesResult =
+  | { ok: true; merged: Record<string, unknown> | null }
+  | { ok: false; kind: 'invalid' }
+  | { ok: false; kind: 'disallowed'; reason: string };
+
 /**
  * Normalize the wire shape for validation: null means "clear this override"
  * (→ undefined, so Zod's .optional() accepts it and the cleanup loop drops the
@@ -50,21 +37,42 @@ function sanitizeWireInput(input: Record<string, unknown>): Record<string, unkno
   return sanitized;
 }
 
+/**
+ * Merge partial config overrides into existing JSONB.
+ * Validates input against ConfigOverridesSchema.partial(), checks tier policies
+ * against `CONFIG_FIELD_TIER_POLICIES`, merges with existing (scrubbing any
+ * legacy disallowed entries), and strips cleared fields to keep JSONB clean.
+ *
+ * Wire contract per field:
+ * - value            → set the override
+ * - null             → clear the override (key removed from JSONB; permitted at every tier)
+ * - CONFIG_WIRE_OFF  → explicit OFF for NULL_TERMINAL_FIELDS: persisted as stored
+ *                      JSON null, which cascade resolution treats as terminal
+ *                      (an OFF at any tier stops fall-through). On any other
+ *                      field the sentinel fails schema validation → kind: 'invalid'.
+ *
+ * @param existing - Current JSONB value from the database (may be null, non-object, etc.)
+ * @param input - Partial config overrides to merge in
+ * @param tier - Writable cascade tier for tier policy checks and legacy-row scrubbing
+ * @returns Discriminated union carrying merged object (or null if empty), `'invalid'`, or `'disallowed'` with reason
+ */
 export function mergeConfigOverrides(
   existing: unknown,
   input: Record<string, unknown>,
-  tier?: ConfigOverrideSource
-): Record<string, unknown> | null | 'invalid' | 'disallowed' {
+  tier: WritableConfigTier
+): MergeConfigOverridesResult {
   const parseResult = ConfigOverridesSchema.partial().safeParse(sanitizeWireInput(input));
   if (!parseResult.success) {
-    return 'invalid';
+    return { ok: false, kind: 'invalid' };
   }
 
-  if (tier !== undefined) {
-    for (const [key, value] of Object.entries(parseResult.data)) {
-      if (isDisallowedTierOverrideValue(tier, key, value)) {
-        return 'disallowed';
-      }
+  for (const [key, value] of Object.entries(parseResult.data)) {
+    if (value === undefined) {
+      continue;
+    }
+    const reason = getDisallowedTierOverrideReason(tier, key, value);
+    if (reason !== null) {
+      return { ok: false, kind: 'disallowed', reason };
     }
   }
 
@@ -77,10 +85,7 @@ export function mergeConfigOverrides(
     !Array.isArray(normalizedExisting)
       ? (normalizedExisting as Record<string, unknown>)
       : {};
-  const existingObj =
-    tier !== undefined
-      ? (stripDisallowedTierOverrides(rawExistingObj, tier) ?? {})
-      : rawExistingObj;
+  const existingObj = stripDisallowedTierOverrides(rawExistingObj, tier) ?? {};
   const merged: Record<string, unknown> = { ...existingObj, ...parseResult.data };
 
   // Remove undefined/cleared fields to keep JSONB clean. Null survives ONLY on
@@ -95,5 +100,5 @@ export function mergeConfigOverrides(
     }
   }
 
-  return Object.keys(merged).length > 0 ? merged : null;
+  return { ok: true, merged: Object.keys(merged).length > 0 ? merged : null };
 }

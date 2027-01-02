@@ -379,6 +379,33 @@ describe('/user/config-overrides routes', () => {
         })
       );
     });
+
+    it('ignores and strips legacy voiceTranscriptionEnabled stored in user-default', async () => {
+      mockPrisma.adminSettings.findUnique.mockResolvedValue({
+        configDefaults: { voiceTranscriptionEnabled: true },
+      });
+      mockPrisma.user.findUnique.mockResolvedValue({
+        configDefaults: { voiceTranscriptionEnabled: false, maxMessages: 25 },
+      });
+
+      const handler = buildHandler(handleResolveUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          voiceTranscriptionEnabled: true,
+          maxMessages: 25,
+          sources: expect.objectContaining({
+            voiceTranscriptionEnabled: 'admin',
+            maxMessages: 'user-default',
+          }),
+          userOverrides: { maxMessages: 25 },
+        })
+      );
+    });
   });
 
   describe('GET /api/user/config-overrides/defaults', () => {
@@ -424,6 +451,42 @@ describe('/user/config-overrides routes', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           configDefaults: { footerStyle: 'off' },
+        })
+      );
+    });
+
+    it('strips legacy voiceTranscriptionEnabled from user-default on raw read', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        configDefaults: { voiceTranscriptionEnabled: false, maxMessages: 30 },
+      });
+
+      const handler = buildHandler(handleGetUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configDefaults: { maxMessages: 30 },
+        })
+      );
+    });
+
+    it('returns null when user-default contains only a legacy disallowed entry', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        configDefaults: { voiceTranscriptionEnabled: false },
+      });
+
+      const handler = buildHandler(handleGetUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes();
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configDefaults: null,
         })
       );
     });
@@ -561,6 +624,40 @@ describe('/user/config-overrides routes', () => {
             crossChannelHistoryEnabled: true,
             shareLtmAcrossPersonalities: true,
           },
+        })
+      );
+    });
+
+    it('rejects setting voiceTranscriptionEnabled at user-default tier with policy reason', async () => {
+      const handler = buildHandler(handleUpdateUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes({ voiceTranscriptionEnabled: false });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'VALIDATION_ERROR',
+          message: 'Voice transcription can only be configured in admin settings',
+        })
+      );
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('allows clearing a legacy voiceTranscriptionEnabled at user-default tier via null', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        configDefaults: { voiceTranscriptionEnabled: false, maxMessages: 30 },
+      });
+
+      const handler = buildHandler(handleUpdateUserDefaults, mockDeps);
+      const { req, res } = createMockReqRes({ voiceTranscriptionEnabled: null });
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockPrisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { configDefaults: { maxMessages: 30 } },
         })
       );
     });

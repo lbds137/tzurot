@@ -259,49 +259,144 @@ export type ConfigOverrideSource =
   'hardcoded' | 'admin' | 'personality' | 'channel' | 'user-default' | 'user-personality';
 
 // ============================================================================
-// Opt-in sharing tier rules
+// Field tier policies
 // ============================================================================
 
-/**
- * Config cascade fields that require individual user opt-in and may not be
- * enabled by shared tiers (personality or channel).
- */
-export const USER_OPT_IN_ONLY_FIELDS = [
-  'crossChannelHistoryEnabled',
-  'shareLtmAcrossPersonalities',
-] as const satisfies readonly (keyof ConfigOverrides)[];
-
-/** Union of config cascade keys that require individual user opt-in. */
-export type UserOptInOnlyField = (typeof USER_OPT_IN_ONLY_FIELDS)[number];
-
-/**
- * Cascade tiers that may explicitly disable or clear (inherit) opt-in sharing
- * fields, but may not enable them.
- */
-export const NO_OPT_IN_ENABLE_TIERS = [
+/** Cascade tiers that accept user/operator writes (every source except the hardcoded baseline). */
+export const WRITABLE_CONFIG_TIERS = [
+  'admin',
   'personality',
   'channel',
-] as const satisfies readonly ConfigOverrideSource[];
+  'user-default',
+  'user-personality',
+] as const satisfies readonly Exclude<ConfigOverrideSource, 'hardcoded'>[];
 
-/** Membership predicate for user opt-in-only fields. */
-export function isUserOptInOnlyField(key: string): key is UserOptInOnlyField {
-  return (USER_OPT_IN_ONLY_FIELDS as readonly string[]).includes(key);
+/** Union of writable cascade tier names. */
+export type WritableConfigTier = (typeof WRITABLE_CONFIG_TIERS)[number];
+
+/** Per-tier value constraint for a field that is allowed at a tier with restricted values. */
+export interface ConfigFieldTierValueConstraint<K extends keyof ConfigOverrides> {
+  readonly isAllowed: (value: Exclude<ConfigOverrides[K], undefined>) => boolean;
+  readonly reason: string;
 }
 
 /**
- * Returns true when `value` is disallowed for `field` at `tier` (enabling an
- * opt-in-only field at a tier in `NO_OPT_IN_ENABLE_TIERS`).
+ * Tier writability policy for a single config cascade field.
+ * `allowedTiers` lists which writable tiers may set the field; optional `valueRules`
+ * restrict specific values at tiers listed in `allowedTiers`.
+ */
+export interface ConfigFieldTierPolicy<K extends keyof ConfigOverrides> {
+  readonly allowedTiers: readonly WritableConfigTier[];
+  readonly disallowedTierReason?: string;
+  readonly valueRules?: Partial<Record<WritableConfigTier, ConfigFieldTierValueConstraint<K>>>;
+}
+
+/**
+ * Exhaustive policy table over every field in `ConfigOverrides`.
+ * Omitting any schema field fails to compile.
+ */
+export type ConfigFieldTierPolicyTable = {
+  readonly [K in keyof ConfigOverrides]-?: ConfigFieldTierPolicy<K>;
+};
+
+const OPT_IN_DISABLE_ONLY_RULE: ConfigFieldTierValueConstraint<
+  'crossChannelHistoryEnabled' | 'shareLtmAcrossPersonalities'
+> = {
+  isAllowed: value => value !== true,
+  reason: 'Cross-channel history and shared memories can only be enabled in user settings',
+};
+
+/**
+ * Single source of truth declaring which cascade levels may configure each
+ * field in `ConfigOverridesSchema` and any per-level value restrictions.
+ */
+export const CONFIG_FIELD_TIER_POLICIES: ConfigFieldTierPolicyTable = {
+  maxMessages: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  maxAge: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  maxImages: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  memoryScoreThreshold: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  memoryLimit: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  crossChannelHistoryEnabled: {
+    allowedTiers: WRITABLE_CONFIG_TIERS,
+    valueRules: {
+      personality: OPT_IN_DISABLE_ONLY_RULE,
+      channel: OPT_IN_DISABLE_ONLY_RULE,
+    },
+  },
+  crossChannelMaxMessages: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  sameChannelRenderMode: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  sameChannelVerbatimExchanges: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  shareLtmAcrossPersonalities: {
+    allowedTiers: WRITABLE_CONFIG_TIERS,
+    valueRules: {
+      personality: OPT_IN_DISABLE_ONLY_RULE,
+      channel: OPT_IN_DISABLE_ONLY_RULE,
+    },
+  },
+  footerStyle: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  voiceResponseMode: { allowedTiers: WRITABLE_CONFIG_TIERS },
+  voiceTranscriptionEnabled: {
+    allowedTiers: ['admin'],
+    disallowedTierReason: 'Voice transcription can only be configured in admin settings',
+  },
+  shareHistoryAcrossPersonalities: { allowedTiers: WRITABLE_CONFIG_TIERS },
+};
+
+/**
+ * Returns whether `field` is configurable at `tier` according to
+ * `CONFIG_FIELD_TIER_POLICIES`. Unknown keys (including prototype keys) return false.
+ */
+export function isFieldAllowedAtTier(tier: ConfigOverrideSource, field: string): boolean {
+  if (!Object.hasOwn(CONFIG_FIELD_TIER_POLICIES, field)) {
+    return false;
+  }
+  if (tier === 'hardcoded') {
+    return true;
+  }
+  return CONFIG_FIELD_TIER_POLICIES[field as keyof ConfigOverrides].allowedTiers.includes(tier);
+}
+
+/**
+ * Returns a human-readable rejection reason if setting `field` to `value` is
+ * disallowed at `tier`, or `null` if permitted.
+ *
+ * Clearing (`value === undefined`, i.e., wire `null`) and the `'hardcoded'`
+ * baseline return `null` so legacy values can be cleared at any level.
+ */
+export function getDisallowedTierOverrideReason(
+  tier: ConfigOverrideSource,
+  field: string,
+  value: unknown
+): string | null {
+  if (tier === 'hardcoded' || value === undefined) {
+    return null;
+  }
+  if (!Object.hasOwn(CONFIG_FIELD_TIER_POLICIES, field)) {
+    return null;
+  }
+  const policy = CONFIG_FIELD_TIER_POLICIES[field as keyof ConfigOverrides];
+  if (!policy.allowedTiers.includes(tier)) {
+    return (
+      policy.disallowedTierReason ?? `Setting "${field}" cannot be configured at the ${tier} level`
+    );
+  }
+  const rule = policy.valueRules?.[tier];
+  if (rule !== undefined && !rule.isAllowed(value as never)) {
+    return rule.reason;
+  }
+  return null;
+}
+
+/**
+ * Returns true when setting `field` to `value` is disallowed at `tier` under
+ * `CONFIG_FIELD_TIER_POLICIES`.
  */
 export function isDisallowedTierOverrideValue(
   tier: ConfigOverrideSource,
   field: string,
   value: unknown
 ): boolean {
-  return (
-    (NO_OPT_IN_ENABLE_TIERS as readonly ConfigOverrideSource[]).includes(tier) &&
-    isUserOptInOnlyField(field) &&
-    value === true
-  );
+  return getDisallowedTierOverrideReason(tier, field, value) !== null;
 }
 
 /**
