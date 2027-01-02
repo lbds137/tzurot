@@ -17,7 +17,11 @@ rm -f "$out/suite.rc" "$out/suite.out"
 rm -rf "$out/tiers"; mkdir -p "$out/tiers"
 . "$envf" || { echo "run-suite: $envf missing or failing" >&2; echo rc=1 > "$out/suite.rc"; exit 1; }
 
-suite_tmp=$(mktemp -d)
+if ! suite_tmp=$(mktemp -d) || [ -z "$suite_tmp" ]; then
+  echo "run-suite: mktemp failed" >&2
+  echo rc=1 > "$out/suite.rc"
+  exit 1
+fi
 trap 'rm -rf "$suite_tmp"' EXIT
 
 tiers=()
@@ -90,6 +94,10 @@ run_quality_tier() {   # run_quality_tier TIMEOUT_S
       process.exit(2);
     }
     for (const seg of segments) {
+      if (!/^pnpm\s/.test(seg) || /[\x27\x22`]/.test(seg)) {
+        console.error(`run-suite: unsupported scripts.quality segment (must start with "pnpm " and contain no quotes): ${seg}`);
+        process.exit(2);
+      }
       const m = /^pnpm\s+([A-Za-z0-9:_-]+)$/.exec(seg);
       if (m) {
         const body = scripts[m[1]];
@@ -151,7 +159,7 @@ run_quality_tier() {   # run_quality_tier TIMEOUT_S
       failed_rcs+=("$check_rc")
       failed_walls+=("$check_wall")
       failed_logs+=("$check_log")
-      if [ "$check_rc" -eq 124 ]; then
+      if [ "$check_rc" -eq 124 ] && [ "$(date +%s)" -ge "$deadline" ]; then
         tier_rc=124
         skipped=$(( total - idx ))
         echo "--- [${idx}/${total}] TIMEOUT after ${check_wall}s; ${skipped} check(s) skipped ---" >>"$qout"
