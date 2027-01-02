@@ -20,7 +20,6 @@ import {
   type SettingUpdateHandler,
   type SettingsResetHandler,
   createSettingsCommandHandlers,
-  VOICE_CASCADE_SETTINGS,
 } from '../../utils/dashboard/settings/index.js';
 import { buildCascadePages } from '../../utils/dashboard/settings/settingsTopicPages.js';
 import { VOICE_ENABLED_DESCRIPTION_NOTE } from '../../utils/dashboard/settings/settingsConfig.js';
@@ -47,8 +46,8 @@ const logger = createLogger('character-settings');
  */
 const ENTITY_TYPE = 'character-settings';
 
-/** The shared topic pages; a non-admin tier's Voice page is the cascade subset. */
-const CASCADE_PAGES = buildCascadePages(VOICE_CASCADE_SETTINGS, { tier: 'personality' });
+/** The shared topic pages derived from tier policies for the personality tier. */
+const CASCADE_PAGES = buildCascadePages('personality');
 
 /**
  * Dashboard configuration for character settings

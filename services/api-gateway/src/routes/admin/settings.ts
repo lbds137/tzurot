@@ -25,7 +25,10 @@ import {
   ADMIN_SETTINGS_SINGLETON_ID,
 } from '@tzurot/common-types/schemas/api/adminSettings';
 import { type PrismaClient, Prisma } from '@tzurot/common-types/services/prisma';
-import { normalizeLegacyConfigOverrides } from '@tzurot/common-types/schemas/api/configOverrides';
+import {
+  normalizeLegacyConfigOverrides,
+  stripDisallowedTierOverrides,
+} from '@tzurot/common-types/schemas/api/configOverrides';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { type ConfigCascadeCacheInvalidationService } from '@tzurot/cache-invalidation';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -83,13 +86,14 @@ async function tryInvalidateAdmin(
  * acceptable; a secret-bearing setting would need a per-mount projection here.
  */
 function buildResponse(settings: Prisma.AdminSettingsGetPayload<object>): GetAdminSettingsResponse {
+  const normalizedDefaults = normalizeLegacyConfigOverrides(settings.configDefaults) as Record<
+    string,
+    unknown
+  > | null;
   return {
     id: settings.id,
     updatedBy: settings.updatedBy,
-    configDefaults: normalizeLegacyConfigOverrides(settings.configDefaults) as Record<
-      string,
-      unknown
-    > | null,
+    configDefaults: stripDisallowedTierOverrides(normalizedDefaults, 'admin'),
     systemSettings: settings.systemSettings as Record<string, unknown> | null,
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),
@@ -122,16 +126,18 @@ function createConfigDefaultsPatchHandler(
     const userUuid = await resolveUserUuid(prisma, req.userId);
     const existing = await getOrCreateSettings(prisma);
 
-    const merged = mergeConfigOverrides(existing.configDefaults, input, 'admin');
-    if (merged === 'invalid' || merged === 'disallowed') {
-      sendError(res, ErrorResponses.validationError('Invalid config format'));
+    const result = mergeConfigOverrides(existing.configDefaults, input, 'admin');
+    if (!result.ok) {
+      const message = result.kind === 'disallowed' ? result.reason : 'Invalid config format';
+      sendError(res, ErrorResponses.validationError(message));
       return;
     }
 
     const updated = await prisma.adminSettings.update({
       where: { id: ADMIN_SETTINGS_SINGLETON_ID },
       data: {
-        configDefaults: merged === null ? Prisma.JsonNull : (merged as Prisma.InputJsonValue),
+        configDefaults:
+          result.merged === null ? Prisma.JsonNull : (result.merged as Prisma.InputJsonValue),
         updatedBy: userUuid,
       },
     });
