@@ -2,7 +2,7 @@ Run this repo's full test tiers once on this VM and return the complete output t
 
 All paths are relative to the checkout root, and every step runs from there.
 
-The tiers, run sequentially by `.claude/cloud/run-suite.sh`, each continuing past the previous one's failure: `build` (`pnpm exec turbo run build`, every package and service), `unit` (`pnpm test`), `quality` (`pnpm quality`), `component` (`pnpm test:component`), `integration` (`pnpm test:integration`, which includes the contract tier), and `clean-tree` (no tracked file modified by the run). Voice-engine Python is not a tier; the pre-push hook keeps it local. Together the tiers exceed the 10-minute Bash cap, so they run in the background.
+The tiers, run sequentially by `.claude/cloud/run-suite.sh`, each continuing past the previous one's failure: `build` (`pnpm exec turbo run build --continue=dependencies-successful`, every package and service), `unit` (`pnpm test --continue=dependencies-successful`), `quality` (every check in `package.json`'s `scripts.quality`, continuing past failures, with `--continue=dependencies-successful` on turbo-backed checks), `component` (`pnpm test:component`), `integration` (`pnpm test:integration`, which includes the contract tier), and `clean-tree` (no tracked file modified by the run). Voice-engine Python is not a tier; the pre-push hook keeps it local. Together the tiers exceed the 10-minute Bash cap, so they run in the background.
 
 1. After Step 0, start the run at once in one Bash call:
 
@@ -22,4 +22,4 @@ The tiers, run sequentially by `.claude/cloud/run-suite.sh`, each continuing pas
 
 4. `git add @RESULTS@ && git commit -m "cloud-test: suite output"`, then push the `cloud-test/*` branch you were started on (never `main`) to origin. Open no PR. The pushed files are the deliverable: the driver reads them from git, not from your report.
 
-5. In the report give: each tier's rc and wall time (from `/tmp/suite.out`), the vitest summary lines for each test tier (`Test Files`, `Tests`), the first failing command inside the quality tier, and every `MISSING`, `install FAILED`, `git FAILED`, and `STILL MISSING` line verbatim. Do not analyse failures.
+5. In the report give: each tier's rc and wall time (from `/tmp/suite.out`), the vitest summary lines for each test tier (`Test Files`, `Tests`), every failing command inside the quality tier (from the Quality summary section), and every `MISSING`, `install FAILED`, `git FAILED`, and `STILL MISSING` line verbatim. Do not analyse failures.
