@@ -18,7 +18,7 @@ Conversations are for adults: the bot asks people to confirm that they are 18 or
 
 - **Characters:** create, edit, import and export them in Discord. Organize them with tags and personal or global `@mention` aliases. Talk to one by mentioning it, replying to it, or giving it a channel. Several can share a channel, and a burst of messages while one is replying gets a single reply to the newest message.
 - **Memory:** characters recall earlier conversations and learned facts. You can browse, search, correct and delete what they remember, or switch memory off with privacy modes (Fresh, Off the record, Incognito). Edits and deletes in Discord carry into history and memory.
-- **More than text:** characters take in images, stickers, link previews, voice messages and attached audio.
+- **More than text:** characters take in images, stickers, custom emoji, link previews, voice messages and attached audio.
 - **Voice:** spoken replies and voice transcription through Mistral (BYOK), ElevenLabs (BYOK TTS and STT), or a voice service you host yourself. Attribution shows which provider actually ran.
 - **Your choice of model:** hundreds of models via OpenRouter, or a Z.ai coding plan (BYOK). Each user can add their own API key via `/settings apikey`; you can also offer free models and self-hosted voice to people without one. Behaviour settings resolve across five tiers (admin default, character, channel, user default, user-per-character).
 - **Your data:** every user can export or delete their account data via `/settings data export` and `/settings data delete`, per the [Privacy Policy](https://tzurot.org/privacy).

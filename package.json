@@ -1,6 +1,6 @@
 {
   "name": "tzurot",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "private": true,
   "description": "Next-generation Discord AI bot with customizable personalities",
   "type": "module",
