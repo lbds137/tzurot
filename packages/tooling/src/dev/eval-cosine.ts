@@ -36,6 +36,7 @@ export interface RunEvalCosineOptions {
   a?: string;
   b?: string;
   file?: string;
+  stdin?: boolean;
   threshold?: number;
   json?: boolean;
   embeddings?: EmbeddingProvider;
@@ -160,16 +161,23 @@ export async function scoreCosinePairs(
 }
 
 function resolveInputPairs(options: RunEvalCosineOptions): CosinePairInput[] {
-  const hasA = options.a !== undefined;
-  const hasB = options.b !== undefined;
-  const hasPositional = hasA || hasB;
+  const hasPositional = options.a !== undefined || options.b !== undefined;
   const hasFile = options.file !== undefined;
+  const hasStdin = options.stdin === true;
+  const modeCount = Number(hasPositional) + Number(hasFile) + Number(hasStdin);
 
-  if (hasPositional && hasFile) {
-    throw new UsageError('Provide either positional <a> <b> or --file <path>, not both');
+  if (modeCount > 1) {
+    throw new UsageError(
+      'Provide only one input mode: positional <a> <b>, --file <path>, or --stdin'
+    );
   }
-  if (!hasPositional && !hasFile) {
-    throw new UsageError('Provide either positional <a> <b> or --file <path>');
+  if (modeCount === 0) {
+    throw new UsageError('Provide positional <a> <b>, --file <path>, or --stdin');
+  }
+
+  if (hasStdin) {
+    const raw = readFileSync(0, 'utf8');
+    return parsePairFile(raw);
   }
 
   if (hasFile) {
@@ -177,7 +185,7 @@ function resolveInputPairs(options: RunEvalCosineOptions): CosinePairInput[] {
     if (filePath === undefined || filePath.trim().length === 0) {
       throw new UsageError('--file <path> must not be empty');
     }
-    const raw = filePath === '-' ? readFileSync(0, 'utf8') : readFileSync(filePath, 'utf8');
+    const raw = readFileSync(filePath, 'utf8');
     return parsePairFile(raw);
   }
 

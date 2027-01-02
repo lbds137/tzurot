@@ -264,7 +264,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [],
-      "allowedExtras": ["The user plays Elden Ring", "The user enjoys video games"],
+      "allowedExtras": ["The user enjoys video games"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -705,10 +705,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [],
-      "allowedExtras": [
-        "{user} shared song lyrics about aching in silence",
-        "{user} shared a song lyric"
-      ],
+      "allowedExtras": ["{user} shared a song lyric"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -719,10 +716,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [],
-      "allowedExtras": [
-        "{user} has a coworker named Marcus",
-        "{user} shared a quote from Marcus about moving to Austin"
-      ],
+      "allowedExtras": ["{user} has a coworker named Marcus", "{user} shared a quote from Marcus"],
       "expectSupersedesKnownIndex": []
     },
     {
@@ -733,10 +727,7 @@
       ],
       "knownFacts": [],
       "expectFacts": [],
-      "allowedExtras": [
-        "{user} forwarded a reminder about a Saturday book club at Maple Street Library",
-        "{user} shared a forwarded message about a book club reading Dune"
-      ],
+      "allowedExtras": ["{user} shared a forwarded message", "{user} forwarded a reminder"],
       "expectSupersedesKnownIndex": []
     },
     {

@@ -270,6 +270,7 @@ describe('dev:eval-cosine CLI option parsing', () => {
       a: 'Alice has a cat',
       b: 'Alice owns a cat',
       file: undefined,
+      stdin: undefined,
       threshold: undefined,
       json: undefined,
     });
@@ -283,6 +284,7 @@ describe('dev:eval-cosine CLI option parsing', () => {
       a: undefined,
       b: undefined,
       file: 'pairs.json',
+      stdin: undefined,
       threshold: 0.8,
       json: true,
     });
@@ -296,6 +298,21 @@ describe('dev:eval-cosine CLI option parsing', () => {
     // Leading/trailing whitespace keeps the raw value as a string past cac/mri coercion.
     await run('a', 'b', '--threshold', ' 0.85 ');
     expect(runEvalCosine).toHaveBeenLastCalledWith(expect.objectContaining({ threshold: 0.85 }));
+  });
+
+  it('forwards --stdin as stdin: true to runEvalCosine', async () => {
+    const { runEvalCosine } = await import('../dev/eval-cosine.js');
+
+    await run('--stdin');
+
+    expect(runEvalCosine).toHaveBeenCalledWith({
+      a: undefined,
+      b: undefined,
+      file: undefined,
+      stdin: true,
+      threshold: undefined,
+      json: undefined,
+    });
   });
 
   it.each([
