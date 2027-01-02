@@ -153,8 +153,6 @@ interface BaseJobData {
   jobType: JobType;
   /** Where to send the result */
   responseDestination: ResponseDestination;
-  /** User's API key (for BYOK) */
-  userApiKey?: string;
 }
 
 /**
@@ -544,7 +542,6 @@ const baseJobDataSchema = z.object({
   requestId: z.string(),
   jobType: z.nativeEnum(JobType),
   responseDestination: responseDestinationSchema,
-  userApiKey: z.string().optional(),
   /** Schema version for backward compatibility */
   version: z.literal(1).default(1),
 });

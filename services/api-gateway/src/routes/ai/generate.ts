@@ -200,7 +200,6 @@ export const handleAiGenerate = (deps: RouteDeps): RequestHandler =>
         message: request.message,
         context: jobContext,
         responseDestination: { type: 'api' as const },
-        userApiKey: request.userApiKey,
         llmConfigResolver: deps.llmConfigResolver,
         visionConfigResolver: deps.visionConfigResolver,
       });

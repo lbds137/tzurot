@@ -1735,6 +1735,72 @@ describe('BullMQ Job Contract Tests', () => {
     });
   });
 
+  describe('Legacy userApiKey removal', () => {
+    const personality = {
+      id: 'personality-123',
+      name: 'TestPersonality',
+      displayName: 'Test Personality',
+      slug: 'test',
+      ownerId: 'owner-uuid-test',
+      systemPrompt: 'You are a helpful assistant',
+      model: 'gpt-4',
+      provider: 'openrouter',
+      temperature: 0.7,
+      maxTokens: 2000,
+      contextWindowTokens: 8192,
+      characterInfo: 'A helpful test personality',
+      personalityTraits: 'Helpful, friendly',
+      voiceEnabled: false,
+    };
+
+    it('strips legacy userApiKey from audio, image, and LLM job data schemas', () => {
+      const audioResult = audioTranscriptionJobDataSchema.safeParse({
+        requestId: REQUEST_IDS.audioTranscription,
+        jobType: JobType.AudioTranscription,
+        responseDestination: DISCORD_DESTINATION,
+        attachment: AUDIO_ATTACHMENT,
+        context: { ...MINIMAL_CONTEXT, channelId: 'channel-123' },
+        userApiKey: 'sk-should-be-stripped',
+      });
+      expect(audioResult.success).toBe(true);
+      if (audioResult.success) {
+        expect(Object.hasOwn(audioResult.data, 'userApiKey')).toBe(false);
+      }
+
+      const imageResult = imageDescriptionJobDataSchema.safeParse({
+        requestId: 'req-strip-image',
+        jobType: JobType.ImageDescription,
+        responseDestination: DISCORD_DESTINATION,
+        attachments: [{ url: 'https://example.com/image.png', contentType: 'image/png' }],
+        personality,
+        context: { userId: 'user-123', channelId: 'channel-123' },
+        userApiKey: 'sk-should-be-stripped',
+      });
+      expect(imageResult.success).toBe(true);
+      if (imageResult.success) {
+        expect(Object.hasOwn(imageResult.data, 'userApiKey')).toBe(false);
+      }
+
+      const llmResult = llmGenerationJobDataSchema.safeParse({
+        requestId: 'req-strip-llm',
+        jobType: JobType.LLMGeneration,
+        responseDestination: DISCORD_DESTINATION,
+        personality,
+        message: 'Hello, world!',
+        context: {
+          kind: 'envelope',
+          rawAssemblyInputs: { rawMessageContent: 'hello' },
+          userId: 'user-123',
+        },
+        userApiKey: 'sk-should-be-stripped',
+      });
+      expect(llmResult.success).toBe(true);
+      if (llmResult.success) {
+        expect(Object.hasOwn(llmResult.data, 'userApiKey')).toBe(false);
+      }
+    });
+  });
+
   describe('Job Schema Coverage Enforcement', () => {
     /**
      * ENFORCEMENT: Every JobType enum value MUST have a corresponding Zod schema.

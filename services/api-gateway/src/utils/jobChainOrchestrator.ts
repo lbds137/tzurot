@@ -440,7 +440,6 @@ export async function createJobChain(params: {
   message: string | object;
   context: JobContext;
   responseDestination: ResponseDestination;
-  userApiKey?: string;
   llmConfigResolver?: LlmConfigResolver;
   visionConfigResolver?: VisionConfigResolver;
 }): Promise<string> {
@@ -449,7 +448,6 @@ export async function createJobChain(params: {
     message,
     context,
     responseDestination,
-    userApiKey,
     llmConfigResolver,
     visionConfigResolver,
   } = params;
@@ -488,7 +486,6 @@ export async function createJobChain(params: {
     message,
     context,
     responseDestination,
-    userApiKey,
     configSource,
     dependencies: dependencies.length > 0 ? dependencies : undefined,
   };
