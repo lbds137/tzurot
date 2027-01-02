@@ -1,11 +1,13 @@
 ---
 id: TASK-2040
-title: >-
-  Three browse surfaces still carry the inline page-load failure follow-up
-status: To Do
+title: Three browse surfaces still carry the inline page-load failure follow-up
+status: Done
 assignee: []
 created_date: '2027-01-01T14:44:50Z'
-updated_date: '2027-01-01T14:44:50Z'
+updated_date: '2027-01-02T06:56:52Z'
+field_updated_at:
+  status: '2027-01-02T06:56:52.242Z'
+  content: '2027-01-02T06:56:52.250Z'
 labels:
   - area:bot-client
   - size:M
@@ -13,6 +15,10 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 1997000
+workflow_history:
+  - at: '2027-01-02T06:56:52Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -28,6 +34,7 @@ Acceptance: `grep -rn "load that page" services/bot-client/src/commands/` return
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3225 (commit 33d68e766; merged 2027-01-02).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

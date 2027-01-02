@@ -1,14 +1,14 @@
 ---
 id: TASK-2024
 title: Each config cascade field declares the levels it can be set at
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2026-12-30T06:10:19Z'
-updated_date: '2027-01-02T01:17:47Z'
+updated_date: '2027-01-02T06:57:32Z'
 field_updated_at:
-  status: '2027-01-02T01:17:47.561Z'
-  assignee: '2027-01-02T01:17:47.561Z'
+  status: '2027-01-02T06:57:32.631Z'
+  assignee: '2027-01-02T06:57:32.631Z'
+  content: '2027-01-02T06:57:32.631Z'
 labels:
   - area:common-types
   - size:M
@@ -20,6 +20,9 @@ workflow_history:
   - at: '2027-01-02T01:17:47Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-02T06:57:32Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -41,3 +44,9 @@ Acceptance:
 - Clearing an old value stays possible at every level.
 - Keep it a small refactor: no new levels, no settings UI, no per-server configuration of the table.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3223 (commits a112e04b3, e4db8c4c5; merged 2027-01-02).
+<!-- SECTION:NOTES:END -->
