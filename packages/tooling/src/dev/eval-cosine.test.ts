@@ -11,6 +11,23 @@ import {
   type EmbeddingProvider,
 } from './eval-cosine.js';
 
+const { mockReadStdin } = vi.hoisted(() => ({
+  mockReadStdin: vi.fn<() => string>(),
+}));
+
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+  return {
+    ...actual,
+    readFileSync: ((...args: Parameters<typeof actual.readFileSync>) => {
+      if (args[0] === 0) {
+        return mockReadStdin();
+      }
+      return actual.readFileSync(...args);
+    }) as typeof actual.readFileSync,
+  };
+});
+
 const mockInitialize = vi.fn<() => Promise<boolean>>();
 const mockShutdown = vi.fn<() => Promise<void>>();
 const mockGetEmbedding = vi.fn<(text: string) => Promise<Float32Array | undefined>>();
@@ -295,6 +312,82 @@ describe('runEvalCosine', () => {
     expect(logSpy).toHaveBeenNthCalledWith(2, 'FAIL | 0.0000 | < 0.80 | should-match');
     expect(logSpy).toHaveBeenNthCalledWith(3, 'ok   | 0.0000 | < 0.80 | passes-below');
     expect(logSpy).toHaveBeenNthCalledWith(4, 'Total: 3, Failed: 2, Threshold: 0.80');
+  });
+
+  it('reads --stdin from fd 0, scores pairs, and sets process.exitCode = 1 on failure', async () => {
+    mockReadStdin.mockReturnValueOnce(
+      JSON.stringify([
+        { label: 'stdin-match', a: 'same-a', b: 'same-b', expect: 'match' },
+        { label: 'stdin-fail', a: 'same-a', b: 'ortho', expect: 'match' },
+      ])
+    );
+
+    const provider = makeFakeProvider({
+      'same-a': [1, 0],
+      'same-b': [1, 0],
+      ortho: [0, 1],
+    });
+
+    const results = await runEvalCosine({
+      stdin: true,
+      embeddings: provider,
+    });
+
+    expect(mockReadStdin).toHaveBeenCalledTimes(1);
+    expect(results).toHaveLength(2);
+    expect(results[0].ok).toBe(true);
+    expect(results[1].ok).toBe(false);
+    expect(process.exitCode).toBe(1);
+    expect(logSpy).toHaveBeenNthCalledWith(1, 'ok   | 1.0000 | >=0.80 | stdin-match');
+    expect(logSpy).toHaveBeenNthCalledWith(2, 'FAIL | 0.0000 | < 0.80 | stdin-fail');
+    expect(logSpy).toHaveBeenNthCalledWith(3, 'Total: 2, Failed: 1, Threshold: 0.80');
+  });
+
+  it('reads --stdin without setting process.exitCode when all pairs pass', async () => {
+    mockReadStdin.mockReturnValueOnce(
+      JSON.stringify([{ label: 'stdin-pass', a: 'same-a', b: 'same-b', expect: 'match' }])
+    );
+
+    const provider = makeFakeProvider({
+      'same-a': [1, 0],
+      'same-b': [1, 0],
+    });
+
+    const results = await runEvalCosine({
+      stdin: true,
+      embeddings: provider,
+    });
+
+    expect(mockReadStdin).toHaveBeenCalledTimes(1);
+    expect(results).toHaveLength(1);
+    expect(results[0].ok).toBe(true);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('treats --file "-" as a literal path rather than stdin', async () => {
+    mockReadStdin.mockReturnValue(JSON.stringify([{ a: 'same-a', b: 'same-b' }]));
+    const provider = makeFakeProvider({ 'same-a': [1, 0], 'same-b': [1, 0] });
+
+    await expect(runEvalCosine({ file: '-', embeddings: provider })).rejects.toThrow(/ENOENT/);
+    expect(mockReadStdin).not.toHaveBeenCalled();
+  });
+
+  it('rejects --stdin combined with positional arguments or --file with UsageError', async () => {
+    mockReadStdin.mockReturnValue(JSON.stringify([{ a: 'a', b: 'b' }]));
+    const provider = makeFakeProvider({ a: [1, 0], b: [1, 0] });
+
+    for (const opts of [
+      { a: 'a', b: 'b', stdin: true, embeddings: provider },
+      { a: 'a', stdin: true, embeddings: provider },
+      { b: 'b', stdin: true, embeddings: provider },
+      { file: 'pairs.json', stdin: true, embeddings: provider },
+      { a: 'a', b: 'b', file: 'pairs.json', stdin: true, embeddings: provider },
+    ]) {
+      await expect(runEvalCosine(opts)).rejects.toThrow(UsageError);
+      await expect(runEvalCosine(opts)).rejects.toThrow(/only one input mode/i);
+    }
+    await expect(runEvalCosine({ stdin: false, embeddings: provider })).rejects.toThrow(UsageError);
+    expect(mockReadStdin).not.toHaveBeenCalled();
   });
 
   it('emits structured JSON when json: true is set', async () => {

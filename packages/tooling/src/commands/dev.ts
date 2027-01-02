@@ -353,7 +353,8 @@ function registerSchemaAuditCommand(cli: CAC): void {
 function registerEvalCosineCommand(cli: CAC): void {
   cli
     .command('dev:eval-cosine [a] [b]', 'Score cosine similarity for string pairs')
-    .option('--file <path>', 'JSON file of { label?, a, b, expect? } pairs (- for stdin)')
+    .option('--file <path>', 'JSON file of { label?, a, b, expect? } pairs')
+    .option('--stdin', 'Read JSON pair array from stdin')
     .option(
       '--threshold <n>',
       'Cosine match threshold in (0, 1] (default: FACT_EQUIVALENCE_THRESHOLD = 0.8)'
@@ -361,11 +362,12 @@ function registerEvalCosineCommand(cli: CAC): void {
     .option('--json', 'Emit JSON instead of formatted lines')
     .example('ops dev:eval-cosine "Alice has a cat" "Alice owns a cat"')
     .example('ops dev:eval-cosine --file pairs.json --threshold 0.8')
+    .example('ops dev:eval-cosine --stdin < pairs.json')
     .action(
       async (
         a: string | undefined,
         b: string | undefined,
-        options: { file?: string; threshold?: string | number; json?: boolean }
+        options: { file?: string; stdin?: boolean; threshold?: string | number; json?: boolean }
       ) => {
         const threshold = parseThresholdFlag(options.threshold);
         const { runEvalCosine } = await import('../dev/eval-cosine.js');
@@ -373,6 +375,7 @@ function registerEvalCosineCommand(cli: CAC): void {
           a,
           b,
           file: options.file,
+          stdin: options.stdin,
           threshold,
           json: options.json,
         });
