@@ -19,6 +19,10 @@ vi.mock('../dev/tracker-commit.js', () => ({
   trackerCommit: vi.fn(() => ({ ok: true })),
 }));
 
+vi.mock('../dev/eval-cosine.js', () => ({
+  runEvalCosine: vi.fn(async () => []),
+}));
+
 describe('--trailer passthrough to the commit seam', () => {
   let cli: ReturnType<typeof cac>;
 
@@ -240,5 +244,73 @@ describe('unit:closeout / worktree:transfer --sha and --base raw-argv parsing', 
       '--sha <merge-sha> is required'
     );
     expect(unitCloseout).not.toHaveBeenCalled();
+  });
+});
+
+describe('dev:eval-cosine CLI option parsing', () => {
+  let cli: ReturnType<typeof cac>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cli = cac('test');
+    registerDevCommands(cli);
+  });
+
+  async function run(...args: string[]): Promise<void> {
+    cli.parse(['node', 'test', 'dev:eval-cosine', ...args], { run: false });
+    await (cli.runMatchedCommand() as Promise<void>);
+  }
+
+  it('forwards positional pair arguments with undefined threshold when omitted', async () => {
+    const { runEvalCosine } = await import('../dev/eval-cosine.js');
+
+    await run('Alice has a cat', 'Alice owns a cat');
+
+    expect(runEvalCosine).toHaveBeenCalledWith({
+      a: 'Alice has a cat',
+      b: 'Alice owns a cat',
+      file: undefined,
+      threshold: undefined,
+      json: undefined,
+    });
+  });
+
+  it('forwards --file, --json, and valid numeric/string --threshold values', async () => {
+    const { runEvalCosine } = await import('../dev/eval-cosine.js');
+
+    await run('--file', 'pairs.json', '--threshold', '0.8', '--json');
+    expect(runEvalCosine).toHaveBeenLastCalledWith({
+      a: undefined,
+      b: undefined,
+      file: 'pairs.json',
+      threshold: 0.8,
+      json: true,
+    });
+
+    await run('a', 'b', '--threshold', '1');
+    expect(runEvalCosine).toHaveBeenLastCalledWith(expect.objectContaining({ threshold: 1 }));
+
+    await run('a', 'b', '--threshold', '.75');
+    expect(runEvalCosine).toHaveBeenLastCalledWith(expect.objectContaining({ threshold: 0.75 }));
+
+    // Leading/trailing whitespace keeps the raw value as a string past cac/mri coercion.
+    await run('a', 'b', '--threshold', ' 0.85 ');
+    expect(runEvalCosine).toHaveBeenLastCalledWith(expect.objectContaining({ threshold: 0.85 }));
+  });
+
+  it.each([
+    ['zero', ['--threshold', '0']],
+    ['negative', ['--threshold=-0.5']],
+    ['greater than one', ['--threshold', '1.5']],
+    ['NaN', ['--threshold', 'NaN']],
+    ['Infinity', ['--threshold', 'Infinity']],
+    ['trailing garbage', ['--threshold', '0.8abc']],
+    ['empty string', ['--threshold', '']],
+    ['whitespace only', ['--threshold', '   ']],
+  ])('rejects invalid --threshold (%s) before calling runEvalCosine', async (_label, flags) => {
+    const { runEvalCosine } = await import('../dev/eval-cosine.js');
+
+    await expect(run('a', 'b', ...flags)).rejects.toThrow(/--threshold must be/);
+    expect(runEvalCosine).not.toHaveBeenCalled();
   });
 });

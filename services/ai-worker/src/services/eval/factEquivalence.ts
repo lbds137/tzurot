@@ -9,8 +9,7 @@
  * scores a match.
  */
 
-/** Cosine similarity floor for "these two statements express the same fact". */
-export const FACT_EQUIVALENCE_THRESHOLD = 0.8;
+import { FACT_EQUIVALENCE_THRESHOLD } from '@tzurot/common-types/constants/memory';
 
 /**
  * The only embedding capability the matcher uses.
