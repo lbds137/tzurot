@@ -218,7 +218,7 @@ function registerSyncGuards(cli: CAC): void {
     .example('ops guard:hook-probes')
     .action(async () => {
       const { checkHookProbes } = await import('../dev/check-hook-probes.js');
-      checkHookProbes();
+      await checkHookProbes();
     });
 
   cli

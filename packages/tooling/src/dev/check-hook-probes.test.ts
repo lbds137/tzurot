@@ -1,10 +1,19 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type HookProbeEntry } from './check-hook-probes-registry.js';
 import {
+  DEFAULT_PROBE_CONCURRENCY,
   checkHookProbes,
   findRegistryProblems,
   hasRegistryProblems,
@@ -12,6 +21,7 @@ import {
   listHuskyHooks,
   listProbeScripts,
   runProbe,
+  runWithConcurrency,
 } from './check-hook-probes.js';
 
 const REPO_ROOT = join(import.meta.dirname, '../../../..');
@@ -251,13 +261,95 @@ describe('findRegistryProblems', () => {
   });
 });
 
-describe('runProbe', () => {
-  it('returns null when the probe exits 0', () => {
-    expect(runProbe('/dev/null', REPO_ROOT)).toBeNull();
+describe('runWithConcurrency', () => {
+  const deferred = (): { promise: Promise<void>; resolve: () => void } => {
+    let resolve!: () => void;
+    const promise = new Promise<void>(r => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  it('returns an empty array for empty input without invoking the worker', async () => {
+    const worker = vi.fn(async (n: number) => n * 2);
+    expect(await runWithConcurrency([], DEFAULT_PROBE_CONCURRENCY, worker)).toEqual([]);
+    expect(worker).not.toHaveBeenCalled();
   });
 
-  it('returns captured output when the probe exits non-zero', () => {
-    const output = runProbe('/nonexistent-probe-path.sh', REPO_ROOT);
+  it('preserves input order even when later items finish first', async () => {
+    const gates = [deferred(), deferred(), deferred(), deferred()];
+    const run = runWithConcurrency([0, 1, 2, 3], 4, async (item, index) => {
+      await gates[index].promise;
+      return `${index}:${item}`;
+    });
+    // Resolve strictly in reverse order while all 4 workers are in flight.
+    gates[3].resolve();
+    gates[2].resolve();
+    gates[1].resolve();
+    gates[0].resolve();
+    expect(await run).toEqual(['0:0', '1:1', '2:2', '3:3']);
+  });
+
+  it('caps peak active workers at concurrency and reaches the cap', async () => {
+    let active = 0;
+    let peak = 0;
+    const pending: Array<() => void> = [];
+    const run = runWithConcurrency([1, 2, 3, 4, 5, 6], 3, async item => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise<void>(resolve => {
+        pending.push(resolve);
+      });
+      active -= 1;
+      return item * 10;
+    });
+    // Wait a microtask batch so the first wave of workers enters the promise.
+    await Promise.resolve();
+    expect(active).toBe(3);
+    expect(peak).toBe(3);
+    // Drain workers wave by wave as new items are pulled.
+    while (pending.length > 0) {
+      pending.shift()?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(peak).toBe(3);
+    expect(await run).toEqual([10, 20, 30, 40, 50, 60]);
+  });
+
+  it('clamps non-positive or non-finite concurrency to 1', async () => {
+    for (const badConcurrency of [0, Number.NaN]) {
+      let active = 0;
+      let peak = 0;
+      const pending: Array<() => void> = [];
+      const run = runWithConcurrency([1, 2, 3], badConcurrency, async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise<void>(resolve => {
+          pending.push(resolve);
+        });
+        active -= 1;
+      });
+      await Promise.resolve();
+      expect(active).toBe(1);
+      while (pending.length > 0) {
+        pending.shift()?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      await run;
+      expect(peak).toBe(1);
+    }
+  });
+});
+
+describe('runProbe', () => {
+  it('returns null when the probe exits 0', async () => {
+    expect(await runProbe('/dev/null', REPO_ROOT)).toBeNull();
+  });
+
+  it('returns captured output when the probe exits non-zero', async () => {
+    const output = await runProbe('/nonexistent-probe-path.sh', REPO_ROOT);
     expect(output).not.toBeNull();
     expect(output).toMatch(/nonexistent-probe-path/);
   });
@@ -265,7 +357,7 @@ describe('runProbe', () => {
   // The whole point of the timeout is that a kill reports as a kill rather than
   // as a bare unattributed failure, so the message shape is the assertion — and
   // it must name the SIGNAL, since a cancelled job delivers the same one.
-  it('names the timeout when a probe is killed for hanging', () => {
+  it('names the timeout when a probe is killed for hanging', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'hook-probes-hang-'));
     try {
       const hanging = join(dir, 'hangs.sh');
@@ -279,7 +371,7 @@ describe('runProbe', () => {
       // runner is the realistic risk to that margin, and a flaky gate is worse
       // than 500ms of test time.
       writeFileSync(hanging, '#!/bin/bash\nsleep 2\n');
-      const output = runProbe(hanging, REPO_ROOT, 500);
+      const output = await runProbe(hanging, REPO_ROOT, 500);
       expect(output).toMatch(/SIGTERM — usually the 500ms probe ceiling/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -321,7 +413,7 @@ describe('checkHookProbes (over a fixture tree)', () => {
 
   const PASSING = '#!/bin/bash\nexit 0\n';
 
-  it('passes and reports the counts when registry and probes are healthy', () => {
+  it('passes and reports the counts when registry and probes are healthy', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const root = fixtureRoot({
       '.claude/hooks/a.sh': PASSING,
@@ -329,7 +421,7 @@ describe('checkHookProbes (over a fixture tree)', () => {
       '.husky/pre-commit': PASSING,
     });
 
-    checkHookProbes({
+    await checkHookProbes({
       rootDir: root,
       entries: [
         { hook: '.claude/hooks/a.sh', probe: '.claude/hooks/a.probe.sh' },
@@ -341,14 +433,14 @@ describe('checkHookProbes (over a fixture tree)', () => {
     expect(log.mock.calls[0][0]).toMatch(/1 hook probe\(s\) passed; 1 hook\(s\)/);
   });
 
-  it('fails on a registry problem without running any probe', () => {
+  it('fails on a registry problem without running any probe', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const root = fixtureRoot({
       '.claude/hooks/a.sh': PASSING,
       '.claude/hooks/unregistered.sh': PASSING,
     });
 
-    checkHookProbes({
+    await checkHookProbes({
       rootDir: root,
       entries: [{ hook: '.claude/hooks/a.sh', probe: null, unprobedReason: 'why' }],
     });
@@ -359,21 +451,21 @@ describe('checkHookProbes (over a fixture tree)', () => {
 
   // A husky hook added with no registry row must be reported the same way a
   // .claude/hooks one is — this is the half that was one-directional before.
-  it('fails on an unregistered husky hook', () => {
+  it('fails on an unregistered husky hook', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const root = fixtureRoot({ '.husky/pre-push': PASSING });
 
-    checkHookProbes({ rootDir: root, entries: [] });
+    await checkHookProbes({ rootDir: root, entries: [] });
 
     expect(process.exitCode).toBe(1);
     expect(error.mock.calls.flat().join('\n')).toMatch(/\.husky\/pre-push/);
   });
 
-  it("does not treat husky's _ internals directory as a hook", () => {
+  it("does not treat husky's _ internals directory as a hook", async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const root = fixtureRoot({ '.husky/_/husky.sh': PASSING });
 
-    checkHookProbes({ rootDir: root, entries: [] });
+    await checkHookProbes({ rootDir: root, entries: [] });
 
     expect(process.exitCode).toBeUndefined();
     expect(log).toHaveBeenCalled();
@@ -382,20 +474,20 @@ describe('checkHookProbes (over a fixture tree)', () => {
   // Covers the real statSync(...).mode wiring feeding listHookScripts'
   // extensionless arm — the unit test above injects the executable set, so
   // only a real chmod'd fixture proves the two halves are connected.
-  it('flags an extensionless executable hook, and ignores it unset', () => {
+  it('flags an extensionless executable hook, and ignores it unset', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const root = fixtureRoot({ '.claude/hooks/pre-flight': PASSING });
     const hookPath = join(root, '.claude/hooks/pre-flight');
 
     chmodSync(hookPath, 0o755);
-    checkHookProbes({ rootDir: root, entries: [] });
+    await checkHookProbes({ rootDir: root, entries: [] });
     expect(process.exitCode).toBe(1);
     expect(error.mock.calls.flat().join('\n')).toMatch(/pre-flight/);
 
     process.exitCode = undefined;
     chmodSync(hookPath, 0o644);
-    checkHookProbes({ rootDir: root, entries: [] });
+    await checkHookProbes({ rootDir: root, entries: [] });
     expect(process.exitCode).toBeUndefined();
     expect(log).toHaveBeenCalled();
   });
@@ -403,7 +495,7 @@ describe('checkHookProbes (over a fixture tree)', () => {
   // The wiring gate short-circuits before the probe loop — an unwired
   // registered hook must fail on the wiring check without the probe body ever
   // executing.
-  it('fails on an unwired registered hook without running any probe', () => {
+  it('fails on an unwired registered hook without running any probe', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const marker = '#!/bin/bash\ntouch "$(dirname "$0")/ran.marker"\nexit 0\n';
     const root = fixtureRoot({
@@ -413,7 +505,7 @@ describe('checkHookProbes (over a fixture tree)', () => {
     });
     chmodSync(join(root, '.claude/hooks/a.probe.sh'), 0o755);
 
-    checkHookProbes({
+    await checkHookProbes({
       rootDir: root,
       entries: [{ hook: '.claude/hooks/a.sh', probe: '.claude/hooks/a.probe.sh' }],
     });
@@ -428,7 +520,7 @@ describe('checkHookProbes (over a fixture tree)', () => {
   // auto-synthesized settings.json wires the hook — proving the marker's
   // absence in the previous test is a real short-circuit, not a probe body
   // that never writes its marker at all.
-  it('runs the probe and writes its marker once the hook is wired', () => {
+  it('runs the probe and writes its marker once the hook is wired', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const marker = '#!/bin/bash\ntouch "$(dirname "$0")/ran.marker"\nexit 0\n';
     const root = fixtureRoot({
@@ -437,7 +529,7 @@ describe('checkHookProbes (over a fixture tree)', () => {
     });
     chmodSync(join(root, '.claude/hooks/a.probe.sh'), 0o755);
 
-    checkHookProbes({
+    await checkHookProbes({
       rootDir: root,
       entries: [{ hook: '.claude/hooks/a.sh', probe: '.claude/hooks/a.probe.sh' }],
     });
@@ -447,14 +539,14 @@ describe('checkHookProbes (over a fixture tree)', () => {
     expect(existsSync(join(root, '.claude/hooks/ran.marker'))).toBe(true);
   });
 
-  it('fails and surfaces the failing probe output', () => {
+  it('fails and surfaces the failing probe output', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const root = fixtureRoot({
       '.claude/hooks/a.sh': PASSING,
       '.claude/hooks/a.probe.sh': '#!/bin/bash\necho "case 3 FAILED"\nexit 1\n',
     });
 
-    checkHookProbes({
+    await checkHookProbes({
       rootDir: root,
       entries: [{ hook: '.claude/hooks/a.sh', probe: '.claude/hooks/a.probe.sh' }],
     });
@@ -463,5 +555,69 @@ describe('checkHookProbes (over a fixture tree)', () => {
     const output = error.mock.calls.flat().join('\n');
     expect(output).toMatch(/1 of 1 hook probe\(s\) FAILED/);
     expect(output).toMatch(/case 3 FAILED/);
+  });
+
+  it('runs multiple probes concurrently within the configured cap', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    // Each probe records its active marker, waits until a second probe appears
+    // (proving real overlap), and exits 0. With concurrency=1 the wait times
+    // out and fails; with concurrency=2 both overlap and pass.
+    const barrier = (name: string): string => `#!/bin/bash
+dir="$(dirname "$0")/active"
+mkdir -p "$dir"
+touch "$dir/${name}"
+for _ in $(seq 1 40); do
+  count=$(ls -1 "$dir" | wc -l)
+  if [ "$count" -ge 2 ]; then
+    exit 0
+  fi
+  sleep 0.05
+done
+echo "did not overlap"
+exit 1
+`;
+    const root = fixtureRoot({
+      '.claude/hooks/a.sh': PASSING,
+      '.claude/hooks/a.probe.sh': barrier('a'),
+      '.claude/hooks/b.sh': PASSING,
+      '.claude/hooks/b.probe.sh': barrier('b'),
+    });
+
+    await checkHookProbes({
+      rootDir: root,
+      concurrency: 2,
+      entries: [
+        { hook: '.claude/hooks/a.sh', probe: '.claude/hooks/a.probe.sh' },
+        { hook: '.claude/hooks/b.sh', probe: '.claude/hooks/b.probe.sh' },
+      ],
+    });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(log.mock.calls[0][0]).toMatch(/2 hook probe\(s\) passed/);
+    expect(readdirSync(join(root, '.claude/hooks/active')).sort()).toEqual(['a', 'b']);
+  });
+
+  it('reports failures in registry order even when a later probe finishes first', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const root = fixtureRoot({
+      '.claude/hooks/first.sh': PASSING,
+      '.claude/hooks/first.probe.sh': '#!/bin/bash\nsleep 0.2\necho "first FAILED"\nexit 1\n',
+      '.claude/hooks/second.sh': PASSING,
+      '.claude/hooks/second.probe.sh': '#!/bin/bash\necho "second FAILED"\nexit 1\n',
+    });
+
+    await checkHookProbes({
+      rootDir: root,
+      concurrency: 2,
+      entries: [
+        { hook: '.claude/hooks/first.sh', probe: '.claude/hooks/first.probe.sh' },
+        { hook: '.claude/hooks/second.sh', probe: '.claude/hooks/second.probe.sh' },
+      ],
+    });
+
+    expect(process.exitCode).toBe(1);
+    const output = error.mock.calls.flat().join('\n');
+    expect(output).toMatch(/2 of 2 hook probe\(s\) FAILED/);
+    expect(output.indexOf('first.probe.sh')).toBeLessThan(output.indexOf('second.probe.sh'));
   });
 });

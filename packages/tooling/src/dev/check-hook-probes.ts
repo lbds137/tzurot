@@ -25,7 +25,7 @@
  * threshold, no baseline), so no WHY.md and no --summary, same as
  * guard:duplicate-exports and guard:monitor-command.
  */
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -197,47 +197,113 @@ function reportRegistryProblems(problems: RegistryProblems): void {
   console.error('\nRegistry: packages/tooling/src/dev/check-hook-probes-registry.ts');
 }
 
+/** Default number of hook probes to run concurrently. */
+export const DEFAULT_PROBE_CONCURRENCY = 4;
+
+/**
+ * Run an async worker across `items` with at most `concurrency` active calls,
+ * returning results in the original input order regardless of finish order.
+ */
+export async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Number.isFinite(concurrency)
+    ? Math.max(1, Math.min(Math.floor(concurrency), items.length))
+    : 1;
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  const runWorker = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const current = nextIndex;
+      nextIndex += 1;
+      results[current] = await worker(items[current], current);
+    }
+  };
+
+  await Promise.all(Array.from({ length: limit }, () => runWorker()));
+  return results;
+}
+
 /**
  * Run one probe. Returns null on success, or the captured output on failure.
  *
  * A timeout kill surfaces as a normal failure with whatever the probe managed
- * to print, plus a note naming the signal — `execFileSync` reports a SIGTERM
- * kill the same way as a non-zero exit, and "no probes passed" with no reason
- * given is the least useful thing this guard could say.
+ * to print, plus a note naming the signal — a SIGTERM kill looks the same as
+ * a non-zero exit without checking the signal, and "no probes passed" with no
+ * reason given is the least useful thing this guard could say.
  *
  * Limit worth knowing: the timeout signals the `bash` process only, not
- * anything it spawned. A hang wedged inside a grandchild (a stuck
- * `git worktree add`, say) is reported on time but can outlive the report.
- * Bounded to the rest of an ephemeral CI job, so not worth process-group
- * machinery — but the report means "we stopped waiting", not "it stopped".
+ * anything it spawned. A short drain window after SIGTERM tears down lingering
+ * stdio handles so a grandchild holding pipes open cannot stall the pool.
  */
 export function runProbe(
   probePath: string,
   rootDir: string,
   timeoutMs: number = PROBE_TIMEOUT_MS
-): string | null {
-  try {
-    execFileSync('bash', [probePath], {
+): Promise<string | null> {
+  return new Promise(resolve => {
+    const child = spawn('bash', [probePath], {
       cwd: rootDir,
-      encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: timeoutMs,
     });
-    return null;
-  } catch (error) {
-    const shaped = error as { stdout?: string; stderr?: string; signal?: string };
-    // Reports the SIGNAL, and names the timeout as the likely cause rather than
-    // asserting it. All that is actually observable here is that bash was
-    // SIGTERM'd; a cancelled CI job delivers the identical signal, and a message
-    // reading "hung after <ceiling>ms" on a job someone cancelled at 20s sends the
-    // reader after a hang that never happened.
-    const killed =
-      shaped.signal === 'SIGTERM'
-        ? `\n(SIGTERM — usually the ${timeoutMs}ms probe ceiling; an external cancel looks the same)`
-        : '';
-    const output = `${shaped.stdout ?? ''}${shaped.stderr ?? ''}`.trim();
-    return `${output.length > 0 ? output : String(error)}${killed}`;
-  }
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (code: number | null, signal: NodeJS.Signals | null, err?: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (drainTimer !== undefined) clearTimeout(drainTimer);
+      if (err === undefined && code === 0 && signal === null) {
+        resolve(null);
+        return;
+      }
+      const killed =
+        timedOut || signal === 'SIGTERM'
+          ? `\n(SIGTERM — usually the ${timeoutMs}ms probe ceiling; an external cancel looks the same)`
+          : '';
+      const output = `${stdout}${stderr}`.trim();
+      resolve(
+        `${output.length > 0 ? output : String(err ?? `exit ${String(code ?? signal)}`)}${killed}`
+      );
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+    }, timeoutMs);
+
+    child.stdout.setEncoding('utf-8');
+    child.stderr.setEncoding('utf-8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    child.once('error', err => {
+      finish(null, null, err);
+    });
+    child.once('exit', (code, signal) => {
+      if (timedOut || signal === 'SIGTERM') {
+        drainTimer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          finish(code, signal);
+        }, 50);
+      }
+    });
+    child.once('close', (code, signal) => {
+      finish(code, signal);
+    });
+  });
 }
 
 export interface CheckHookProbesOptions {
@@ -245,9 +311,11 @@ export interface CheckHookProbesOptions {
   rootDir?: string;
   /** Registry to check. Injectable so tests can drive the failure branches. */
   entries?: HookProbeEntry[];
+  /** Maximum number of probes to execute concurrently. */
+  concurrency?: number;
 }
 
-export function checkHookProbes(options: CheckHookProbesOptions = {}): void {
+export async function checkHookProbes(options: CheckHookProbesOptions = {}): Promise<void> {
   const rootDir = options.rootDir ?? process.cwd();
   const entries = options.entries ?? HOOK_PROBES;
 
@@ -305,10 +373,14 @@ export function checkHookProbes(options: CheckHookProbesOptions = {}): void {
   }
 
   const probes = entries.map(e => e.probe).filter((p): p is string => p !== null);
+  const concurrency = options.concurrency ?? DEFAULT_PROBE_CONCURRENCY;
+  const outputs = await runWithConcurrency(probes, concurrency, probe =>
+    runProbe(join(rootDir, probe), rootDir)
+  );
   const failures: { probe: string; output: string }[] = [];
-  for (const probe of probes) {
-    const output = runProbe(join(rootDir, probe), rootDir);
-    if (output !== null) failures.push({ probe, output });
+  for (let i = 0; i < probes.length; i += 1) {
+    const output = outputs[i];
+    if (output !== null) failures.push({ probe: probes[i], output });
   }
 
   if (failures.length > 0) {
