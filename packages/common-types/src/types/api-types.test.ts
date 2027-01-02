@@ -54,35 +54,18 @@ describe('API Endpoint Contract Tests', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should validate a generate request with user API key (BYOK)', () => {
-      const validRequest: GenerateRequest = {
-        personality: {
-          id: 'personality-123',
-          name: 'TestPersonality',
-          displayName: 'Test Personality',
-          slug: 'test',
-          ownerId: 'owner-uuid-test',
-          systemPrompt: 'You are a helpful assistant',
-          model: 'anthropic/claude-sonnet-4.5',
-          provider: 'openrouter',
-          temperature: 0.7,
-          maxTokens: 2000,
-          contextWindowTokens: 8192,
-          characterInfo: 'A helpful test personality',
-          personalityTraits: 'Helpful, friendly',
-          voiceEnabled: false,
-        },
+    it('should strip legacy userApiKey from generate requests', () => {
+      const legacyRequest = {
+        personality: TEST_PERSONALITY,
         message: 'Hello, world!',
-        context: {
-          userId: 'user-123',
-        },
+        context: MINIMAL_CONTEXT,
         userApiKey: 'user-provided-key',
       };
 
-      const result = generateRequestSchema.safeParse(validRequest);
+      const result = generateRequestSchema.safeParse(legacyRequest);
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.data.userApiKey).toBe('user-provided-key');
+        expect(Object.hasOwn(result.data, 'userApiKey')).toBe(false);
       }
     });
 

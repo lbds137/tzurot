@@ -137,6 +137,16 @@ describe('POST /api/internal/ai/generate', () => {
     expect(response.body.requestId).toBeDefined();
   });
 
+  it('does not forward legacy userApiKey to createJobChain', async () => {
+    const response = await request(app)
+      .post('/generate')
+      .send({ ...validBody, userApiKey: 'sk-should-not-forward' });
+
+    expect(response.status).toBe(202);
+    expect(mockCreateJobChain).toHaveBeenCalledTimes(1);
+    expect(Object.hasOwn(mockCreateJobChain.mock.calls[0]?.[0] ?? {}, 'userApiKey')).toBe(false);
+  });
+
   it('should reject invalid request body', async () => {
     const response = await request(app).post('/generate').send({
       // Missing required fields

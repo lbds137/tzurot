@@ -37,7 +37,6 @@ export const generateRequestSchema = z.object({
   personality: loadedPersonalitySchema,
   message: z.union([z.string(), z.object({}).passthrough()]),
   context: requestContextSchema,
-  userApiKey: z.string().optional(),
 });
 
 /**
