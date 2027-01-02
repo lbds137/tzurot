@@ -1,8 +1,9 @@
 ---
 id: TASK-1388
 title: Run hook probes through a small parallel pool
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-11-10T14:23:00Z'
 labels:
   - area:tooling
