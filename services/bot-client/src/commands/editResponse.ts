@@ -19,6 +19,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ApplicationCommandType,
+  ChannelType,
   ContextMenuCommandBuilder,
   MessageFlags,
   type ModalBuilder,
@@ -41,6 +42,7 @@ import { clientsFor } from '../utils/gatewayClients.js';
 import { EditResponseCustomIds } from '../utils/customIds.js';
 import { buildToolkitModal } from '../utils/modal/toolkit.js';
 import { showModalWithTimeoutCatch } from '../utils/dashboard/showModalWithTimeoutCatch.js';
+import { isValidBotCharacterMessage } from '../utils/botCharacterMessage.js';
 import { NOT_A_CHARACTER_MESSAGE } from '../utils/messageCharacterLookup.js';
 import { isOlderThanHistoryRetention } from '../utils/sweptReplyIncognito.js';
 import { buildEditedChunks } from '../utils/editResponse/chunkPlan.js';
@@ -415,12 +417,8 @@ export default defineContextMenuCommand({
   execute: async interaction => {
     const target = interaction.targetMessage;
     const botId = interaction.client.user.id;
-    const isForeignWebhook =
-      target.webhookId !== null &&
-      target.applicationId !== null &&
-      target.applicationId !== undefined &&
-      target.applicationId !== botId;
-    if ((target.webhookId === null && target.author.id !== botId) || isForeignWebhook) {
+    const isDM = interaction.channel?.type === ChannelType.DM || interaction.guildId === null;
+    if (!isValidBotCharacterMessage(target, botId, isDM)) {
       await replySpec(interaction, CATALOG.error.validation(NOT_A_CHARACTER_MESSAGE));
       return;
     }

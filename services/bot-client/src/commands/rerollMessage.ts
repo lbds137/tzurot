@@ -23,6 +23,7 @@ import {
 } from 'discord.js';
 import type { UserClient } from '@tzurot/clients';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
+import { CLEANUP_DEFAULTS } from '@tzurot/common-types/constants/timing';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { redis } from '../redis.js';
 import {
@@ -46,6 +47,13 @@ const NOT_YOURS_MESSAGE = "This isn't one of your character replies.";
 const NOT_LATEST_MESSAGE = 'Only the latest reply from a character can be rerolled.';
 const ALREADY_REROLLING_MESSAGE = 'This reply is already being rerolled.';
 const CURRENTLY_EDITING_MESSAGE = 'This reply is currently being edited. Try again in a moment.';
+
+/** Error detail rendered when Reroll targets a swept (>retention) reply. */
+export const TOO_OLD_TO_REROLL_MESSAGE = `This reply is older than ${CLEANUP_DEFAULTS.DAYS_TO_KEEP_HISTORY} days and can no longer be rerolled.`;
+
+/** Error detail rendered when Reroll targets a reply whose row is absent before the retention cutoff. */
+export const HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE =
+  "This reply's history is no longer available, so it can't be rerolled.";
 
 type CheckFailure = Extract<
   Awaited<ReturnType<UserClient['checkRerollAssistantMessage']>>,
@@ -72,6 +80,10 @@ export default defineContextMenuCommand({
     const resolved = await resolveMessageCharacterOrReply(interaction, {
       needIncognito: true,
       allowFallback: false,
+      refusalMessages: {
+        'too-old': TOO_OLD_TO_REROLL_MESSAGE,
+        'history-unavailable': HISTORY_UNAVAILABLE_TO_REROLL_MESSAGE,
+      },
     });
     if (resolved === null) {
       return;

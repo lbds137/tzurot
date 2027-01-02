@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChannelType, DiscordAPIError, MessageFlags, RESTJSONErrorCodes } from 'discord.js';
 import { EDIT_RESPONSE_MAX_CONTENT_LENGTH } from '@tzurot/common-types/constants/discord';
 import { API_ERROR_SUBCODE } from '@tzurot/common-types/constants/error';
@@ -164,10 +164,15 @@ describe('Edit Response — definition', () => {
 });
 
 describe('Edit Response — open', () => {
-  function openInteraction(target: Record<string, unknown>) {
+  function openInteraction(
+    target: Record<string, unknown>,
+    interactionOverrides: Record<string, unknown> = {}
+  ) {
     return {
       targetMessage: { id: 'm1', webhookId: 'wh-1', author: { id: 'someone' }, ...target },
       client: { user: { id: 'bot-1' } },
+      guildId: 'guild-1',
+      channel: { id: 'chan-1', type: ChannelType.GuildText },
       channelId: 'chan-1',
       user: { id: 'u1' },
       deferred: false,
@@ -176,6 +181,7 @@ describe('Edit Response — open', () => {
       editReply: vi.fn(),
       followUp: vi.fn(),
       showModal: vi.fn(),
+      ...interactionOverrides,
     };
   }
 
@@ -219,48 +225,59 @@ describe('Edit Response — open', () => {
     );
   });
 
-  it('tells the user a >30-day reply is too old to edit on a gateway 404', async () => {
-    mocks.getEditableMessage.mockResolvedValue({
-      ok: false,
-      status: 404,
-      error: 'nf',
-      kind: 'http',
-    });
-    const interaction = openInteraction({
-      createdTimestamp: Date.now() - 35 * 86_400_000,
+  describe('retention-age 404 handling', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-01T12:00:00.000Z'));
     });
 
-    await editResponse.execute(interaction as never);
-
-    expect(interaction.showModal).not.toHaveBeenCalled();
-    expect(interaction.reply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: expect.stringContaining('older than 30 days and can no longer be edited'),
-        flags: MessageFlags.Ephemeral,
-      })
-    );
-  });
-
-  it('keeps the not-yours message on a gateway 404 for a <30-day reply', async () => {
-    mocks.getEditableMessage.mockResolvedValue({
-      ok: false,
-      status: 404,
-      error: 'nf',
-      kind: 'http',
-    });
-    const interaction = openInteraction({
-      createdTimestamp: Date.now() - 5 * 86_400_000,
+    afterEach(() => {
+      vi.useRealTimers();
     });
 
-    await editResponse.execute(interaction as never);
+    it('tells the user a >30-day reply is too old to edit on a gateway 404', async () => {
+      mocks.getEditableMessage.mockResolvedValue({
+        ok: false,
+        status: 404,
+        error: 'nf',
+        kind: 'http',
+      });
+      const interaction = openInteraction({
+        createdTimestamp: Date.now() - 35 * 86_400_000,
+      });
 
-    expect(interaction.showModal).not.toHaveBeenCalled();
-    expect(interaction.reply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: expect.stringContaining("isn't one of your character replies"),
-        flags: MessageFlags.Ephemeral,
-      })
-    );
+      await editResponse.execute(interaction as never);
+
+      expect(interaction.showModal).not.toHaveBeenCalled();
+      expect(interaction.reply).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.stringContaining('older than 30 days and can no longer be edited'),
+          flags: MessageFlags.Ephemeral,
+        })
+      );
+    });
+
+    it('keeps the not-yours message on a gateway 404 for a <30-day reply', async () => {
+      mocks.getEditableMessage.mockResolvedValue({
+        ok: false,
+        status: 404,
+        error: 'nf',
+        kind: 'http',
+      });
+      const interaction = openInteraction({
+        createdTimestamp: Date.now() - 5 * 86_400_000,
+      });
+
+      await editResponse.execute(interaction as never);
+
+      expect(interaction.showModal).not.toHaveBeenCalled();
+      expect(interaction.reply).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.stringContaining("isn't one of your character replies"),
+          flags: MessageFlags.Ephemeral,
+        })
+      );
+    });
   });
 
   it('rejects a foreign-bot webhook without calling the gateway', async () => {
@@ -279,6 +296,46 @@ describe('Edit Response — open', () => {
         flags: MessageFlags.Ephemeral,
       })
     );
+  });
+
+  it('rejects a DM message authored by another user without calling the gateway', async () => {
+    const interaction = openInteraction(
+      { webhookId: null, author: { id: 'other-user' } },
+      { guildId: null, channel: { id: 'dm-1', type: ChannelType.DM }, channelId: 'dm-1' }
+    );
+
+    await editResponse.execute(interaction as never);
+
+    expect(mocks.getEditableMessage).not.toHaveBeenCalled();
+    expect(interaction.showModal).not.toHaveBeenCalled();
+    expect(interaction.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining("isn't from a character"),
+        flags: MessageFlags.Ephemeral,
+      })
+    );
+  });
+
+  it('proceeds to the gateway for a DM message authored by the bot', async () => {
+    mocks.getEditableMessage.mockResolvedValue({
+      ok: true,
+      data: {
+        rowId: 'row-dm-1',
+        content: 'stored dm reply',
+        discordMessageIds: ['m1'],
+        personalityId: 'p1',
+        memorySync: { kind: 'sync' },
+      },
+    });
+    const interaction = openInteraction(
+      { webhookId: null, author: { id: 'bot-1' } },
+      { guildId: null, channel: { id: 'dm-1', type: ChannelType.DM }, channelId: 'dm-1' }
+    );
+
+    await editResponse.execute(interaction as never);
+
+    expect(mocks.getEditableMessage).toHaveBeenCalledWith('m1');
+    expect(interaction.showModal).toHaveBeenCalledTimes(1);
   });
 
   it('replies with the classified transient spec, not "not yours", on a non-404 lookup failure', async () => {

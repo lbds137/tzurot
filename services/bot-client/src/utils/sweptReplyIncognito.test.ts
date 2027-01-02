@@ -145,6 +145,29 @@ describe('inferSweptReplyIncognitoFromContent', () => {
     ).toBe(true);
   });
 
+  it.each([
+    [
+      'incognito',
+      { incognitoModeActive: true, incognitoKind: 'session' as const, freshModeEnabled: true },
+    ],
+    ['stranger', { incognitoModeActive: true, incognitoKind: 'summon' as const }],
+    ['offRecord', { incognitoModeActive: true, incognitoKind: 'session' as const }],
+  ])(
+    'style off always emits a non-empty no-trace footer for %s (pins continuation-scan invariant)',
+    (_mode, modeFlags) => {
+      const rendered = buildResponseFooter({
+        footerStyle: 'off',
+        modelUsed: 'anthropic/claude-haiku-4.5',
+        ...modeFlags,
+      });
+      expect(rendered.length).toBeGreaterThan(0);
+      expect(footerIsIncognito(`Reply${rendered}`)).toBe(true);
+      expect(
+        inferSweptReplyIncognitoFromContent(`Reply${rendered}`, POST_CUTOFF_MS, footerIsIncognito)
+      ).toBe(true);
+    }
+  );
+
   it('style off with a non-privacy mode tag emits Mode line without no-trace tag (case 2 → not incognito)', () => {
     const rendered = buildResponseFooter({
       footerStyle: 'off',
