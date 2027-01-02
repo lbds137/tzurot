@@ -5,6 +5,9 @@ status: In Progress
 assignee:
   - tzurot
 created_date: '2027-01-02T01:43:54Z'
+updated_date: '2027-01-02T03:04:51Z'
+field_updated_at:
+  content: '2027-01-02T03:04:51.642Z'
 labels:
   - area:voice
   - size:M
@@ -35,3 +38,9 @@ Verified fix design (3/3 failing variants repaired): invoke parakeet-cli with --
 - [ ] #4 Hole at start, middle, and end of a piece
 - [ ] #5 Real-audio replay verified before merge and Rotzot rerun verified before prod switch
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+PR #3222 merged to develop at a2818ba71a8222050e31fb555207cc520b8f1144 (round 2 e23fa8765, claude-review PASS, 26/26 CI green, cloud-test GREEN tree 5994835e51, 174 pytest passed). Real-audio replays passed on both round 1 (12ba863b8) and round 2 (e23fa8765, byte-identical: 342 -> 364 words, 1 retry / 12.05 s gap, 0 false retries across 27 other clips). Keeping In Progress awaiting Rotzot rerun to satisfy AC #5.
+<!-- SECTION:NOTES:END -->
