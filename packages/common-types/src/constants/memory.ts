@@ -43,3 +43,6 @@ export function deterministicMemoryUuid(
  * filter (one value so the slash option and the route schema cannot disagree).
  */
 export const FACT_QUERY_MAX_LENGTH = 100;
+
+/** Extraction-eval fact-equivalence cosine similarity floor (0.8). */
+export const FACT_EQUIVALENCE_THRESHOLD = 0.8;
