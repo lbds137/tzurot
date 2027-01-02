@@ -6,8 +6,8 @@
     "note": "doc-109 Appendix A groups 4 (voice) and 7 (snowflakes) are semantic and stay manual"
   },
   "totals": {
-    "entries": 3194,
-    "sites": 7299
+    "entries": 3191,
+    "sites": 7285
   },
   "entries": [
     {
@@ -4328,7 +4328,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/preset/browse.ts",
       "symbol": "id",
-      "count": 6
+      "count": 5
     },
     {
       "category": "client-methods",
@@ -4340,7 +4340,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/preset/browse.ts",
       "symbol": "user",
-      "count": 4
+      "count": 3
     },
     {
       "category": "client-methods",
@@ -14588,7 +14588,7 @@
       "category": "flags",
       "file": "services/bot-client/src/commands/memory/browse.ts",
       "symbol": "MessageFlags.Ephemeral",
-      "count": 2
+      "count": 1
     },
     {
       "category": "flags",
@@ -14618,7 +14618,7 @@
       "category": "flags",
       "file": "services/bot-client/src/commands/memory/search.ts",
       "symbol": "MessageFlags.Ephemeral",
-      "count": 2
+      "count": 1
     },
     {
       "category": "flags",
@@ -14647,12 +14647,6 @@
     {
       "category": "flags",
       "file": "services/bot-client/src/commands/persona/view.ts",
-      "symbol": "MessageFlags.Ephemeral",
-      "count": 1
-    },
-    {
-      "category": "flags",
-      "file": "services/bot-client/src/commands/preset/browse.ts",
       "symbol": "MessageFlags.Ephemeral",
       "count": 1
     },
@@ -15260,7 +15254,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/commands/memory/browse.ts",
       "symbol": "followUp",
-      "count": 2
+      "count": 1
     },
     {
       "category": "interaction-acks",
@@ -15368,7 +15362,7 @@
       "category": "interaction-acks",
       "file": "services/bot-client/src/commands/memory/search.ts",
       "symbol": "followUp",
-      "count": 2
+      "count": 1
     },
     {
       "category": "interaction-acks",
@@ -15465,12 +15459,6 @@
       "file": "services/bot-client/src/commands/preset/browse.ts",
       "symbol": "editReply",
       "count": 4
-    },
-    {
-      "category": "interaction-acks",
-      "file": "services/bot-client/src/commands/preset/browse.ts",
-      "symbol": "followUp",
-      "count": 1
     },
     {
       "category": "interaction-acks",
@@ -17696,7 +17684,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/memory/browse.ts",
       "symbol": "content",
-      "count": 2
+      "count": 1
     },
     {
       "category": "message-options",
@@ -17708,7 +17696,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/memory/browse.ts",
       "symbol": "flags",
-      "count": 2
+      "count": 1
     },
     {
       "category": "message-options",
@@ -17882,7 +17870,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/memory/search.ts",
       "symbol": "content",
-      "count": 2
+      "count": 1
     },
     {
       "category": "message-options",
@@ -17894,7 +17882,7 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/memory/search.ts",
       "symbol": "flags",
-      "count": 2
+      "count": 1
     },
     {
       "category": "message-options",
@@ -18008,19 +17996,13 @@
       "category": "message-options",
       "file": "services/bot-client/src/commands/preset/browse.ts",
       "symbol": "content",
-      "count": 3
+      "count": 2
     },
     {
       "category": "message-options",
       "file": "services/bot-client/src/commands/preset/browse.ts",
       "symbol": "embeds",
       "count": 4
-    },
-    {
-      "category": "message-options",
-      "file": "services/bot-client/src/commands/preset/browse.ts",
-      "symbol": "flags",
-      "count": 1
     },
     {
       "category": "message-options",

@@ -3,24 +3,29 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js';
 import { AIProvider } from '@tzurot/common-types/constants/ai';
 import { mockListLlmConfigsResponse, mockListWalletKeysResponse } from '@tzurot/test-factories';
 import { makeOk, makeErr, asUserClient } from '../../test/gatewayClientStubs.js';
 import { registerBrowseRebuilder } from '../../utils/dashboard/index.js';
+import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
+import { renderSpec } from '../../ux/render/render.js';
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
+}));
 vi.mock('@tzurot/common-types/utils/logger', async () => {
   const actual = await vi.importActual<typeof import('@tzurot/common-types/utils/logger')>(
     '@tzurot/common-types/utils/logger'
   );
   return {
     ...actual,
-    createLogger: () => ({
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    }),
+    createLogger: () => mockLogger,
   };
 });
 
@@ -722,45 +727,82 @@ describe('handleBrowsePagination', () => {
     expect(embedData.description).not.toContain('GPT Config');
   });
 
-  it('surfaces an ephemeral followUp when a page fails to load (view preserved)', async () => {
-    stub.listUserLlmConfigs.mockResolvedValue(makeErr(500, 'Server error'));
-    stub.listWalletKeys.mockResolvedValue(makeErr(500, 'Server error'));
+  it('forwards HTTP gateway failure detail via followUpBrowsePageFailure when fetch returns !ok', async () => {
+    const failure = makeErr(500, 'Gateway database unavailable');
+    stub.listUserLlmConfigs.mockResolvedValue(failure);
+    stub.listWalletKeys.mockResolvedValue(makeOk(mockListWalletKeysResponse([])));
 
     const mockInteraction = createMockButtonInteraction('preset::browse::1::all.all::');
     await handleBrowsePagination(mockInteraction);
 
     expect(mockDeferUpdate).toHaveBeenCalled();
-    // The prior view stays put (no editReply), but the user gets a nudge.
+    // The prior view stays put (no editReply), and the user gets the classified failure.
     expect(mockEditReply).not.toHaveBeenCalled();
-    expect(mockFollowUp).toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining("Couldn't load that page") })
+    const expectedContent = renderSpec(
+      classifyGatewayFailure(failure, 'presets', { operation: 'read' })
+    );
+    expect(expectedContent).toContain('Gateway database unavailable');
+    expect(mockFollowUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expectedContent,
+    });
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: '123456789' }),
+      'Failed to fetch presets for pagination'
     );
   });
 
-  it('surfaces an ephemeral followUp on exception (no throw, view preserved)', async () => {
-    stub.listUserLlmConfigs.mockRejectedValue(new Error('Network error'));
-    stub.listWalletKeys.mockRejectedValue(new Error('Network error'));
+  it('surfaces presets resource noun on thrown plain Error (no throw, view preserved)', async () => {
+    const error = new Error('Network error');
+    stub.listUserLlmConfigs.mockRejectedValue(error);
+    stub.listWalletKeys.mockRejectedValue(error);
 
     const mockInteraction = createMockButtonInteraction('preset::browse::1::all.all::');
 
     await expect(handleBrowsePagination(mockInteraction)).resolves.not.toThrow();
     expect(mockEditReply).not.toHaveBeenCalled();
-    expect(mockFollowUp).toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining("Couldn't load that page") })
+    const expectedContent = renderSpec(
+      classifyGatewayFailure(error, 'presets', { operation: 'read' })
+    );
+    expect(expectedContent).toContain('Failed to load the presets.');
+    expect(mockFollowUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expectedContent,
+    });
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: error, userId: '123456789' }),
+      'Error during browse pagination'
     );
   });
 
-  it('stays non-throwing when the followUp nudge itself throws (expired token)', async () => {
-    // Simulates Discord 10062 Unknown Interaction on the nudge: the handler must
-    // still resolve, not propagate — the followUp `.catch` swallows + logs it.
-    stub.listUserLlmConfigs.mockResolvedValue(makeErr(500, 'Server error'));
-    stub.listWalletKeys.mockResolvedValue(makeErr(500, 'Server error'));
+  it('surfaces gateway-wrapped error message on thrown pagination error', async () => {
+    const error = new Error('Failed to fetch: 503 - Backend overloaded');
+    stub.listUserLlmConfigs.mockRejectedValue(error);
+    stub.listWalletKeys.mockResolvedValue(makeOk(mockListWalletKeysResponse([])));
+
+    const mockInteraction = createMockButtonInteraction('preset::browse::1::all.all::');
+
+    await handleBrowsePagination(mockInteraction);
+
+    expect(mockEditReply).not.toHaveBeenCalled();
+    expect(mockFollowUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expect.stringContaining('Backend overloaded'),
+    });
+  });
+
+  it('stays non-throwing when the followUp itself throws (expired token)', async () => {
+    // Simulates Discord 10062 Unknown Interaction on the follow-up: the handler
+    // must still resolve, not propagate — followUpBrowsePageFailure swallows + logs it.
+    stub.listUserLlmConfigs.mockResolvedValue(makeErr(500, 'Gateway database unavailable'));
+    stub.listWalletKeys.mockResolvedValue(makeOk(mockListWalletKeysResponse([])));
     mockFollowUp.mockRejectedValue(new Error('Unknown interaction'));
 
     const mockInteraction = createMockButtonInteraction('preset::browse::1::all.all::');
 
     await expect(handleBrowsePagination(mockInteraction)).resolves.not.toThrow();
-    expect(mockFollowUp).toHaveBeenCalled();
+    expect(mockFollowUp).toHaveBeenCalledTimes(1);
+    expect(mockLogger.error).not.toHaveBeenCalled();
   });
 });
 

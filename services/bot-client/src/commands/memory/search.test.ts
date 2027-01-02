@@ -127,7 +127,9 @@ import {
   searchHelpers,
 } from './search.js';
 import type { DeferredCommandContext } from '../../utils/commandContext/types.js';
-import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js';
+import { classifyGatewayFailure } from '../../ux/catalog/classify.js';
+import { renderSpec } from '../../ux/render/render.js';
 
 const TEST_USER_ID = 'user-123';
 const TEST_MESSAGE_ID = 'msg-456';
@@ -546,6 +548,123 @@ describe('handleSearchPagination', () => {
     await handleSearchPagination(interaction as unknown as ButtonInteraction);
 
     expect(mockFindMemoryListSessionByMessage).not.toHaveBeenCalled();
+  });
+
+  it('forwards HTTP gateway failure detail via followUpBrowsePageFailure without logging raw query', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: {
+        kind: 'search',
+        personalityId: TEST_PERSONALITY_ID,
+        currentPage: 0,
+        searchQuery: TEST_QUERY,
+        pageSize: 5,
+      },
+    });
+    const failure = makeErr(500, 'Gateway database unavailable');
+    stub.search.mockResolvedValue(failure);
+
+    const interaction = createButtonInteraction(searchHelpers.build(1, 'all', 'date', null));
+
+    await handleSearchPagination(interaction as unknown as ButtonInteraction);
+
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    const expectedContent = renderSpec(
+      classifyGatewayFailure(failure, 'memories', { operation: 'read' })
+    );
+    expect(expectedContent).toContain('Gateway database unavailable');
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expectedContent,
+    });
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: TEST_USER_ID,
+        status: 500,
+        error: 'Gateway database unavailable',
+        page: 1,
+      }),
+      'Failed to fetch memory search page'
+    );
+    expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain(TEST_QUERY);
+  });
+
+  it('handles thrown plain Error without rethrowing and surfaces memories resource noun', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: {
+        kind: 'search',
+        personalityId: TEST_PERSONALITY_ID,
+        currentPage: 0,
+        searchQuery: TEST_QUERY,
+        pageSize: 5,
+      },
+    });
+    const error = new Error('Network error');
+    stub.search.mockRejectedValue(error);
+
+    const interaction = createButtonInteraction(searchHelpers.build(1, 'all', 'date', null));
+
+    await expect(
+      handleSearchPagination(interaction as unknown as ButtonInteraction)
+    ).resolves.not.toThrow();
+
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    const expectedContent = renderSpec(
+      classifyGatewayFailure(error, 'memories', { operation: 'read' })
+    );
+    expect(expectedContent).toContain('Failed to load the memories.');
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expectedContent,
+    });
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: error, userId: TEST_USER_ID, page: 1 }),
+      'Failed to load memory search page'
+    );
+  });
+
+  it('surfaces gateway-wrapped error message on thrown search pagination error', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: {
+        kind: 'search',
+        personalityId: TEST_PERSONALITY_ID,
+        currentPage: 0,
+        searchQuery: TEST_QUERY,
+        pageSize: 5,
+      },
+    });
+    stub.search.mockRejectedValue(new Error('Failed to fetch: 503 - Backend overloaded'));
+
+    const interaction = createButtonInteraction(searchHelpers.build(1, 'all', 'date', null));
+
+    await handleSearchPagination(interaction as unknown as ButtonInteraction);
+
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    expect(interaction.followUp).toHaveBeenCalledWith({
+      flags: MessageFlags.Ephemeral,
+      content: expect.stringContaining('Backend overloaded'),
+    });
+  });
+
+  it('stays non-throwing when followUp rejects on a search pagination failure', async () => {
+    mockFindMemoryListSessionByMessage.mockResolvedValue({
+      data: {
+        kind: 'search',
+        personalityId: TEST_PERSONALITY_ID,
+        currentPage: 0,
+        searchQuery: TEST_QUERY,
+        pageSize: 5,
+      },
+    });
+    stub.search.mockResolvedValue(makeErr(500, 'Gateway database unavailable'));
+
+    const interaction = createButtonInteraction(searchHelpers.build(1, 'all', 'date', null));
+    interaction.followUp.mockRejectedValue(new Error('Unknown interaction'));
+
+    await expect(
+      handleSearchPagination(interaction as unknown as ButtonInteraction)
+    ).resolves.not.toThrow();
+    expect(interaction.followUp).toHaveBeenCalledTimes(1);
+    expect(mockLogger.error).not.toHaveBeenCalled();
   });
 });
 
