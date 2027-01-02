@@ -16,10 +16,9 @@ export {
   isSettingsInteraction,
 } from './types.js';
 
-// Configuration — VOICE_SETTINGS is exported for tests/helpers. Each dashboard
-// builds its topic pages from settingsTopicPages.ts directly (buildCascadePages),
-// so that builder is not re-exported.
-export { VOICE_SETTINGS } from './settingsConfig.js';
+// Configuration — each dashboard builds its topic pages from
+// settingsTopicPages.ts directly (buildCascadePages), so neither the builder
+// nor the raw setting groups are re-exported here.
 
 // System-settings pages (registry-derived; owner-only System page group)
 export {
