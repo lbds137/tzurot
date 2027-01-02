@@ -237,8 +237,12 @@ export async function runWithConcurrency<T, R>(
  * reason given is the least useful thing this guard could say.
  *
  * Limit worth knowing: the timeout signals the `bash` process only, not
- * anything it spawned. A short drain window after SIGTERM tears down lingering
- * stdio handles so a grandchild holding pipes open cannot stall the pool.
+ * anything it spawned. A short drain window after `exit` tears down lingering
+ * stdio handles so a grandchild holding pipes open cannot stall the pool slot,
+ * whether `bash` was killed or exited on its own — but the report means "we
+ * stopped waiting", not "it stopped": any orphaned grandchild (a stuck
+ * `git worktree add`, say) keeps running alongside subsequent probes in the
+ * pool.
  */
 export function runProbe(
   probePath: string,
@@ -276,6 +280,12 @@ export function runProbe(
     };
 
     const timer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(child.exitCode, child.signalCode);
+        return;
+      }
       timedOut = true;
       child.kill('SIGTERM');
     }, timeoutMs);
@@ -292,13 +302,14 @@ export function runProbe(
       finish(null, null, err);
     });
     child.once('exit', (code, signal) => {
-      if (timedOut || signal === 'SIGTERM') {
-        drainTimer = setTimeout(() => {
-          child.stdout.destroy();
-          child.stderr.destroy();
-          finish(code, signal);
-        }, 50);
-      }
+      // Always arm the drain window: a probe that exited on its own with a
+      // background grandchild still holding stdout/stderr open would otherwise
+      // never emit `close` and would hold its pool slot indefinitely.
+      drainTimer = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(code, signal);
+      }, 50);
     });
     child.once('close', (code, signal) => {
       finish(code, signal);
