@@ -3,14 +3,14 @@ id: TASK-678
 title: >-
   pre-push gate reads HEAD, so pushing a non-checked-out branch skips every
   check
-status: In Progress
-assignee:
-  - '@tzurot-b'
+status: Done
+assignee: []
 created_date: '2026-08-19T10:57:00Z'
-updated_date: '2027-01-02T06:19:49Z'
+updated_date: '2027-01-02T07:55:01Z'
 field_updated_at:
-  status: '2027-01-02T06:19:49.211Z'
-  assignee: '2027-01-02T06:19:49.211Z'
+  status: '2027-01-02T07:55:01.674Z'
+  assignee: '2027-01-02T07:55:01.674Z'
+  content: '2027-01-02T07:55:01.674Z'
 labels:
   - area:hooks
   - size:M
@@ -22,6 +22,9 @@ workflow_history:
   - at: '2027-01-02T06:19:49Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-02T07:55:01Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -39,3 +42,9 @@ Watch out: the probe must exercise the not-checked-out case specifically. The cu
 
 Acceptance: a branch with code changes pushed while checked out elsewhere runs the full gate; the existing probe still passes; a new probe case covers the not-checked-out push. The hook judges pushed local SHA and target ref from PUSH_REFS whenever stdin carries refs (never loosening any push refused today), failing closed when pushed trees disagree with checked-out HEAD, with probe cases covering scratch -> HEAD:fix/x, tag pushes, deletes, and multi-ref pushes.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Shipped in PR #3230 (merged 400fa091f, 2027-01-02; R1 PASS, 26/26 CI green).
+<!-- SECTION:NOTES:END -->
