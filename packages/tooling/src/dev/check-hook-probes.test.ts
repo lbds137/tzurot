@@ -3,7 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -291,6 +291,7 @@ describe('runWithConcurrency', () => {
   });
 
   it('caps peak active workers at concurrency and reaches the cap', async () => {
+    const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
     let active = 0;
     let peak = 0;
     const pending: Array<() => void> = [];
@@ -303,21 +304,20 @@ describe('runWithConcurrency', () => {
       active -= 1;
       return item * 10;
     });
-    // Wait a microtask batch so the first wave of workers enters the promise.
-    await Promise.resolve();
+    await flush();
     expect(active).toBe(3);
     expect(peak).toBe(3);
-    // Drain workers wave by wave as new items are pulled.
+    // Drain workers wave by wave via macrotask flushes rather than fixed tick counts.
     while (pending.length > 0) {
       pending.shift()?.();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flush();
     }
     expect(peak).toBe(3);
     expect(await run).toEqual([10, 20, 30, 40, 50, 60]);
   });
 
   it('clamps non-positive or non-finite concurrency to 1', async () => {
+    const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
     for (const badConcurrency of [0, Number.NaN]) {
       let active = 0;
       let peak = 0;
@@ -330,12 +330,11 @@ describe('runWithConcurrency', () => {
         });
         active -= 1;
       });
-      await Promise.resolve();
+      await flush();
       expect(active).toBe(1);
       while (pending.length > 0) {
         pending.shift()?.();
-        await Promise.resolve();
-        await Promise.resolve();
+        await flush();
       }
       await run;
       expect(peak).toBe(1);
@@ -373,6 +372,34 @@ describe('runProbe', () => {
       writeFileSync(hanging, '#!/bin/bash\nsleep 2\n');
       const output = await runProbe(hanging, REPO_ROOT, 500);
       expect(output).toMatch(/SIGTERM — usually the 500ms probe ceiling/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('drains lingering stdio pipes after SIGTERM when a grandchild holds them open', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hook-probes-drain-kill-'));
+    try {
+      const probe = join(dir, 'grandchild-hang.sh');
+      writeFileSync(probe, '#!/bin/bash\nsleep 3 &\nsleep 5\n');
+      const start = Date.now();
+      const output = await runProbe(probe, REPO_ROOT, 300);
+      expect(Date.now() - start).toBeLessThan(2000);
+      expect(output).toMatch(/SIGTERM — usually the 300ms probe ceiling/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('drains lingering stdio pipes when bash exits 0 before a grandchild closes them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hook-probes-drain-exit-'));
+    try {
+      const probe = join(dir, 'grandchild-exit.sh');
+      writeFileSync(probe, '#!/bin/bash\nsleep 3 &\nexit 0\n');
+      const start = Date.now();
+      const output = await runProbe(probe, REPO_ROOT, 2500);
+      expect(Date.now() - start).toBeLessThan(1500);
+      expect(output).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -557,30 +584,41 @@ describe('checkHookProbes (over a fixture tree)', () => {
     expect(output).toMatch(/case 3 FAILED/);
   });
 
-  it('runs multiple probes concurrently within the configured cap', async () => {
+  it('runs multiple probes concurrently and enforces the configured cap', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    // Each probe records its active marker, waits until a second probe appears
-    // (proving real overlap), and exits 0. With concurrency=1 the wait times
-    // out and fails; with concurrency=2 both overlap and pass.
+    // Three probes under concurrency=2: each marks itself active, samples the
+    // live count, removes its marker on exit, and fails if no overlap occurred.
     const barrier = (name: string): string => `#!/bin/bash
-dir="$(dirname "$0")/active"
-mkdir -p "$dir"
-touch "$dir/${name}"
+base="$(dirname "$0")"
+dir="$base/active"
+started="$base/started"
+counts="$base/counts.log"
+mkdir -p "$dir" "$started"
+touch "$dir/${name}" "$started/${name}"
+trap 'rm -f "$dir/${name}"' EXIT
+saw_overlap=0
 for _ in $(seq 1 40); do
-  count=$(ls -1 "$dir" | wc -l)
+  count=$(ls -1 "$dir" | wc -l | tr -d ' ')
+  echo "$count" >> "$counts"
   if [ "$count" -ge 2 ]; then
+    saw_overlap=1
+    sleep 0.1
+    exit 0
+  fi
+  if [ "$(ls -1 "$started" | wc -l | tr -d ' ')" -ge 3 ]; then
     exit 0
   fi
   sleep 0.05
 done
-echo "did not overlap"
-exit 1
+[ "$saw_overlap" -eq 1 ] || { echo "did not overlap"; exit 1; }
 `;
     const root = fixtureRoot({
       '.claude/hooks/a.sh': PASSING,
       '.claude/hooks/a.probe.sh': barrier('a'),
       '.claude/hooks/b.sh': PASSING,
       '.claude/hooks/b.probe.sh': barrier('b'),
+      '.claude/hooks/c.sh': PASSING,
+      '.claude/hooks/c.probe.sh': barrier('c'),
     });
 
     await checkHookProbes({
@@ -589,12 +627,17 @@ exit 1
       entries: [
         { hook: '.claude/hooks/a.sh', probe: '.claude/hooks/a.probe.sh' },
         { hook: '.claude/hooks/b.sh', probe: '.claude/hooks/b.probe.sh' },
+        { hook: '.claude/hooks/c.sh', probe: '.claude/hooks/c.probe.sh' },
       ],
     });
 
+    const counts = readFileSync(join(root, '.claude/hooks/counts.log'), 'utf-8')
+      .trim()
+      .split('\n')
+      .map(line => Number.parseInt(line, 10));
+    expect(Math.max(...counts)).toBe(2);
     expect(process.exitCode).toBeUndefined();
-    expect(log.mock.calls[0][0]).toMatch(/2 hook probe\(s\) passed/);
-    expect(readdirSync(join(root, '.claude/hooks/active')).sort()).toEqual(['a', 'b']);
+    expect(log.mock.calls[0][0]).toMatch(/3 hook probe\(s\) passed/);
   });
 
   it('reports failures in registry order even when a later probe finishes first', async () => {

@@ -14,14 +14,16 @@ export const HOOKS_DIR = '.claude/hooks';
 export const HUSKY_DIR = '.husky';
 
 /**
- * Per-probe ceiling. Measured: the whole set takes ~49s on CI; locally the
- * slowest probe (develop-code-commit-guard) took 66s at load ~14, 84s at load
- * ~13 and 87s at load ~25. The ceiling keeps that slowest local time under
- * half of it, deliberately, because the realistic non-hang cause of a slow
- * probe is a loaded machine rather than the probe itself. What it buys: a
- * probe that blocks on a stale git lock or an accidental network call fails
- * fast and names itself, instead of stalling the job until the step-level
- * timeout with nothing attributable.
+ * Per-probe ceiling. Measured with `DEFAULT_PROBE_CONCURRENCY = 4` (21 probes):
+ * the whole set took 58s on CI; locally, `develop-code-commit-guard` took 104s
+ * running alongside `pr-merge-review-check`, `board-commit-branch-gate`, and
+ * `husky-pre-push` (load 8.2 -> 12.6), and earlier sequential runs measured
+ * 66s at load ~14, 84s at load ~13, and 87s at load ~25. The ceiling keeps
+ * that slowest local time under half of it, deliberately, because the
+ * realistic non-hang cause of a slow probe is a loaded machine rather than the
+ * probe itself. What it buys: a probe that blocks on a stale git lock or an
+ * accidental network call fails fast and names itself, instead of stalling the
+ * job until the step-level timeout with nothing attributable.
  */
 export const PROBE_TIMEOUT_MS = 240_000;
 
@@ -44,6 +46,11 @@ export interface HookProbeEntry {
  * tier behind it. Their probes live in `.claude/hooks/` alongside the rest
  * (husky executes only its exact lifecycle filenames, so a probe dropped into
  * `.husky/` would be inert AND confusing).
+ *
+ * Probes run concurrently (`DEFAULT_PROBE_CONCURRENCY` in
+ * `check-hook-probes.ts`), so every probe must isolate temp state under
+ * `mktemp` or scope it by PID — never write to shared `/tmp/...` paths, fixed
+ * branch names, or the repo working tree.
  */
 export const HOOK_PROBES: HookProbeEntry[] = [
   {
