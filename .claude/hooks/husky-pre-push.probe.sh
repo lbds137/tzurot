@@ -901,13 +901,39 @@ n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
 build_repo "$repo" "services/x/src/a.ts"
 git -C "$repo" branch -m scratch/wip
 head_sha=$(git -C "$repo" rev-parse HEAD)
-check_push_refs "multi-ref push of scratch/wip and fix/x at HEAD from scratch/wip exits 1 without turbo" \
-    "$(printf 'refs/heads/scratch/wip %s refs/heads/scratch/wip 0000000000000000000000000000000000000000\nHEAD %s refs/heads/fix/x 0000000000000000000000000000000000000000' "$head_sha" "$head_sha")" 1 no "$repo"
+check_push_refs "multi-ref push of scratch/wip and fix/x at HEAD from scratch/wip does not skip and runs turbo" \
+    "$(printf 'refs/heads/scratch/wip %s refs/heads/scratch/wip 0000000000000000000000000000000000000000\nHEAD %s refs/heads/fix/x 0000000000000000000000000000000000000000' "$head_sha" "$head_sha")" 0 yes "$repo"
 
 n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
 build_repo "$repo" "services/x/src/a.ts"
 head_sha=$(git -C "$repo" rev-parse HEAD)
 check_push_refs "multi-ref push of fix/probe and badname at HEAD exits 1 without turbo" \
     "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe 0000000000000000000000000000000000000000\nHEAD %s refs/heads/badname 0000000000000000000000000000000000000000' "$head_sha" "$head_sha")" 1 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "fix/probe pushing HEAD:refs/heads/scratch/try runs turbo and exits 0" \
+    "HEAD $head_sha refs/heads/scratch/try 0000000000000000000000000000000000000000" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "fix/probe mixed push of fix/probe and cloud-test/try at HEAD runs turbo and exits 0" \
+    "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe 0000000000000000000000000000000000000000\nHEAD %s refs/heads/cloud-test/try 0000000000000000000000000000000000000000' "$head_sha" "$head_sha")" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+check_push_refs "unresolvable pushed tag lsha exits 1 before turbo" \
+    "refs/tags/v3.0.0-bogus deadbeefdeadbeefdeadbeefdeadbeefdeadbeef refs/tags/v3.0.0-bogus 0000000000000000000000000000000000000000" 1 no "$repo"
+grep -qF 'could not be resolved' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: missing unresolvable-ref error for bogus tag push"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+check_push_refs "unresolvable pushed branch lsha exits 1 before turbo" \
+    "refs/heads/fix/bogus deadbeefdeadbeefdeadbeefdeadbeefdeadbeef refs/heads/fix/bogus 0000000000000000000000000000000000000000" 1 no "$repo"
+grep -qF 'could not be resolved' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: missing unresolvable-ref error for bogus branch push"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
 
 exit $fail
