@@ -14,6 +14,7 @@ import { NO_TEXT_CONTENT_PLACEHOLDER } from '@tzurot/common-types/constants/mess
 import {
   type IncognitoKind,
   type MessageMetadata,
+  type SttTranscriptionMetadata,
   type TurnMode,
 } from '@tzurot/common-types/types/schemas/message';
 import { type LoadedPersonality } from '@tzurot/common-types/types/schemas/personality';
@@ -65,6 +66,8 @@ interface SaveUserMessageOptions {
   embedsXml?: string[];
   /** The turn's privacy mode for this user's row; persisted into messageMetadata.turnMode. */
   turnMode?: TurnMode;
+  /** Internal STT engine/version metadata for voice-message triggers. */
+  voiceTranscription?: SttTranscriptionMetadata;
 }
 
 /**
@@ -138,6 +141,8 @@ interface SaveUserMessageFromFieldsOptions {
   incognitoKind?: IncognitoKind;
   /** The turn's privacy mode for this user's row; persisted into messageMetadata.turnMode. */
   turnMode?: TurnMode;
+  /** Internal STT engine/version metadata for voice-message triggers. */
+  voiceTranscription?: SttTranscriptionMetadata;
 }
 
 /**
@@ -188,6 +193,47 @@ export interface ConversationPersistenceDeps {
   readonly resolveForwardedAuthorPersonalityId?: ForwardedAuthorPersonalityResolver;
 }
 
+function buildUserMessageMetadata(
+  options: Pick<
+    SaveUserMessageFromFieldsOptions,
+    'isForwarded' | 'embedsXml' | 'incognito' | 'incognitoKind' | 'turnMode' | 'voiceTranscription'
+  >
+): MessageMetadata | undefined {
+  const { isForwarded, embedsXml, incognito, incognitoKind, turnMode, voiceTranscription } =
+    options;
+  let metadata: MessageMetadata | undefined;
+
+  if (isForwarded === true) {
+    metadata = metadata ?? {};
+    metadata.isForwarded = true;
+  }
+
+  if (embedsXml !== undefined && embedsXml.length > 0) {
+    metadata = metadata ?? {};
+    metadata.embedsXml = embedsXml;
+  }
+
+  if (incognito !== undefined) {
+    metadata = metadata ?? {};
+    metadata.incognito = incognito;
+    if (incognito && incognitoKind !== undefined) {
+      metadata.incognitoKind = incognitoKind;
+    }
+  }
+
+  if (turnMode !== undefined) {
+    metadata = metadata ?? {};
+    metadata.turnMode = turnMode;
+  }
+
+  if (voiceTranscription !== undefined) {
+    metadata = metadata ?? {};
+    metadata.voiceTranscription = voiceTranscription;
+  }
+
+  return metadata;
+}
+
 export class ConversationPersistence {
   constructor(private readonly deps: ConversationPersistenceDeps = {}) {}
 
@@ -208,7 +254,15 @@ export class ConversationPersistence {
    *   here at all — ai-worker owns `messageMetadata.referencedMessages`
    */
   async saveUserMessage(options: SaveUserMessageOptions): Promise<void> {
-    const { message, personality, personaId, messageContent, attachments, turnMode } = options;
+    const {
+      message,
+      personality,
+      personaId,
+      messageContent,
+      attachments,
+      turnMode,
+      voiceTranscription,
+    } = options;
 
     const isForwarded = isForwardedMessage(message);
 
@@ -246,6 +300,7 @@ export class ConversationPersistence {
       embedsXml,
       timestamp: message.createdAt,
       turnMode,
+      voiceTranscription,
     });
 
     // AFTER the row exists, and deliberately not awaited. Recovering a
@@ -371,6 +426,7 @@ export class ConversationPersistence {
       incognito,
       incognitoKind,
       turnMode,
+      voiceTranscription,
     } = options;
 
     // Build content with placeholder descriptions (but NOT references - those go in metadata)
@@ -386,38 +442,14 @@ export class ConversationPersistence {
     // side that resolves a quote's images and voice notes, and writing the
     // snapshot from here would store one without the enrichment that makes it
     // worth storing.
-    let metadata: MessageMetadata | undefined;
-
-    // Persist forwarded flag in metadata for DB round-trip
-    if (isForwarded === true) {
-      metadata = metadata ?? {};
-      metadata.isForwarded = true;
-    }
-
-    // Persist embed XML for any embed-bearing message (prevents data loss when
-    // messages age out of the Discord API fetch window)
-    if (embedsXml !== undefined && embedsXml.length > 0) {
-      metadata = metadata ?? {};
-      metadata.embedsXml = embedsXml;
-    }
-
-    // Persist incognito flags when supplied (e.g., `/random message:... incognito:true`)
-    // so getCrossChannelHistory excludes anonymous summon user rows alongside their
-    // assistant replies. `incognitoKind` only means something beside `incognito: true`.
-    if (incognito !== undefined) {
-      metadata = metadata ?? {};
-      metadata.incognito = incognito;
-      if (incognito && incognitoKind !== undefined) {
-        metadata.incognitoKind = incognitoKind;
-      }
-    }
-
-    // The turn's mode, when the context carries one. Never defaulted: an absent
-    // mode leaves the key out and the row reads as no opinion.
-    if (turnMode !== undefined) {
-      metadata = metadata ?? {};
-      metadata.turnMode = turnMode;
-    }
+    const metadata = buildUserMessageMetadata({
+      isForwarded,
+      embedsXml,
+      incognito,
+      incognitoKind,
+      turnMode,
+      voiceTranscription,
+    });
 
     // Use the Discord post time (falling back to now). The deterministic row
     // UUID derives from it, so the value must be stable — a fresh new Date()

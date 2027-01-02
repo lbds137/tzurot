@@ -23,11 +23,15 @@ import {
 } from './voiceEngineSchemas.js';
 
 describe('Contract: voice-engine JSON responses (Python producer fixtures → TS Zod schemas)', () => {
-  it('transcribe fixture validates + exposes the `text` the client reads', () => {
+  it('transcribe fixture validates + exposes text, engine, and version', () => {
     const parsed = transcribeResponseSchema.parse(
       loadContractFixture('voice-engine/transcribe.json')
     );
     expect(parsed.text).toBeTypeOf('string');
+    expect(parsed.engine).toBeTypeOf('string');
+    expect(parsed.engine?.length).toBeGreaterThan(0);
+    expect(parsed.version).toBeTypeOf('string');
+    expect(parsed.version?.length).toBeGreaterThan(0);
   });
 
   it('health fixture validates against the health schema', () => {

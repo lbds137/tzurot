@@ -24,4 +24,10 @@ export const TranscribeRequestSchema = z.object({
   // the per-user free voice-engine rolling quota. Omitted/false leaves channel
   // auto-transcription and LLM-pipeline jobs exempt.
   enforceQuota: z.boolean().optional(),
+  // When true, skip reading VoiceTranscriptCache so a manual rerun always
+  // produces a fresh transcription.
+  bypassCache: z.boolean().optional(),
+  // Discord message ID whose existing stored ConversationHistory row(s) should
+  // be updated with the fresh transcript once transcription completes.
+  targetMessageId: z.string().min(1).optional(),
 });

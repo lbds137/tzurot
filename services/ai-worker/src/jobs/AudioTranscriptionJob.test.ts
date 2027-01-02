@@ -152,6 +152,55 @@ describe('AudioTranscriptionJob', () => {
       // bot-client renders no attribution badge rather than re-claiming the
       // currently-resolved provider over a transcript with unknown provenance.
       expect('provider' in result).toBe(false);
+      expect('sttEngine' in result).toBe(false);
+      expect('sttVersion' in result).toBe(false);
+    });
+
+    it('forwards bypassCache: true to transcribeAudio and returns sttEngine and sttVersion', async () => {
+      mockTranscribeAudio.mockResolvedValueOnce({
+        text: 'Fresh rerun transcript',
+        actualProvider: 'voice-engine',
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      });
+
+      const jobData: AudioTranscriptionJobData = {
+        requestId: 'test-req-bypass-cache',
+        jobType: JobType.AudioTranscription,
+        attachment: {
+          url: 'https://example.com/audio.ogg',
+          name: 'audio.ogg',
+          contentType: CONTENT_TYPES.AUDIO_OGG,
+          size: 2048,
+          duration: 10,
+        },
+        context: { userId: 'user-123', channelId: 'channel-456' },
+        responseDestination: { type: 'api' },
+        enforceQuota: true,
+        bypassCache: true,
+      };
+      const job = {
+        id: 'audio-test-bypass-cache',
+        data: jobData,
+      } as Job<AudioTranscriptionJobData>;
+      const sttOpts = { provider: 'voice-engine' as const };
+
+      const result = await processAudioTranscriptionJob(job, sttOpts);
+
+      expect(mockTranscribeAudio).toHaveBeenLastCalledWith(
+        jobData.attachment,
+        sttOpts,
+        undefined,
+        { userId: 'user-123', requestId: 'test-req-bypass-cache' },
+        { bypassCache: true }
+      );
+      expect(result).toMatchObject({
+        success: true,
+        content: 'Fresh rerun transcript',
+        provider: 'voice-engine',
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      });
     });
 
     it('should not retry permanent config errors (no STT provider)', async () => {

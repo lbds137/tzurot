@@ -25,8 +25,12 @@
 
 import { z } from 'zod';
 
-/** POST /v1/transcribe → `{ text }` (the STT result that drives transcription). */
-export const transcribeResponseSchema = z.object({ text: z.string() });
+/** POST /v1/transcribe → `{ text, engine?, version? }` (engine/version optional for rolling deploys). */
+export const transcribeResponseSchema = z.object({
+  text: z.string(),
+  engine: z.string().min(1).optional(),
+  version: z.string().min(1).optional(),
+});
 
 /**
  * GET /health → `{ status, asr_loaded, tts_loaded, voices_loaded }`. The client

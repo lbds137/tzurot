@@ -8,6 +8,7 @@
 import type { Message } from 'discord.js';
 import { getConfig } from '@tzurot/common-types/config/config';
 import { HARDCODED_CONFIG_DEFAULTS } from '@tzurot/common-types/schemas/api/configOverrides';
+import { type SttTranscriptionMetadata } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import type { IMessageProcessor } from './IMessageProcessor.js';
 import { type VoiceTranscriptionService } from '../services/VoiceTranscriptionService.js';
@@ -22,6 +23,7 @@ const logger = createLogger('VoiceMessageProcessor');
  * Stored on the message object as a non-enumerable property
  */
 const VOICE_TRANSCRIPT_KEY = Symbol('voiceTranscript');
+const VOICE_TRANSCRIPTION_META_KEY = Symbol('voiceTranscriptionMeta');
 
 export class VoiceMessageProcessor implements IMessageProcessor {
   constructor(
@@ -84,6 +86,19 @@ export class VoiceMessageProcessor implements IMessageProcessor {
       enumerable: false,
     });
 
+    if (result.sttEngine !== undefined && result.sttVersion !== undefined) {
+      const metadata: SttTranscriptionMetadata = {
+        engine: result.sttEngine,
+        version: result.sttVersion,
+        transcribedAt: new Date().toISOString(),
+      };
+      Object.defineProperty(message, VOICE_TRANSCRIPTION_META_KEY, {
+        value: metadata,
+        writable: false,
+        enumerable: false,
+      });
+    }
+
     // Always continue chain after successful transcription — this processor produces
     // the transcript but does NOT decide routing. Downstream processors independently
     // check for personality targeting (replies, activated channels, mentions).
@@ -101,5 +116,14 @@ export class VoiceMessageProcessor implements IMessageProcessor {
    */
   static getVoiceTranscript(message: Message): string | undefined {
     return (message as unknown as Record<symbol, string>)[VOICE_TRANSCRIPT_KEY];
+  }
+
+  /**
+   * Helper to get internal STT engine/version metadata stored by this processor.
+   */
+  static getVoiceTranscriptionMetadata(message: Message): SttTranscriptionMetadata | undefined {
+    return (message as unknown as Record<symbol, SttTranscriptionMetadata>)[
+      VOICE_TRANSCRIPTION_META_KEY
+    ];
   }
 }

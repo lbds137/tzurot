@@ -1298,7 +1298,7 @@ describe('AudioProcessor', () => {
           count: 60,
           limit: 60,
         });
-        mockMistralSTT.mockResolvedValue({ text: 'mistral ok' });
+        mockMistralSTT.mockResolvedValue({ text: 'mistral ok', modelId: 'voxtral-mini-latest' });
 
         const result = await transcribeAudio(
           audioAttachment,
@@ -1307,7 +1307,12 @@ describe('AudioProcessor', () => {
           quotaCtx
         );
 
-        expect(result).toEqual({ text: 'mistral ok', actualProvider: 'mistral' });
+        expect(result).toEqual({
+          text: 'mistral ok',
+          actualProvider: 'mistral',
+          sttEngine: 'mistral',
+          sttVersion: 'voxtral-mini-latest',
+        });
         expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
       });
 
@@ -1317,7 +1322,7 @@ describe('AudioProcessor', () => {
           count: 60,
           limit: 60,
         });
-        mockElevenLabsSTT.mockResolvedValue({ text: 'elevenlabs ok' });
+        mockElevenLabsSTT.mockResolvedValue({ text: 'elevenlabs ok', modelId: 'scribe_v1' });
 
         const result = await transcribeAudio(
           audioAttachment,
@@ -1326,7 +1331,12 @@ describe('AudioProcessor', () => {
           quotaCtx
         );
 
-        expect(result).toEqual({ text: 'elevenlabs ok', actualProvider: 'elevenlabs' });
+        expect(result).toEqual({
+          text: 'elevenlabs ok',
+          actualProvider: 'elevenlabs',
+          sttEngine: 'elevenlabs',
+          sttVersion: 'scribe_v1',
+        });
         expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
       });
 
@@ -1382,6 +1392,63 @@ describe('AudioProcessor', () => {
         });
 
         expect(mockVoiceEngineSttQuotaTryConsume).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('bypassCache and STT engine/version metadata', () => {
+      const voiceAttachment: AttachmentMetadata = {
+        url: 'https://cdn.discordapp.com/attachments/123/456/voice.ogg',
+        originalUrl: 'https://cdn.discordapp.com/attachments/123/456/voice.ogg',
+        name: 'voice.ogg',
+        contentType: CONTENT_TYPES.AUDIO_OGG,
+        size: 1024,
+      };
+
+      beforeEach(() => {
+        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+          ok: true,
+          arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(128)),
+        });
+      });
+
+      it('skips VoiceTranscriptCache lookup when options.bypassCache is true and returns voice-engine engine/version', async () => {
+        mockVoiceTranscriptCacheGet.mockResolvedValue('stale cached transcript');
+        mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
+        mockVoiceEngineTranscribe.mockResolvedValue({
+          text: 'fresh parakeet-cpp transcript',
+          engine: 'parakeet-cpp',
+          version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        });
+
+        const result = await transcribeAudio(
+          voiceAttachment,
+          { provider: 'voice-engine' },
+          undefined,
+          undefined,
+          { bypassCache: true }
+        );
+
+        expect(mockVoiceTranscriptCacheGet).not.toHaveBeenCalled();
+        expect(result).toEqual({
+          text: 'fresh parakeet-cpp transcript',
+          actualProvider: 'voice-engine',
+          sttEngine: 'parakeet-cpp',
+          sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        });
+      });
+
+      it('defaults voice-engine engine/version when legacy voice-engine omits them', async () => {
+        mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
+        mockVoiceEngineTranscribe.mockResolvedValue({ text: 'legacy engine transcript' });
+
+        const result = await transcribeAudio(voiceAttachment, { provider: 'voice-engine' });
+
+        expect(result).toEqual({
+          text: 'legacy engine transcript',
+          actualProvider: 'voice-engine',
+          sttEngine: 'voice-engine',
+          sttVersion: 'unknown',
+        });
       });
     });
   });

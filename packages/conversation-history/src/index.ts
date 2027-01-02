@@ -44,7 +44,11 @@ export { mergeMessageMetadata, markHistoryWindowIncognito } from './messageMetad
 // server-side and so needs `$executeRaw`, which the fast-pool client type
 // deliberately lacks. Consumers satisfy the capability structurally by passing
 // a real PrismaClient — the same way the transactional read is reached.
-export { writeTriggerReferences } from './triggerReferenceWriter.js';
+export { writeTriggerReferences, type TriggerMessageScope } from './triggerReferenceWriter.js';
+export {
+  updateStoredVoiceTranscripts,
+  writeTriggerVoiceTranscriptionMetadata,
+} from './voiceTranscriptWriter.js';
 // RawCapableConversationHistoryClient stays unexported for the same reason
 // TransactionalConversationHistoryClient does: the raw-SQL capability is asked
 // for at the one signature that needs it, not offered to every consumer.

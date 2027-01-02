@@ -116,6 +116,31 @@ describe('BullMQ Job Contract Tests', () => {
         expect(withQuota.data.enforceQuota).toBe(true);
       }
     });
+
+    it('should preserve bypassCache when true and leave it undefined when omitted', () => {
+      const baseJob: AudioTranscriptionJobData = {
+        requestId: REQUEST_IDS.audioTranscription,
+        jobType: JobType.AudioTranscription,
+        responseDestination: DISCORD_DESTINATION,
+        attachment: AUDIO_ATTACHMENT,
+        context: { ...MINIMAL_CONTEXT, channelId: 'channel-123' },
+      };
+
+      const withoutFlag = audioTranscriptionJobDataSchema.safeParse(baseJob);
+      expect(withoutFlag.success).toBe(true);
+      if (withoutFlag.success) {
+        expect(withoutFlag.data.bypassCache).toBeUndefined();
+      }
+
+      const withFlag = audioTranscriptionJobDataSchema.safeParse({
+        ...baseJob,
+        bypassCache: true,
+      });
+      expect(withFlag.success).toBe(true);
+      if (withFlag.success) {
+        expect(withFlag.data.bypassCache).toBe(true);
+      }
+    });
   });
 
   describe('Schema Validation - Fact Extraction Job', () => {
@@ -692,6 +717,38 @@ describe('BullMQ Job Contract Tests', () => {
       if (result.success) {
         expect(result.data.failureReason).toBe('rate_limited');
       }
+    });
+
+    it('should preserve provider, sttEngine, and sttVersion on successful result and reject empty engine/version', () => {
+      const withMeta: AudioTranscriptionResult = {
+        requestId: 'req-audio-meta',
+        success: true,
+        content: 'hello',
+        provider: 'voice-engine',
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      };
+
+      const parsed = audioTranscriptionResultSchema.safeParse(withMeta);
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data.provider).toBe('voice-engine');
+        expect(parsed.data.sttEngine).toBe('parakeet-cpp');
+        expect(parsed.data.sttVersion).toBe('parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0');
+      }
+
+      expect(
+        audioTranscriptionResultSchema.safeParse({
+          ...withMeta,
+          sttEngine: '',
+        }).success
+      ).toBe(false);
+      expect(
+        audioTranscriptionResultSchema.safeParse({
+          ...withMeta,
+          sttVersion: '',
+        }).success
+      ).toBe(false);
     });
   });
 

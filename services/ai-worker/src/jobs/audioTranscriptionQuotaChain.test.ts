@@ -196,11 +196,18 @@ describe('audio transcription quota real chain (in-process Redis doubles)', () =
     fakeCacheRedis.entries.clear();
     fakeCacheRedis.ttls.clear();
 
-    mockVoiceEngineTranscribe.mockReset().mockResolvedValue({ text: 'voice-engine text' });
+    mockVoiceEngineTranscribe.mockReset().mockResolvedValue({
+      text: 'voice-engine text',
+      engine: 'nemo',
+      version: 'nvidia/parakeet-tdt-0.6b-v3',
+    });
     mockGetHealth.mockReset().mockResolvedValue({ asr: true, tts: true });
     mockVoiceEngineClient = { transcribe: mockVoiceEngineTranscribe, getHealth: mockGetHealth };
     mockWaitForVoiceEngine.mockReset().mockResolvedValue({ ready: true, elapsedMs: 0 });
-    mockMistralSTT.mockReset().mockResolvedValue({ text: 'mistral text' });
+    mockMistralSTT.mockReset().mockResolvedValue({
+      text: 'mistral text',
+      modelId: 'voxtral-mini-latest',
+    });
     mockElevenLabsSTT.mockReset();
     mockTranscodeWebmToOgg.mockReset();
 

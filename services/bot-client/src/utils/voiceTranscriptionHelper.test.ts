@@ -279,6 +279,8 @@ describe('voiceTranscriptionHelper', () => {
       expect(result).toEqual({
         content: 'cached hello',
         provider: undefined,
+        sttEngine: undefined,
+        sttVersion: undefined,
         footerStyle: undefined,
         fromCache: true,
       });
@@ -290,6 +292,8 @@ describe('voiceTranscriptionHelper', () => {
       vi.mocked(transcribe).mockResolvedValueOnce({
         content: 'fresh hello',
         provider: 'mistral',
+        sttEngine: 'mistral',
+        sttVersion: 'voxtral-mini-latest',
         footerStyle: 'compact',
       });
 
@@ -302,6 +306,8 @@ describe('voiceTranscriptionHelper', () => {
       expect(result).toEqual({
         content: 'fresh hello',
         provider: 'mistral',
+        sttEngine: 'mistral',
+        sttVersion: 'voxtral-mini-latest',
         footerStyle: 'compact',
         fromCache: false,
       });
@@ -341,12 +347,47 @@ describe('voiceTranscriptionHelper', () => {
       });
     });
 
-    it('throws when gateway returns empty content', async () => {
+    it('throws when gateway returns empty or whitespace-only content without writing cache', async () => {
       vi.mocked(transcribe).mockResolvedValueOnce({ content: '' });
 
       await expect(transcribeVoiceAttachments([attachment], { userId: 'user-1' })).rejects.toThrow(
         'No transcript returned'
       );
+      expect(voiceTranscriptCache.store).not.toHaveBeenCalled();
+
+      vi.mocked(transcribe).mockResolvedValueOnce({ content: '   \n\t  ' });
+
+      await expect(transcribeVoiceAttachments([attachment], { userId: 'user-1' })).rejects.toThrow(
+        'No transcript returned'
+      );
+      expect(voiceTranscriptCache.store).not.toHaveBeenCalled();
+    });
+
+    it('forwards bypassCache and targetMessageId to transcribe when requested', async () => {
+      vi.mocked(transcribe).mockResolvedValueOnce({
+        content: 'rerun text',
+        provider: 'voice-engine',
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      });
+
+      const result = await transcribeVoiceAttachments([attachment], {
+        userId: 'user-1',
+        channelId: 'chan-1',
+        checkCacheFirst: false,
+        enforceQuota: true,
+        bypassCache: true,
+        targetMessageId: 'msg-999',
+      });
+
+      expect(voiceTranscriptCache.get).not.toHaveBeenCalled();
+      expect(transcribe).toHaveBeenCalledWith([attachment], 'user-1', 'chan-1', {
+        enforceQuota: true,
+        bypassCache: true,
+        targetMessageId: 'msg-999',
+      });
+      expect(result.sttEngine).toBe('parakeet-cpp');
+      expect(result.sttVersion).toBe('parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0');
     });
   });
 });

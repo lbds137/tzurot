@@ -30,6 +30,7 @@ import { resolveChatLlmConfig, buildExtendedContextSettings } from './chatConfig
 import { runNsfwGate, type NsfwGate } from './sharedNsfwGate.js';
 import { type MessageContextBuilder } from '../MessageContextBuilder.js';
 import { type ConversationPersistence } from '../ConversationPersistence.js';
+import { VoiceMessageProcessor } from '../../processors/VoiceMessageProcessor.js';
 import type { DenylistCache } from '../DenylistCache.js';
 import type { MessageJobContext } from '../JobTracker.js';
 
@@ -210,6 +211,7 @@ export class PersonalityChatManager {
     buildResult: Awaited<ReturnType<MessageContextBuilder['buildContext']>>
   ): Promise<void> {
     const { context, personaId, messageContent, triggerMessage, triggerEmbedsXml } = buildResult;
+    const voiceTranscription = VoiceMessageProcessor.getVoiceTranscriptionMetadata(message);
     try {
       await this.persistence.saveUserMessage({
         message: triggerMessage,
@@ -219,6 +221,7 @@ export class PersonalityChatManager {
         attachments: context.attachments,
         embedsXml: triggerEmbedsXml,
         turnMode: context.turnMode,
+        ...(voiceTranscription !== undefined ? { voiceTranscription } : {}),
       });
     } catch (err) {
       logger.error(

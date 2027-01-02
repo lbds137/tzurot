@@ -72,6 +72,8 @@ export interface MistralSTTOptions {
 export interface MistralSTTResult {
   /** Whisper-compatible response shape: top-level `text` field. */
   text: string;
+  /** Resolved Mistral STT model identifier (response `model` when returned, else requested model). */
+  modelId: string;
 }
 
 // ============================================================================
@@ -210,6 +212,12 @@ export async function mistralTranscribeAudio(opts: MistralSTTOptions): Promise<M
   }
 
   const text = (json as { text: string }).text;
-  logger.info({ chars: text.length, modelId }, 'Mistral STT transcription succeeded');
-  return { text };
+  const responseModel = (json as { model?: unknown }).model;
+  const resolvedModelId =
+    typeof responseModel === 'string' && responseModel.length > 0 ? responseModel : modelId;
+  logger.info(
+    { chars: text.length, modelId: resolvedModelId },
+    'Mistral STT transcription succeeded'
+  );
+  return { text, modelId: resolvedModelId };
 }

@@ -76,8 +76,10 @@ export default defineContextMenuCommand({
       const result = await transcribeVoiceAttachments(attachments, {
         userId: interaction.user.id,
         channelId: interaction.channelId,
-        checkCacheFirst: true,
+        checkCacheFirst: false,
         enforceQuota: true,
+        bypassCache: true,
+        targetMessageId: target.id,
       });
 
       const attribution = formatProviderAttribution(result.provider, result.footerStyle);

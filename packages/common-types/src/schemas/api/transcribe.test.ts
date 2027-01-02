@@ -179,4 +179,30 @@ describe('TranscribeRequestSchema', () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it('preserves bypassCache and targetMessageId when valid and rejects invalid shapes', () => {
+    const valid = TranscribeRequestSchema.safeParse({
+      attachments: [{ url: 'https://cdn.example.com/audio.ogg', contentType: 'audio/ogg' }],
+      bypassCache: true,
+      targetMessageId: '123456789012345678',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.bypassCache).toBe(true);
+      expect(valid.data.targetMessageId).toBe('123456789012345678');
+    }
+
+    expect(
+      TranscribeRequestSchema.safeParse({
+        attachments: [{ url: 'https://cdn.example.com/audio.ogg', contentType: 'audio/ogg' }],
+        bypassCache: 'true',
+      }).success
+    ).toBe(false);
+    expect(
+      TranscribeRequestSchema.safeParse({
+        attachments: [{ url: 'https://cdn.example.com/audio.ogg', contentType: 'audio/ogg' }],
+        targetMessageId: '',
+      }).success
+    ).toBe(false);
+  });
 });

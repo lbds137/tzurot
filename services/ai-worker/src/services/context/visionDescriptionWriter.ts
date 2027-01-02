@@ -17,16 +17,30 @@
  * acceptable degradation the bot-side path had.
  */
 
+import { AttachmentType } from '@tzurot/common-types/constants/media';
 import { type JobContext } from '@tzurot/common-types/types/jobs';
+import { type SttTranscriptionMetadata } from '@tzurot/common-types/types/schemas/message';
 import { createLogger } from '@tzurot/common-types/utils/logger';
-import { type ConversationHistoryService } from '@tzurot/conversation-history';
+import {
+  type ConversationHistoryService,
+  type TriggerMessageScope,
+} from '@tzurot/conversation-history';
 import { buildAttachmentDescriptions } from '../RAGUtils.js';
 import type { ProcessedAttachment } from '../MultimodalProcessor.js';
 
 const logger = createLogger('VisionDescriptionWriter');
 
+export type TriggerVoiceMetadataWriter = (
+  scope: TriggerMessageScope,
+  triggerMessageId: string | undefined,
+  stt: SttTranscriptionMetadata
+) => Promise<boolean>;
+
 export class VisionDescriptionWriter {
-  constructor(private readonly history: ConversationHistoryService) {}
+  constructor(
+    private readonly history: ConversationHistoryService,
+    private readonly voiceMetadataWriter?: TriggerVoiceMetadataWriter
+  ) {}
 
   /**
    * Upgrade the trigger user message's placeholders to rich descriptions.
@@ -93,6 +107,32 @@ export class VisionDescriptionWriter {
         // mid-generation can't get one job's content and another's references.
         { triggerMessageId: jobContext.triggerMessageId }
       );
+      if (updated && this.voiceMetadataWriter !== undefined) {
+        const audioWithStt = opts.processedAttachments.find(
+          att =>
+            att.type === AttachmentType.Audio &&
+            att.processingFailed !== true &&
+            att.sttEngine !== undefined &&
+            att.sttEngine.length > 0 &&
+            att.sttVersion !== undefined &&
+            att.sttVersion.length > 0
+        );
+        if (audioWithStt?.sttEngine !== undefined && audioWithStt.sttVersion !== undefined) {
+          await this.voiceMetadataWriter(
+            {
+              channelId: jobContext.channelId,
+              personalityId,
+              personaId: jobContext.activePersonaId,
+            },
+            jobContext.triggerMessageId,
+            {
+              engine: audioWithStt.sttEngine,
+              version: audioWithStt.sttVersion,
+              transcribedAt: new Date().toISOString(),
+            }
+          );
+        }
+      }
       logger.debug(
         { jobId: opts.jobId, updated, descriptionLength: descriptions.length },
         'Upgraded trigger-message placeholders to rich attachment descriptions'

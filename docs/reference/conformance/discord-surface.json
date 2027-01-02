@@ -7,7 +7,7 @@
   },
   "totals": {
     "entries": 3191,
-    "sites": 7285
+    "sites": 7286
   },
   "entries": [
     {
@@ -5162,7 +5162,7 @@
       "category": "client-methods",
       "file": "services/bot-client/src/commands/transcribeVoiceMessage.ts",
       "symbol": "id",
-      "count": 5
+      "count": 6
     },
     {
       "category": "client-methods",

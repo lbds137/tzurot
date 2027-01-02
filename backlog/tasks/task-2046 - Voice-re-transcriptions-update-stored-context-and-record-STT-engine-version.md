@@ -1,9 +1,14 @@
 ---
 id: TASK-2046
 title: Voice re-transcriptions update stored context and record STT engine version
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot
 created_date: '2027-01-02T04:14:31Z'
+updated_date: '2027-01-02T09:12:55Z'
+field_updated_at:
+  status: '2027-01-02T09:12:55.742Z'
+  assignee: '2027-01-02T09:12:55.742Z'
 labels:
   - area:voice
   - area:bot-client
@@ -16,6 +21,9 @@ ordinal: 2003000
 workflow_history:
   - at: '2027-01-02T04:14:38Z'
     status: To Do
+  - at: '2027-01-02T09:12:55Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

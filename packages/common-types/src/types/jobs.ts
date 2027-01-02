@@ -38,8 +38,13 @@ import { turnModeSchema, type TurnMode } from './schemas/message.js';
 import { COALESCING } from '../constants/message.js';
 import { JobType, JobStatus } from '../constants/queue.js';
 import { DiscordSnowflakeSchema, RetentionNoticeKindSchema } from '../schemas/api/internal.js';
-import { type SttProvider, STT_FAILURE_REASONS } from './sttProvider.js';
-import type { FooterStyle } from '../constants/footerVocabulary.js';
+import {
+  audioTranscriptionResultSchema,
+  type AudioTranscriptionResult,
+  type SttFailureReason,
+} from './audio-transcription-result.js';
+
+export { audioTranscriptionResultSchema, type AudioTranscriptionResult, type SttFailureReason };
 
 /**
  * Job dependency - represents a preprocessing job that must complete first
@@ -183,6 +188,11 @@ export interface AudioTranscriptionJobData extends BaseJobData {
    * auto-transcription and LLM-pipeline jobs exempt.
    */
   enforceQuota?: boolean;
+  /**
+   * When true, skip reading VoiceTranscriptCache before invoking the STT
+   * provider so a manual rerun always produces a fresh transcript.
+   */
+  bypassCache?: boolean;
 }
 
 /**
@@ -272,56 +282,6 @@ export type AnyJobData =
   | LLMGenerationJobData
   | TtsRegenerateJobData
   | VoiceCleanupJobData;
-
-/** Wire-level audio transcription failure reason — see {@link STT_FAILURE_REASONS}. */
-export type SttFailureReason = (typeof STT_FAILURE_REASONS)[number];
-
-/**
- * Audio transcription result
- */
-export interface AudioTranscriptionResult {
-  requestId: string;
-  success: boolean;
-  /** Transcribed text (uses 'content' for consistency with LLMGenerationResult) */
-  content?: string;
-  /** Original attachment URL (for converting to ProcessedAttachment) */
-  attachmentUrl?: string;
-  /** Original attachment name */
-  attachmentName?: string;
-  /** If from a referenced message, the reference number (1-indexed) */
-  sourceReferenceNumber?: number;
-  /** Error message if failed */
-  error?: string;
-  /** Machine-readable failure cause (set only when success=false). Drives the
-   *  bot-client's user-facing message — see {@link SttFailureReason}. */
-  failureReason?: SttFailureReason;
-  /** Which STT provider produced the transcript; surfaced as user-visible attribution. */
-  provider?: SttProvider;
-  /**
-   * User's resolved `footerStyle` user-default. When `'off'`, bot-client
-   * suppresses the `-# via X` attribution line beneath voice
-   * transcripts. Optional for backward compatibility: `undefined` preserves
-   * the legacy behavior of always showing the footer when a provider is
-   * known. Resolved server-side by the transcribe route's own inline read
-   * (`resolveFooterStyle` in `services/api-gateway/src/routes/ai/transcribe.ts`):
-   * a direct user lookup of `configDefaults.footerStyle`, failing open to the
-   * default — deliberately NOT the full `ConfigCascadeResolver`, so the
-   * admin-default tier is not consulted here (that gap is TASK-1659). This
-   * keeps bot-client from fetching user preferences separately for every
-   * voice message.
-   *
-   * **Populated only on the synchronous `?wait=true` path** of the
-   * api-gateway transcribe route. Asynchronous-polling callers receive
-   * `undefined` here and must resolve user preferences separately. The
-   * sole caller, bot-client, always uses `?wait=true`, so this matters
-   * only if a future caller adopts polling.
-   */
-  footerStyle?: FooterStyle;
-  metadata?: {
-    processingTimeMs?: number;
-    duration?: number;
-  };
-}
 
 /**
  * Image description result
@@ -413,38 +373,9 @@ export type AnyJobResult =
 
 // ----------------------------------------------------------------------------
 // RESULT SCHEMAS
-// These schemas define the contract for job results returned by ai-worker
+// AudioTranscriptionResultSchema lives in ./audio-transcription-result.ts and is
+// re-exported above to keep this file within the max-lines limit.
 // ----------------------------------------------------------------------------
-
-/**
- * Audio Transcription Result Schema
- * SINGLE SOURCE OF TRUTH for audio transcription job results
- *
- * Produced by: ai-worker (AudioTranscriptionJob.ts)
- * Consumed by: api-gateway (transcribe.ts), ai-worker (DependencyStep.ts)
- */
-export const audioTranscriptionResultSchema = z.object({
-  requestId: z.string(),
-  success: z.boolean(),
-  /** Transcribed text (uses 'content' for consistency with LLMGenerationResult) */
-  content: z.string().optional(),
-  /** Original attachment URL (for converting to ProcessedAttachment) */
-  attachmentUrl: z.string().optional(),
-  /** Original attachment name */
-  attachmentName: z.string().optional(),
-  /** If from a referenced message, the reference number (1-indexed) */
-  sourceReferenceNumber: z.number().optional(),
-  /** Error message if failed */
-  error: z.string().optional(),
-  /** Machine-readable failure cause (set only when success=false) — see SttFailureReason. */
-  failureReason: z.enum(STT_FAILURE_REASONS).optional(),
-  metadata: z
-    .object({
-      processingTimeMs: z.number().optional(),
-      duration: z.number().optional(),
-    })
-    .optional(),
-});
 
 /**
  * Response Destination Schema
@@ -564,6 +495,7 @@ export const audioTranscriptionJobDataSchema = baseJobDataSchema.extend({
   context: preprocessingJobContextSchema,
   sourceReferenceNumber: z.number().optional(),
   enforceQuota: z.boolean().optional(),
+  bypassCache: z.boolean().optional(),
 });
 
 /**

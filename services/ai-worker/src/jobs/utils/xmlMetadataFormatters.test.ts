@@ -886,6 +886,24 @@ describe('xmlMetadataFormatters', () => {
       });
       expect(formatVoiceSection(msg, 'assistant')).toBe('');
     });
+
+    it('never renders internal messageMetadata.voiceTranscription engine or version in XML', () => {
+      const msg = makeEntry({
+        content:
+          '[Voice message: 4.0s]\n<voice_transcripts><transcript>spoken words</transcript></voice_transcripts>',
+        messageMetadata: {
+          voiceTranscription: {
+            engine: 'parakeet-cpp',
+            version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+            transcribedAt: '2027-01-02T04:00:00.000Z',
+          },
+        } as Record<string, unknown>,
+      });
+      const result = formatVoiceSection(msg, 'user');
+      expect(result).toBe('');
+      expect(result).not.toContain('parakeet-cpp');
+      expect(result).not.toContain('tdt-0.6b-v3');
+    });
   });
 
   describe('chatLogEnrichmentFor', () => {

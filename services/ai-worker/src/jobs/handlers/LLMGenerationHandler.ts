@@ -30,7 +30,10 @@ import { type LLMGenerationJobData } from '@tzurot/common-types/types/jobs';
 import { type LLMGenerationResult } from '@tzurot/common-types/types/schemas/generation';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { undecryptableApiKeyMessage } from '@tzurot/common-types/utils/providerDisplayName';
-import { ConversationHistoryService } from '@tzurot/conversation-history';
+import {
+  ConversationHistoryService,
+  writeTriggerVoiceTranscriptionMetadata,
+} from '@tzurot/conversation-history';
 import type {
   LlmConfigResolver,
   TtsConfigResolver,
@@ -236,7 +239,9 @@ export class LLMGenerationHandler {
     // user message post-vision (its own Prisma — an AI-domain write, same
     // class as memory writes).
     const visionDescriptionWriter = new VisionDescriptionWriter(
-      new ConversationHistoryService(prisma)
+      new ConversationHistoryService(prisma),
+      (scope, triggerMessageId, stt) =>
+        writeTriggerVoiceTranscriptionMetadata(prisma, scope, triggerMessageId, stt)
     );
 
     this.pipeline = [

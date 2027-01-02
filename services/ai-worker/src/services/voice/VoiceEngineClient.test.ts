@@ -72,15 +72,23 @@ describe('VoiceEngineClient', () => {
   });
 
   describe('transcribe', () => {
-    it('should return parsed transcription on success', async () => {
+    it('should return parsed transcription on success (including optional engine/version)', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
-        json: vi.fn().mockResolvedValue({ text: 'Hello world' }),
+        json: vi.fn().mockResolvedValue({
+          text: 'Hello world',
+          engine: 'parakeet-cpp',
+          version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        }),
       });
 
       const result = await client.transcribe(Buffer.from('fake-audio'), 'test.wav', 'audio/wav');
 
-      expect(result.text).toBe('Hello world');
+      expect(result).toEqual({
+        text: 'Hello world',
+        engine: 'parakeet-cpp',
+        version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      });
       expect(mockFetch).toHaveBeenCalledWith(
         'http://voice-engine:8000/v1/transcribe',
         expect.objectContaining({
@@ -90,6 +98,17 @@ describe('VoiceEngineClient', () => {
           }),
         })
       );
+    });
+
+    it('accepts legacy voice-engine responses without engine/version during rolling deploys', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ text: 'Legacy reply' }),
+      });
+
+      const result = await client.transcribe(Buffer.from('fake-audio'), 'test.wav', 'audio/wav');
+
+      expect(result).toEqual({ text: 'Legacy reply' });
     });
 
     it('should throw VoiceEngineError with isAuthError on 401', async () => {

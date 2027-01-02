@@ -182,7 +182,7 @@ describe('ElevenLabsClient', () => {
         apiKey: 'sk_test',
       });
 
-      expect(result.text).toBe('Hello world');
+      expect(result).toEqual({ text: 'Hello world', modelId: 'scribe_v1' });
       expect(mockFetch).toHaveBeenCalledWith(
         'https://api.elevenlabs.io/v1/speech-to-text',
         expect.objectContaining({ method: 'POST' })

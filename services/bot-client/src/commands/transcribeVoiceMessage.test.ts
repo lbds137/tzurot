@@ -216,6 +216,8 @@ describe('transcribeVoiceMessage context-menu command', () => {
     vi.mocked(transcribe).mockResolvedValueOnce({
       content: 'SECRET_TRANSCRIPT_TEXT hello everyone',
       provider: 'mistral',
+      sttEngine: 'mistral',
+      sttVersion: 'voxtral-mini-latest',
       footerStyle: 'compact',
     });
 
@@ -235,7 +237,7 @@ describe('transcribeVoiceMessage context-menu command', () => {
     expect(interaction.deferReply).toHaveBeenCalledWith();
     expect(interaction.followUp).not.toHaveBeenCalled();
 
-    // Seam assertion: billed to interaction.user.id (NOT target.author.id) with enforceQuota opted in
+    // Seam assertion: billed to interaction.user.id (NOT target.author.id), bypasses cache, targets message id
     expect(transcribe).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({
@@ -246,7 +248,7 @@ describe('transcribeVoiceMessage context-menu command', () => {
       ]),
       'invoker-77',
       'private-dm-55',
-      { enforceQuota: true }
+      { enforceQuota: true, bypassCache: true, targetMessageId: 'target-msg-777' }
     );
 
     expect(interaction.editReply).toHaveBeenCalledTimes(1);
@@ -256,6 +258,7 @@ describe('transcribeVoiceMessage context-menu command', () => {
     };
     expect(replyPayload.content).toContain('SECRET_TRANSCRIPT_TEXT hello everyone');
     expect(replyPayload.content).toContain('-# via [Mistral](<');
+    expect(replyPayload.content).not.toContain('voxtral-mini-latest');
     expect(replyPayload.allowedMentions).toEqual({ parse: [] });
 
     // Privacy invariant: logger never receives transcript text
@@ -305,18 +308,34 @@ describe('transcribeVoiceMessage context-menu command', () => {
     expect(transcribe).toHaveBeenCalledTimes(2);
   });
 
-  it('serves a Redis cache hit without calling the gateway', async () => {
-    vi.mocked(voiceTranscriptCache.get).mockResolvedValueOnce('cached transcript');
+  it('bypasses Redis cache read on manual rerun, calls gateway with bypassCache and targetMessageId, and refreshes cache', async () => {
+    vi.mocked(voiceTranscriptCache.get).mockResolvedValueOnce('stale cached transcript');
+    vi.mocked(transcribe).mockResolvedValueOnce({
+      content: 'fresh rerun transcript',
+      provider: 'voice-engine',
+      sttEngine: 'parakeet-cpp',
+      sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      footerStyle: 'off',
+    });
     const interaction = makeInteraction({ attachments: [VOICE_ATTACHMENT] });
 
     await transcribeVoiceMessageCommand.execute(
       interaction as unknown as MessageContextMenuCommandInteraction
     );
 
-    expect(transcribe).not.toHaveBeenCalled();
+    expect(voiceTranscriptCache.get).not.toHaveBeenCalled();
+    expect(transcribe).toHaveBeenCalledWith(expect.any(Array), 'invoker-user-1', 'dm-channel-42', {
+      enforceQuota: true,
+      bypassCache: true,
+      targetMessageId: 'target-msg-777',
+    });
+    expect(voiceTranscriptCache.store).toHaveBeenCalledWith(
+      VOICE_ATTACHMENT.url,
+      'fresh rerun transcript'
+    );
     expect(interaction.deferReply).toHaveBeenCalledWith();
     expect(interaction.editReply).toHaveBeenCalledWith({
-      content: 'cached transcript',
+      content: 'fresh rerun transcript',
       allowedMentions: { parse: [] },
     });
     expect(interaction.followUp).not.toHaveBeenCalled();

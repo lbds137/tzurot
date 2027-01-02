@@ -104,6 +104,14 @@ async def _post(client: httpx.AsyncClient) -> httpx.Response:
     return await client.post("/v1/transcribe", files=_FILES)
 
 
+def _cpp_response(text: str) -> dict[str, str]:
+    return {
+        "text": text,
+        "engine": parakeet_backend.PARAKEET_CPP_ENGINE_NAME,
+        "version": parakeet_backend.PARAKEET_CPP_ENGINE_VERSION,
+    }
+
+
 async def test_no_piece_exceeds_60s(
     client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -118,7 +126,7 @@ async def test_no_piece_exceeds_60s(
     assert len(lengths) >= 3
     assert max(lengths) <= 60 * SR
     assert sum(lengths) == 130 * SR
-    assert response.json() == {"text": " ".join(["piece"] * len(lengths))}
+    assert response.json() == _cpp_response(" ".join(["piece"] * len(lengths)))
 
 
 async def test_cpp_backend_never_imports_nemo(
@@ -148,7 +156,7 @@ async def test_join_skips_empty_pieces(
         _done(_cli_json([("three", 0.0, 60.0)])),
     ]
     async with server.lifespan(server.app):
-        assert (await _post(client)).json() == {"text": "one three"}
+        assert (await _post(client)).json() == _cpp_response("one three")
     assert run.call_count == 3
 
 
@@ -227,7 +235,7 @@ async def test_cli_failure_fails_only_that_request(
             failed = await _post(client)
             assert failed.status_code == 500
             assert "SECRET_TRANSCRIPT" not in failed.text
-            assert (await _post(client)).json() == {"text": "fine"}
+            assert (await _post(client)).json() == _cpp_response("fine")
     assert "SECRET_TRANSCRIPT" not in caplog.text
     for record in caplog.records:
         if record.exc_info and record.exc_info[1] is not None:
@@ -428,7 +436,7 @@ async def test_gap_retry_recovers_middle_loud_hole(
     assert run.call_count == 2
     # Retry covers [gap_start - 0.2, gap_end] = [1.3, 6.0] -> 4.7 s.
     assert _wav_frames(run.call_args_list[1].kwargs["input"]) == round(4.7 * SR)
-    assert response.json() == {"text": "hello missing middle world"}
+    assert response.json() == _cpp_response("hello missing middle world")
 
 
 async def test_gap_retry_recovers_head_loud_hole_clamped_at_zero(
@@ -444,7 +452,7 @@ async def test_gap_retry_recovers_head_loud_hole_clamped_at_zero(
 
     assert run.call_count == 2
     assert _wav_frames(run.call_args_list[1].kwargs["input"]) == 4 * SR
-    assert response.json() == {"text": "before it after"}
+    assert response.json() == _cpp_response("before it after")
 
 
 async def test_gap_retry_recovers_tail_loud_hole(
@@ -461,7 +469,7 @@ async def test_gap_retry_recovers_tail_loud_hole(
     assert run.call_count == 2
     # Retry covers [3.0 - 0.2, 8.0] = [2.8, 8.0] -> 5.2 s.
     assert _wav_frames(run.call_args_list[1].kwargs["input"]) == round(5.2 * SR)
-    assert response.json() == {"text": "start ending words"}
+    assert response.json() == _cpp_response("start ending words")
 
 
 async def test_gap_retry_recovers_loud_piece_with_empty_words(
@@ -477,7 +485,7 @@ async def test_gap_retry_recovers_loud_piece_with_empty_words(
 
     assert run.call_count == 2
     assert _wav_frames(run.call_args_list[1].kwargs["input"]) == 4 * SR
-    assert response.json() == {"text": "recovered speech"}
+    assert response.json() == _cpp_response("recovered speech")
 
 
 async def test_gap_retry_skips_silent_hole(
@@ -493,7 +501,7 @@ async def test_gap_retry_skips_silent_hole(
         response = await _post(client)
 
     assert run.call_count == 1
-    assert response.json() == {"text": "Hello, world."}
+    assert response.json() == _cpp_response("Hello, world.")
 
 
 async def test_gap_retry_skips_short_loud_gap(
@@ -507,7 +515,7 @@ async def test_gap_retry_skips_short_loud_gap(
         response = await _post(client)
 
     assert run.call_count == 1
-    assert response.json() == {"text": "First, second."}
+    assert response.json() == _cpp_response("First, second.")
 
 
 async def test_gap_retry_skips_sparse_loud_burst_in_gap(
@@ -525,7 +533,7 @@ async def test_gap_retry_skips_sparse_loud_burst_in_gap(
         response = await _post(client)
 
     assert run.call_count == 1
-    assert response.json() == {"text": "Before, after."}
+    assert response.json() == _cpp_response("Before, after.")
 
 
 async def test_gap_retry_empty_result_warns_without_transcript_text(
@@ -551,7 +559,7 @@ async def test_gap_retry_empty_result_warns_without_transcript_text(
             response = await _post(client)
 
     assert run.call_count == 2
-    assert response.json() == {"text": "PRIVATE_ALPHA PRIVATE_OMEGA"}
+    assert response.json() == _cpp_response("PRIVATE_ALPHA PRIVATE_OMEGA")
     warning = next(
         r
         for r in caplog.records
@@ -591,7 +599,7 @@ async def test_gap_retry_all_preroll_dropped_warns_with_count_without_text(
             response = await _post(client)
 
     assert run.call_count == 2
-    assert response.json() == {"text": "PRIVATE_ALPHA PRIVATE_OMEGA"}
+    assert response.json() == _cpp_response("PRIVATE_ALPHA PRIVATE_OMEGA")
     warning = next(
         r
         for r in caplog.records
@@ -624,7 +632,7 @@ async def test_gap_retry_logs_summary_and_transcribed_metrics_without_text(
         async with server.lifespan(server.app):
             response = await _post(client)
 
-    assert response.json() == {"text": "SECRET_ONE SECRET_TWO SECRET_THREE"}
+    assert response.json() == _cpp_response("SECRET_ONE SECRET_TWO SECRET_THREE")
     summary = next(r for r in caplog.records if r.getMessage() == "parakeet-cpp retried speech gaps")
     assert summary.levelno == logging.INFO
     assert getattr(summary, "retries", None) == 1
@@ -653,7 +661,7 @@ async def test_gap_retry_never_loops_on_partial_recovery(
         response = await _post(client)
 
     assert run.call_count == 2
-    assert response.json() == {"text": "start partial end"}
+    assert response.json() == _cpp_response("start partial end")
 
 
 async def test_gap_retry_deduplicates_preroll_overlap(
@@ -692,7 +700,7 @@ async def test_gap_retry_deduplicates_preroll_overlap(
         response = await _post(client)
 
     assert run.call_count == 2
-    assert response.json() == {"text": "hello bridge middle world"}
+    assert response.json() == _cpp_response("hello bridge middle world")
 
 
 async def test_gap_retry_retries_multiple_gaps_in_one_piece(
@@ -716,7 +724,7 @@ async def test_gap_retry_retries_multiple_gaps_in_one_piece(
     assert run.call_count == 3
     assert _wav_frames(run.call_args_list[1].kwargs["input"]) == round(4.2 * SR)
     assert _wav_frames(run.call_args_list[2].kwargs["input"]) == round(6.2 * SR)
-    assert response.json() == {"text": "one mid1 three mid2 five"}
+    assert response.json() == _cpp_response("one mid1 three mid2 five")
 
     transcribed = next(r for r in caplog.records if r.getMessage() == "Transcribed audio")
     assert getattr(transcribed, "gap_retries", None) == 2
@@ -751,7 +759,7 @@ async def test_gap_retry_recovers_hole_in_second_piece_of_multipiece_audio(
     expected_retry_pcm = parakeet_backend.to_pcm16(audio[60 * SR : round(65.2 * SR)])
     assert retry_wav == parakeet_backend.encode_wav(expected_retry_pcm, SR)
     assert _piece_tag(retry_wav) == str(int(0.625 * 32767))
-    assert response.json() == {"text": "p1 p2_start p2_mid p2_end p3"}
+    assert response.json() == _cpp_response("p1 p2_start p2_mid p2_end p3")
 
 
 async def test_gap_retry_skips_quiet_noise_floor(
@@ -766,7 +774,7 @@ async def test_gap_retry_skips_quiet_noise_floor(
         response = await _post(client)
 
     assert run.call_count == 1
-    assert response.json() == {"text": "Start, end."}
+    assert response.json() == _cpp_response("Start, end.")
 
 
 async def test_gap_retry_recovers_loud_gap_in_mostly_silent_piece(
@@ -784,7 +792,7 @@ async def test_gap_retry_recovers_loud_gap_in_mostly_silent_piece(
         response = await _post(client)
 
     assert run.call_count == 2
-    assert response.json() == {"text": "start recovered end"}
+    assert response.json() == _cpp_response("start recovered end")
     # An all-silent piece still produces no gaps.
     assert parakeet_backend.find_speech_gaps([], np.zeros(10 * SR, dtype=np.int16), SR) == []
 

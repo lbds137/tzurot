@@ -785,6 +785,38 @@ describe('ConversationPersistence', () => {
       });
     });
   });
+
+  describe('voiceTranscription metadata persistence', () => {
+    it('persists voiceTranscription metadata on saveUserMessage when provided', async () => {
+      const mockMessage = createMockMessage({
+        id: 'discord-voice-msg-1',
+        channelId: 'channel-voice-1',
+        guildId: 'guild-voice-1',
+      });
+      const voiceTranscription = {
+        engine: 'parakeet-cpp',
+        version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        transcribedAt: '2027-01-02T04:00:00.000Z',
+      };
+
+      await persistence.saveUserMessage({
+        message: mockMessage,
+        personality: mockPersonality,
+        personaId: 'persona-uuid-123',
+        messageContent: 'spoken words',
+        voiceTranscription,
+      });
+
+      expect(persistUserMessageViaGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          discordMessageId: 'discord-voice-msg-1',
+          messageMetadata: expect.objectContaining({
+            voiceTranscription,
+          }),
+        })
+      );
+    });
+  });
 });
 
 // Helper function to create mock Discord messages

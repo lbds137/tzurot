@@ -238,11 +238,15 @@ export interface TranscribeVoiceAttachmentsOptions {
   channelId?: string;
   checkCacheFirst?: boolean;
   enforceQuota?: boolean;
+  bypassCache?: boolean;
+  targetMessageId?: string;
 }
 
 export interface TranscribeVoiceAttachmentsResult {
   content: string;
   provider: SttProvider | undefined;
+  sttEngine: string | undefined;
+  sttVersion: string | undefined;
   footerStyle: FooterStyle | undefined;
   fromCache: boolean;
 }
@@ -263,18 +267,25 @@ export async function transcribeVoiceAttachments(
       return {
         content: cached,
         provider: undefined,
+        sttEngine: undefined,
+        sttVersion: undefined,
         footerStyle: undefined,
         fromCache: true,
       };
     }
   }
 
+  const callOptions = {
+    ...(options.enforceQuota === true && { enforceQuota: true }),
+    ...(options.bypassCache === true && { bypassCache: true }),
+    ...(options.targetMessageId !== undefined && { targetMessageId: options.targetMessageId }),
+  };
   const response =
-    options.enforceQuota === true
-      ? await transcribe(attachments, options.userId, options.channelId, { enforceQuota: true })
+    Object.keys(callOptions).length > 0
+      ? await transcribe(attachments, options.userId, options.channelId, callOptions)
       : await transcribe(attachments, options.userId, options.channelId);
 
-  if (!response?.content) {
+  if (!response?.content || response.content.trim().length === 0) {
     throw new Error('No transcript returned from transcription service');
   }
 
@@ -289,6 +300,8 @@ export async function transcribeVoiceAttachments(
   return {
     content: response.content,
     provider: response.provider,
+    sttEngine: response.sttEngine,
+    sttVersion: response.sttVersion,
     footerStyle: response.footerStyle,
     fromCache: false,
   };

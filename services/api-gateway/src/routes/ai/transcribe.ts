@@ -20,6 +20,7 @@ import {
 } from '@tzurot/common-types/constants/footerVocabulary';
 import { type AudioTranscriptionResult } from '@tzurot/common-types/types/jobs';
 import { type ConfigCascadeResolver } from '@tzurot/config-resolver';
+import { updateStoredVoiceTranscripts } from '@tzurot/conversation-history';
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { ErrorResponses } from '../../utils/errorResponses.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -62,6 +63,43 @@ async function resolveFooterStyle(
   }
 }
 
+async function persistRerunTranscriptIfTargeted(
+  prisma: RouteDeps['prisma'],
+  targetMessageId: string | undefined,
+  channelId: string | undefined,
+  result: AudioTranscriptionResult
+): Promise<void> {
+  if (
+    targetMessageId === undefined ||
+    result.success !== true ||
+    result.content === undefined ||
+    result.content.trim().length === 0
+  ) {
+    return;
+  }
+  const stt =
+    result.sttEngine !== undefined && result.sttVersion !== undefined
+      ? {
+          engine: result.sttEngine,
+          version: result.sttVersion,
+          transcribedAt: new Date().toISOString(),
+        }
+      : undefined;
+  try {
+    await updateStoredVoiceTranscripts(prisma, {
+      discordMessageId: targetMessageId,
+      channelId,
+      transcript: result.content,
+      stt,
+    });
+  } catch (err) {
+    logger.warn(
+      { err, targetMessageId, channelId },
+      'Failed to update stored voice transcripts after re-transcription'
+    );
+  }
+}
+
 /**
  * POST /api/internal/ai/transcribe — transcribe audio attachments.
  *
@@ -92,7 +130,8 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
       return sendZodError(res, parseResult.error);
     }
 
-    const { attachments, userId, channelId, enforceQuota } = parseResult.data;
+    const { attachments, userId, channelId, enforceQuota, bypassCache, targetMessageId } =
+      parseResult.data;
     const requestId = randomUUID();
 
     if (attachments.length === 0) {
@@ -116,6 +155,7 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
         type: 'api' as const,
       },
       ...(enforceQuota === true && { enforceQuota: true }),
+      ...(bypassCache === true && { bypassCache: true }),
     };
 
     // Add job to queue with automatic validation
@@ -151,6 +191,8 @@ export const handleAiTranscribe = (deps: RouteDeps): RequestHandler => {
           { jobId: job.id, durationMs: Date.now() - startTime },
           'Transcribe job completed'
         );
+
+        await persistRerunTranscriptIfTargeted(deps.prisma, targetMessageId, channelId, result);
 
         // Inject the user-default `footerStyle` into the result so the
         // bot-client can gate the `-# via X` attribution line

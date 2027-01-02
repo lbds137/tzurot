@@ -275,6 +275,8 @@ export class DependencyStep implements IPipelineStep {
           name: result.attachmentName ?? 'audio',
           content: result.content,
           sourceReferenceNumber: result.sourceReferenceNumber,
+          ...(result.sttEngine !== undefined ? { sttEngine: result.sttEngine } : {}),
+          ...(result.sttVersion !== undefined ? { sttVersion: result.sttVersion } : {}),
         },
       };
     }
