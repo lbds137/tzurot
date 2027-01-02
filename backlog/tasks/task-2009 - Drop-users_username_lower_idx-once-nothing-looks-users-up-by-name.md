@@ -1,12 +1,12 @@
 ---
 id: TASK-2009
 title: Drop users_username_lower_idx once nothing looks users up by name
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-28T09:22:32Z'
-updated_date: '2027-01-01T22:56:33Z'
+updated_date: '2027-01-02T06:20:31Z'
 field_updated_at:
-  status: '2027-01-01T22:56:33.718Z'
+  status: '2027-01-02T06:20:31.094Z'
   assignee: '2027-01-01T22:56:33.718Z'
 labels:
   - area:db
@@ -19,6 +19,9 @@ workflow_history:
   - at: '2027-01-01T22:56:33Z'
     from: In Progress
     status: To Do
+  - at: '2027-01-02T06:20:31Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description

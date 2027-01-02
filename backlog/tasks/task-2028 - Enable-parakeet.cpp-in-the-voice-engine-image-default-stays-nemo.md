@@ -2,10 +2,11 @@
 id: TASK-2028
 title: Enable parakeet.cpp in the voice-engine image (default stays nemo)
 status: Done
-assignee:
-  - tzurot
+assignee: []
 created_date: '2026-12-31T17:45:36Z'
-updated_date: '2026-12-31T20:27:13Z'
+updated_date: '2027-01-02T06:21:15Z'
+field_updated_at:
+  assignee: '2027-01-02T06:21:15.033Z'
 labels:
   - area:voice
   - size:M
