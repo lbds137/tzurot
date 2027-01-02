@@ -151,6 +151,8 @@ describe('buildExtractionPrompt', () => {
     expect(prompt).toContain(
       'NEVER extract facts about, or credited to, the quoted or forwarded original author.'
     );
+    expect(prompt).toContain('"{user} shared lyrics to a song" and "{user} said the song fits them"');
+    expect(prompt).not.toContain('shared lyrics to a song and said it fits them');
   });
 
   it('includes the episode text and switches instruction by fiction scope', () => {
