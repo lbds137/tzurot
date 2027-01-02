@@ -24,6 +24,8 @@ async def test_transcribe_returns_text(client: httpx.AsyncClient, mock_asr: Magi
     assert response.status_code == 200
     body = response.json()
     assert body["text"] == "Hello, this is a test transcription."
+    assert body["engine"] == "nemo"
+    assert body["version"] == server.NEMO_STT_MODEL_NAME
 
 
 async def test_transcribe_returns_503_when_model_not_loaded(client: httpx.AsyncClient) -> None:

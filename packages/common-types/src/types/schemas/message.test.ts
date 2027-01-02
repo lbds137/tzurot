@@ -16,6 +16,7 @@ import {
   referencedMessageSchema,
   referenceAuthorRoleSchema,
   storedReferencedMessageSchema,
+  sttTranscriptionMetadataSchema,
   type CrossChannelMessage,
   type CrossChannelHistoryGroupEntry,
 } from './message.js';
@@ -139,6 +140,47 @@ describe('messageMetadataSchema proxyRepostDeferral', () => {
     expect(
       proxyRepostDeferralSchema.safeParse({ ...validDeferral, candidateCopyIds: overCap }).success
     ).toBe(false);
+  });
+});
+
+describe('messageMetadataSchema voiceTranscription', () => {
+  const validMeta = {
+    engine: 'parakeet-cpp',
+    version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+    transcribedAt: '2027-01-02T04:00:00.000Z',
+  };
+
+  it('accepts valid voiceTranscription metadata and leaves absent key absent', () => {
+    const parsed = messageMetadataSchema.parse({ voiceTranscription: validMeta });
+    expect(parsed.voiceTranscription).toEqual(validMeta);
+
+    const absent = messageMetadataSchema.parse({ incognito: false });
+    expect('voiceTranscription' in absent).toBe(false);
+  });
+
+  it('drops malformed voiceTranscription to undefined while preserving sibling keys', () => {
+    expect(sttTranscriptionMetadataSchema.safeParse({ engine: '', version: 'v1' }).success).toBe(
+      false
+    );
+    expect(
+      sttTranscriptionMetadataSchema.safeParse({
+        engine: 'nemo',
+        version: 'nvidia/parakeet-tdt-0.6b-v3',
+        transcribedAt: 'not-iso',
+      }).success
+    ).toBe(false);
+
+    const parsed = messageMetadataSchema.safeParse({
+      incognito: true,
+      voiceTranscription: { engine: '', version: '', transcribedAt: 'bad' },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({
+        incognito: true,
+        voiceTranscription: undefined,
+      });
+    }
   });
 });
 

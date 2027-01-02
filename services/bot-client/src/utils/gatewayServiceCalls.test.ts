@@ -726,6 +726,62 @@ describe('transcribe — transient-network retry', () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('serializes bypassCache and targetMessageId, returns sttEngine/sttVersion, and rejects whitespace-only content', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'jt-meta',
+          status: JobStatus.Completed,
+          result: {
+            content: 'fresh words',
+            provider: 'voice-engine',
+            sttEngine: 'parakeet-cpp',
+            sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+            footerStyle: 'compact',
+          },
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'jt-blank',
+          status: JobStatus.Completed,
+          result: {
+            content: '   \n\t ',
+          },
+        }),
+      } as Response);
+
+    const okResult = await transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1', 'ch-1', {
+      enforceQuota: true,
+      bypassCache: true,
+      targetMessageId: 'target-123',
+    });
+
+    expect(okResult).toEqual({
+      content: 'fresh words',
+      provider: 'voice-engine',
+      sttEngine: 'parakeet-cpp',
+      sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      footerStyle: 'compact',
+      metadata: undefined,
+    });
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toEqual({
+      attachments: [{ url: 'a', contentType: 'audio/ogg' }],
+      userId: 'user-1',
+      channelId: 'ch-1',
+      enforceQuota: true,
+      bypassCache: true,
+      targetMessageId: 'target-123',
+    });
+
+    await expect(
+      transcribe([{ url: 'a', contentType: 'audio/ogg' }], 'user-1', 'ch-1')
+    ).rejects.toThrow('No transcript in job result');
+  });
 });
 
 describe('requestTtsRegeneration', () => {

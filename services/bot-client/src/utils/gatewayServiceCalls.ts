@@ -464,6 +464,10 @@ interface TranscribeResult {
   content: string;
   /** Which STT provider produced the transcript; surfaced as user-visible attribution. */
   provider?: SttProvider;
+  /** Internal STT engine identifier (not user-visible). */
+  sttEngine?: string;
+  /** Internal STT engine/model version identifier (not user-visible). */
+  sttVersion?: string;
   /**
    * User's resolved `footerStyle` default. `'off'` ⇒ suppress the
    * `-# via X` footer; any other value or `undefined` ⇒ render it.
@@ -472,11 +476,17 @@ interface TranscribeResult {
   metadata?: { processingTimeMs?: number };
 }
 
+export interface TranscribeCallOptions {
+  enforceQuota?: boolean;
+  bypassCache?: boolean;
+  targetMessageId?: string;
+}
+
 async function transcribeOnce(
   attachments: TranscribeAttachment[],
   userId: string | undefined,
   channelId: string | undefined,
-  options?: { enforceQuota?: boolean }
+  options?: TranscribeCallOptions
 ): Promise<TranscribeResult> {
   // raw-fetch-allowed: synchronous STT job-wait (up to 240s) exceeds the typed
   // client's 60s timeoutMs cap — long-poll job pattern, not RPC.
@@ -491,6 +501,8 @@ async function transcribeOnce(
       ...(userId !== undefined && { userId }),
       ...(channelId !== undefined && { channelId }),
       ...(options?.enforceQuota === true && { enforceQuota: true }),
+      ...(options?.bypassCache === true && { bypassCache: true }),
+      ...(options?.targetMessageId !== undefined && { targetMessageId: options.targetMessageId }),
     }),
     signal: AbortSignal.timeout(TIMEOUTS.STT_GATEWAY),
   });
@@ -516,7 +528,7 @@ async function transcribeOnce(
   if (
     data.result?.content === undefined ||
     data.result.content === null ||
-    data.result.content.length === 0
+    data.result.content.trim().length === 0
   ) {
     throw new Error('No transcript in job result');
   }
@@ -525,6 +537,8 @@ async function transcribeOnce(
   return {
     content: data.result.content,
     provider: data.result.provider,
+    sttEngine: data.result.sttEngine,
+    sttVersion: data.result.sttVersion,
     footerStyle: data.result.footerStyle,
     metadata: data.result.metadata,
   };
@@ -540,7 +554,7 @@ export async function transcribe(
   attachments: TranscribeAttachment[],
   userId?: string,
   channelId?: string,
-  options?: { enforceQuota?: boolean }
+  options?: TranscribeCallOptions
 ): Promise<TranscribeResult> {
   try {
     return await retryTranscribeOnTransientNetworkError(() =>

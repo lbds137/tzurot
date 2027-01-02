@@ -33,6 +33,10 @@ import numpy.typing as npt
 
 logger = logging.getLogger("voice-engine")
 
+# STT engine name and version reported on /v1/transcribe responses.
+PARAKEET_CPP_ENGINE_NAME: str = "parakeet-cpp"
+PARAKEET_CPP_ENGINE_VERSION: str = "parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0"
+
 # sha256 of the one model file this backend accepts.
 PARAKEET_CPP_MODEL_SHA256: str = "4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757"
 # A cut is searched for in the last this-many seconds of each window.
@@ -65,7 +69,8 @@ GAP_LOUD_RMS_RATIO: float = 0.5
 # Absolute int16 PCM RMS floor (~-40.8 dBFS): prevents quiet room hiss from
 # triggering retries when median_rms is tiny, and enables detecting loud dropped
 # speech even when >50% of a piece is digital silence (normal speech with
-# median_rms >= 600 keeps GAP_LOUD_RMS_RATIO * median_rms unchanged).
+# median_rms >= 600 keeps GAP_LOUD_RMS_RATIO * median_rms unchanged). Speech
+# quieter than 300.0 int16 RMS (~-40.8 dBFS) is outside retry scope.
 GAP_LOUD_MIN_RMS: float = 300.0
 # Pre-roll seconds subtracted from gap_start on retry (clamped at 0.0).
 GAP_RETRY_LEAD_SEC: float = 0.2

@@ -25,6 +25,8 @@ const BASE_URL = AI_ENDPOINTS.ELEVENLABS_BASE_URL;
 const ELEVENLABS_TIMEOUT_MS = 60_000;
 /** Shorter timeout for lightweight operations (list voices, delete voice) */
 const ELEVENLABS_FAST_TIMEOUT_MS = 15_000;
+/** Pinned ElevenLabs STT model ID so silent upstream default changes do not drift behavior. */
+const ELEVENLABS_STT_MODEL_ID = 'scribe_v1';
 
 export interface ElevenLabsTTSOptions {
   text: string;
@@ -48,6 +50,7 @@ export interface ElevenLabsSTTOptions {
 
 export interface ElevenLabsSTTResult {
   text: string;
+  modelId: string;
 }
 
 export interface ElevenLabsCloneOptions {
@@ -263,7 +266,7 @@ export async function elevenLabsSTT(options: ElevenLabsSTTOptions): Promise<Elev
   formData.append('file', blob, filename);
   // Pin model to avoid silent behavior changes if ElevenLabs changes their default.
   // Upgrade to 'scribe_v2' when audio event tags ([laughter], [sigh]) support is added.
-  formData.append('model_id', 'scribe_v1');
+  formData.append('model_id', ELEVENLABS_STT_MODEL_ID);
 
   const path = '/speech-to-text';
   const response = await elevenLabsFetch(path, apiKey, {
@@ -282,7 +285,7 @@ export async function elevenLabsSTT(options: ElevenLabsSTTOptions): Promise<Elev
     ELEVENLABS_TIMEOUT_MS,
     path
   );
-  return { text: data.text ?? '' };
+  return { text: data.text ?? '', modelId: ELEVENLABS_STT_MODEL_ID };
 }
 
 /**

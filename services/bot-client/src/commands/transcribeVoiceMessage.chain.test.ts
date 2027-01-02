@@ -128,22 +128,43 @@ describe('transcribeVoiceMessage real chain (in-process Redis double)', () => {
     vi.restoreAllMocks();
   });
 
-  it('POSTs enforceQuota: true, caches with VOICE_TRANSCRIPT_TTL, and serves a re-signed CDN URL from the real cache with zero extra fetch calls', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        jobId: 'audio-job-1',
-        requestId: 'req-1',
-        status: JobStatus.Completed,
-        result: {
+  it('POSTs enforceQuota + bypassCache + targetMessageId, bypasses cache read on rerun, refreshes plain-text cache, and omits engine/version from reply', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'audio-job-1',
           requestId: 'req-1',
-          success: true,
-          content: 'Hello from a private DM voice note.',
-          provider: 'voice-engine',
-          footerStyle: 'compact',
-        },
-      }),
-    } as Response);
+          status: JobStatus.Completed,
+          result: {
+            requestId: 'req-1',
+            success: true,
+            content: 'Hello from a private DM voice note.',
+            provider: 'voice-engine',
+            sttEngine: 'nemo',
+            sttVersion: 'nvidia/parakeet-tdt-0.6b-v3',
+            footerStyle: 'compact',
+          },
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'audio-job-2',
+          requestId: 'req-2',
+          status: JobStatus.Completed,
+          result: {
+            requestId: 'req-2',
+            success: true,
+            content: 'Freshly re-transcribed voice note.',
+            provider: 'voice-engine',
+            sttEngine: 'parakeet-cpp',
+            sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+            footerStyle: 'compact',
+          },
+        }),
+      } as Response);
 
     const firstUrl =
       'https://cdn.discordapp.com/attachments/111/222/voice-message.ogg?ex=111&is=aaa&hm=111';
@@ -153,7 +174,7 @@ describe('transcribeVoiceMessage real chain (in-process Redis double)', () => {
       firstInteraction as unknown as MessageContextMenuCommandInteraction
     );
 
-    // (a) 1st invocation hits gateway with enforceQuota: true, writes real Redis with TTL 3600, replies inline
+    // (a) 1st invocation hits gateway with enforceQuota + bypassCache + targetMessageId, writes plain-text cache with TTL 3600
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe('http://gateway.test/api/internal/ai/transcribe?wait=true');
@@ -163,6 +184,8 @@ describe('transcribeVoiceMessage real chain (in-process Redis double)', () => {
       userId: 'invoker-user-42',
       channelId: 'private-dm-100',
       enforceQuota: true,
+      bypassCache: true,
+      targetMessageId: 'target-msg-500',
     });
 
     expect(fakeCacheRedis.entries.size).toBe(1);
@@ -179,9 +202,10 @@ describe('transcribeVoiceMessage real chain (in-process Redis double)', () => {
     };
     expect(firstReply.content).toContain('Hello from a private DM voice note.');
     expect(firstReply.content).toContain('-# via [');
+    expect(firstReply.content).not.toContain('nvidia/parakeet-tdt-0.6b-v3');
     expect(firstReply.allowedMentions).toEqual({ parse: [] });
 
-    // (b) 2nd invocation on the same base URL with a refreshed Discord CDN signature hits real VoiceTranscriptCache
+    // (b) 2nd invocation on the same base URL with a refreshed Discord CDN signature bypasses cache read and refreshes cache
     const resignedUrl =
       'https://cdn.discordapp.com/attachments/111/222/voice-message.ogg?ex=222&hm=bbb';
     const secondInteraction = makeVoiceInteraction(resignedUrl);
@@ -190,11 +214,97 @@ describe('transcribeVoiceMessage real chain (in-process Redis double)', () => {
       secondInteraction as unknown as MessageContextMenuCommandInteraction
     );
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(secondInteraction.editReply).toHaveBeenCalledWith({
-      content: 'Hello from a private DM voice note.',
-      allowedMentions: { parse: [] },
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondRequestBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(secondRequestBody).toMatchObject({
+      userId: 'invoker-user-42',
+      channelId: 'private-dm-100',
+      enforceQuota: true,
+      bypassCache: true,
+      targetMessageId: 'target-msg-500',
     });
+    expect(fakeCacheRedis.get).not.toHaveBeenCalled();
+    expect(fakeCacheRedis.entries.size).toBe(1);
+    expect(fakeCacheRedis.entries.get(storedKey)).toBe('Freshly re-transcribed voice note.');
+
+    const secondReply = secondInteraction.editReply.mock.calls[0][0] as {
+      content: string;
+      allowedMentions: { parse: string[] };
+    };
+    expect(secondReply.content).toContain('Freshly re-transcribed voice note.');
+    expect(secondReply.content).not.toContain('parakeet-cpp');
+    expect(secondReply.content).not.toContain('tdt-0.6b-v3-q8_0');
+    expect(secondReply.allowedMentions).toEqual({ parse: [] });
+  });
+
+  it('preserves the prior cached transcript intact when a manual rerun fails or returns whitespace', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'audio-job-good',
+          requestId: 'req-good',
+          status: JobStatus.Completed,
+          result: {
+            requestId: 'req-good',
+            success: true,
+            content: 'Good existing transcript.',
+            provider: 'voice-engine',
+            footerStyle: 'off',
+          },
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'audio-job-blank',
+          requestId: 'req-blank',
+          status: JobStatus.Completed,
+          result: {
+            requestId: 'req-blank',
+            success: true,
+            content: '   \n\t  ',
+            provider: 'voice-engine',
+            footerStyle: 'off',
+          },
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          jobId: 'audio-job-fail',
+          requestId: 'req-fail',
+          status: JobStatus.Completed,
+          result: {
+            requestId: 'req-fail',
+            success: false,
+            error: 'STT timeout',
+            failureReason: 'timeout',
+          },
+        }),
+      } as Response);
+
+    const url = 'https://cdn.discordapp.com/attachments/555/666/voice-message.ogg?ex=1&hm=1';
+    await transcribeVoiceMessageCommand.execute(
+      makeVoiceInteraction(url) as unknown as MessageContextMenuCommandInteraction
+    );
+    const [storedKey] = Array.from(fakeCacheRedis.entries.keys());
+    expect(fakeCacheRedis.entries.get(storedKey)).toBe('Good existing transcript.');
+
+    await transcribeVoiceMessageCommand.execute(
+      makeVoiceInteraction(url) as unknown as MessageContextMenuCommandInteraction
+    );
+    expect(fakeCacheRedis.entries.get(storedKey)).toBe('Good existing transcript.');
+
+    await transcribeVoiceMessageCommand.execute(
+      makeVoiceInteraction(url) as unknown as MessageContextMenuCommandInteraction
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fakeCacheRedis.entries.get(storedKey)).toBe('Good existing transcript.');
   });
 
   it('surfaces the rate-limit user copy when the gateway returns failureReason="rate_limited"', async () => {

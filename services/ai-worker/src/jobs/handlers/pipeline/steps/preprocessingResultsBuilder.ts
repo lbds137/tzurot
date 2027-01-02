@@ -18,6 +18,8 @@ export interface AudioInfo {
   name: string;
   content: string;
   sourceReferenceNumber?: number;
+  sttEngine?: string;
+  sttVersion?: string;
 }
 
 /**
@@ -73,6 +75,8 @@ export function buildPreprocessingResults(
         contentType: 'audio/unknown',
         size: 0,
       },
+      ...(audio.sttEngine !== undefined ? { sttEngine: audio.sttEngine } : {}),
+      ...(audio.sttVersion !== undefined ? { sttVersion: audio.sttVersion } : {}),
     };
 
     if (audio.sourceReferenceNumber !== undefined) {

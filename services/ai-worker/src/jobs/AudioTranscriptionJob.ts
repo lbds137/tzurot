@@ -25,7 +25,10 @@ import {
 import { createLogger } from '@tzurot/common-types/utils/logger';
 import { filenameShape } from '@tzurot/common-types/utils/logContentPreview';
 import { payerIdOf } from '@tzurot/common-types/utils/payerId';
-import { transcribeAudio } from '../services/multimodal/AudioProcessor.js';
+import {
+  transcribeAudio,
+  type TranscribeAudioResult,
+} from '../services/multimodal/AudioProcessor.js';
 import { isDeterministicSttRejection } from '../services/multimodal/sttRejection.js';
 import { withRetry, RetryError } from '../utils/retry.js';
 import { checkQueueAge } from '../utils/jobAgeGate.js';
@@ -85,6 +88,31 @@ function classifyFailureReason(root: unknown): SttFailureReason {
   return 'other';
 }
 
+function buildSuccessResult(
+  requestId: string,
+  attachment: AudioTranscriptionJobData['attachment'],
+  sourceReferenceNumber: number | undefined,
+  transcribed: TranscribeAudioResult,
+  processingTimeMs: number
+): AudioTranscriptionResult {
+  return {
+    requestId,
+    success: true,
+    content: transcribed.text,
+    attachmentUrl: attachment.url,
+    attachmentName: attachment.name,
+    sourceReferenceNumber,
+    // Report the provider that ACTUALLY produced the text. Undefined (cache hit) → no badge.
+    ...(transcribed.actualProvider !== undefined ? { provider: transcribed.actualProvider } : {}),
+    ...(transcribed.sttEngine !== undefined ? { sttEngine: transcribed.sttEngine } : {}),
+    ...(transcribed.sttVersion !== undefined ? { sttVersion: transcribed.sttVersion } : {}),
+    metadata: {
+      processingTimeMs,
+      duration: attachment.duration,
+    },
+  };
+}
+
 /**
  * Process audio transcription job
  *
@@ -112,7 +140,8 @@ export async function processAudioTranscriptionJob(
     throw new Error(`Audio transcription job validation failed: ${validation.error.message}`);
   }
 
-  const { requestId, attachment, context, sourceReferenceNumber, enforceQuota } = validation.data;
+  const { requestId, attachment, context, sourceReferenceNumber, enforceQuota, bypassCache } =
+    validation.data;
 
   // Queue-age gate: fail fast with a classified ExpiredJobError if this job
   // sat in the queue long enough that its Discord CDN URL has likely expired.
@@ -151,7 +180,10 @@ export async function processAudioTranscriptionJob(
     const quotaContext =
       enforceQuota === true ? { userId: payerIdOf(context), requestId } : undefined;
     const result = await withRetry(
-      () => transcribeAudio(attachment, sttOpts, undefined, quotaContext),
+      () =>
+        bypassCache === true
+          ? transcribeAudio(attachment, sttOpts, undefined, quotaContext, { bypassCache: true })
+          : transcribeAudio(attachment, sttOpts, undefined, quotaContext),
       {
         maxAttempts: RETRY_CONFIG.MAX_ATTEMPTS,
         shouldRetry: isRetryableTranscriptionError,
@@ -173,26 +205,13 @@ export async function processAudioTranscriptionJob(
       'Audio transcription completed'
     );
 
-    return {
+    return buildSuccessResult(
       requestId,
-      success: true,
-      content: result.value.text,
-      attachmentUrl: attachment.url,
-      attachmentName: attachment.name,
+      attachment,
       sourceReferenceNumber,
-      // Report the provider that ACTUALLY produced the text. If a BYOK
-      // provider was requested but fell through to voice-engine, attribution
-      // must reflect voice-engine — reporting the requested provider over a
-      // fallback transcript would misattribute voice-engine output as BYOK
-      // output. Undefined (cache hit) → no badge rendered.
-      ...(result.value.actualProvider !== undefined
-        ? { provider: result.value.actualProvider }
-        : {}),
-      metadata: {
-        processingTimeMs: result.totalTimeMs,
-        duration: attachment.duration,
-      },
-    };
+      result.value,
+      result.totalTimeMs
+    );
   } catch (error) {
     const processingTimeMs = Date.now() - startTime;
 

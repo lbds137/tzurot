@@ -369,4 +369,76 @@ describe('VisionDescriptionWriter', () => {
       expect.stringContaining('placeholders remain')
     );
   });
+
+  it('calls voiceMetadataWriter with STT engine/version when updateLastUserMessage succeeds for audio', async () => {
+    const history = makeHistory();
+    const voiceMetadataWriter = vi.fn().mockResolvedValue(true);
+    const writer = new VisionDescriptionWriter(history as never, voiceMetadataWriter);
+
+    await writer.persistTriggerDescriptions({
+      jobId: 'j-voice',
+      message: '',
+      rawMessageContent: '',
+      jobContext: makeContext({ triggerMessageId: 'discord-voice-99' }),
+      personalityId: 'pers-1',
+      processedAttachments: [
+        {
+          ...voiceAttachment,
+          sttEngine: 'parakeet-cpp',
+          sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        },
+      ],
+    });
+
+    expect(voiceMetadataWriter).toHaveBeenCalledWith(
+      { channelId: 'chan-1', personalityId: 'pers-1', personaId: 'persona-1' },
+      'discord-voice-99',
+      {
+        engine: 'parakeet-cpp',
+        version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        transcribedAt: expect.any(String),
+      }
+    );
+  });
+
+  it('skips voiceMetadataWriter when updateLastUserMessage returns false or audio failed', async () => {
+    const notUpdatedHistory = { updateLastUserMessage: vi.fn().mockResolvedValue(false) };
+    const voiceMetadataWriter = vi.fn().mockResolvedValue(true);
+    const writerNotUpdated = new VisionDescriptionWriter(
+      notUpdatedHistory as never,
+      voiceMetadataWriter
+    );
+
+    await writerNotUpdated.persistTriggerDescriptions({
+      jobId: 'j-miss',
+      message: '',
+      rawMessageContent: '',
+      jobContext: makeContext(),
+      personalityId: 'pers-1',
+      processedAttachments: [
+        { ...voiceAttachment, sttEngine: 'nemo', sttVersion: 'nvidia/parakeet-tdt-0.6b-v3' },
+      ],
+    });
+    expect(voiceMetadataWriter).not.toHaveBeenCalled();
+
+    const updatedHistory = makeHistory();
+    const writerFailed = new VisionDescriptionWriter(updatedHistory as never, voiceMetadataWriter);
+    await writerFailed.persistTriggerDescriptions({
+      jobId: 'j-failed',
+      message: '',
+      rawMessageContent: '',
+      jobContext: makeContext(),
+      personalityId: 'pers-1',
+      processedAttachments: [
+        {
+          ...voiceAttachment,
+          description: 'Audio transcription failed (timeout)',
+          processingFailed: true,
+          sttEngine: 'nemo',
+          sttVersion: 'nvidia/parakeet-tdt-0.6b-v3',
+        },
+      ],
+    });
+    expect(voiceMetadataWriter).not.toHaveBeenCalled();
+  });
 });

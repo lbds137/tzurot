@@ -481,5 +481,34 @@ describe('VoiceMessageProcessor', () => {
       expect(VoiceMessageProcessor.getVoiceTranscript(m1)).toBe('first-transcript');
       expect(VoiceMessageProcessor.getVoiceTranscript(m2)).toBe('second-transcript');
     });
+
+    it('attaches internal STT metadata on the message when sttEngine and sttVersion are returned', async () => {
+      mockVoiceService.hasVoiceAttachment.mockReturnValue(true);
+      (findPersonalityMentions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      mockVoiceService.transcribe.mockResolvedValueOnce({
+        transcript: 'spoken with metadata',
+        continueToPersonalityHandler: false,
+        sttEngine: 'mistral',
+        sttVersion: 'voxtral-mini-latest',
+      });
+
+      const msgWithMeta = createMockMessage({ id: '9001' });
+      await processor.process(msgWithMeta);
+
+      expect(VoiceMessageProcessor.getVoiceTranscriptionMetadata(msgWithMeta)).toEqual({
+        engine: 'mistral',
+        version: 'voxtral-mini-latest',
+        transcribedAt: expect.any(String),
+      });
+
+      mockVoiceService.transcribe.mockResolvedValueOnce({
+        transcript: 'spoken without metadata',
+        continueToPersonalityHandler: false,
+      });
+      const msgWithoutMeta = createMockMessage({ id: '9002' });
+      await processor.process(msgWithoutMeta);
+
+      expect(VoiceMessageProcessor.getVoiceTranscriptionMetadata(msgWithoutMeta)).toBeUndefined();
+    });
   });
 });

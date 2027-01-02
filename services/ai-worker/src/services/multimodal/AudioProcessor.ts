@@ -11,7 +11,6 @@
  */
 
 import { isTransientNetworkError } from '@tzurot/common-types/constants/error';
-import { CONTENT_TYPES } from '@tzurot/common-types/constants/media';
 import { TIMEOUTS } from '@tzurot/common-types/constants/timing';
 import { type AttachmentMetadata } from '@tzurot/common-types/types/schemas/discord';
 import { type SttDispatch, type SttProvider } from '@tzurot/common-types/types/sttProvider';
@@ -43,12 +42,11 @@ import {
   MistralSttApiError,
   MistralSttTimeoutError,
 } from '../voice/MistralSttClient.js';
-import { transcodeWebmToOgg } from '../voice/audioNormalizer.js';
 import {
   enforceVoiceEngineSttQuota,
   type VoiceEngineSttQuotaContext,
 } from '../VoiceEngineSttQuota.js';
-import { resolveVoiceAudioLabel, withAudioExtension } from './voiceContainerSniff.js';
+import { prepareVoiceAudioForStt, toArrayBuffer } from './prepareVoiceAudio.js';
 
 const logger = createLogger('AudioProcessor');
 
@@ -152,14 +150,20 @@ function rethrowIfTerminalVoiceEngineError(error: unknown): void {
   logger.warn({ err: error }, 'Voice engine transcription failed after retries');
 }
 
+interface SttCallOutcome {
+  text: string;
+  engine: string;
+  version: string;
+}
+
 /**
  * Transcribe audio using the self-hosted voice-engine service.
- * Returns the transcription text, or null if the service is unavailable.
+ * Returns the transcription text and engine/version metadata, or null if unavailable.
  */
 async function transcribeWithVoiceEngine(
   attachment: AttachmentMetadata,
   audioBuffer: ArrayBuffer
-): Promise<string | null> {
+): Promise<SttCallOutcome | null> {
   const voiceEngineClient = getVoiceEngineClient();
   if (voiceEngineClient === null) {
     return null;
@@ -223,7 +227,11 @@ async function transcribeWithVoiceEngine(
     }
 
     // Empty string is a valid result (silent/inaudible audio)
-    return result.text;
+    return {
+      text: result.text,
+      engine: result.engine ?? STT_FALLBACK_LABEL,
+      version: result.version ?? 'unknown',
+    };
   } catch (error) {
     // Terminal causes (timeout, too-long) re-throw as typed errors so the failure
     // reason survives to the job result and the user-facing message; genuine
@@ -236,13 +244,13 @@ async function transcribeWithVoiceEngine(
 
 /**
  * Transcribe audio using ElevenLabs STT (BYOK path).
- * Returns the transcription text, or null if the request fails.
+ * Returns the transcription text and model metadata, or null if the request fails.
  */
 async function transcribeWithElevenLabs(
   attachment: AttachmentMetadata,
   audioBuffer: ArrayBuffer,
   apiKey: string
-): Promise<string | null> {
+): Promise<SttCallOutcome | null> {
   try {
     const filename =
       attachment.name !== undefined && attachment.name.length > 0 ? attachment.name : 'audio.ogg';
@@ -272,7 +280,7 @@ async function transcribeWithElevenLabs(
       'Audio transcribed via ElevenLabs STT'
     );
 
-    return result.text;
+    return { text: result.text, engine: 'elevenlabs', version: result.modelId };
   } catch (error) {
     // Unwrap RetryError to classify the root cause (auth vs transient).
     const originalError = error instanceof RetryError ? error.lastError : error;
@@ -313,15 +321,15 @@ function isTransientMistralSttError(error: unknown): boolean {
 }
 
 /**
- * Transcribe via Mistral. Returns the transcription text, or null if the
- * request fails after retries. Auth failures (401/403) fast-fail without
- * retry — no point hammering on a bad key.
+ * Transcribe via Mistral. Returns the transcription text and model metadata,
+ * or null if the request fails after retries. Auth failures (401/403) fast-fail
+ * without retry — no point hammering on a bad key.
  */
 async function transcribeWithMistral(
   attachment: AttachmentMetadata,
   audioBuffer: ArrayBuffer,
   apiKey: string
-): Promise<string | null> {
+): Promise<SttCallOutcome | null> {
   try {
     const filename =
       attachment.name !== undefined && attachment.name.length > 0 ? attachment.name : 'audio.ogg';
@@ -348,7 +356,7 @@ async function transcribeWithMistral(
       'Audio transcribed via Mistral STT'
     );
 
-    return result.text;
+    return { text: result.text, engine: 'mistral', version: result.modelId };
   } catch (error) {
     const originalError = error instanceof RetryError ? error.lastError : error;
     if (originalError instanceof MistralSttApiError && originalError.isAuthError) {
@@ -379,6 +387,10 @@ async function transcribeWithMistral(
 export interface TranscribeAudioResult {
   text: string;
   actualProvider?: SttProvider;
+  /** Internal STT engine name (e.g. 'nemo', 'parakeet-cpp', 'mistral', 'elevenlabs'). Undefined on cache hits. */
+  sttEngine?: string;
+  /** Internal STT engine/model version identifier. Undefined on cache hits. */
+  sttVersion?: string;
 }
 
 export type { VoiceEngineSttQuotaContext };
@@ -436,98 +448,28 @@ async function tryBYOKTranscription(
     return null;
   }
   if (opts.provider === 'mistral') {
-    const text = await transcribeWithMistral(attachment, audioBuffer, opts.apiKey);
-    return text !== null ? { text, actualProvider: 'mistral' } : null;
+    const outcome = await transcribeWithMistral(attachment, audioBuffer, opts.apiKey);
+    return outcome !== null
+      ? {
+          text: outcome.text,
+          actualProvider: 'mistral',
+          sttEngine: outcome.engine,
+          sttVersion: outcome.version,
+        }
+      : null;
   }
   if (opts.provider === 'elevenlabs') {
-    const text = await transcribeWithElevenLabs(attachment, audioBuffer, opts.apiKey);
-    return text !== null ? { text, actualProvider: 'elevenlabs' } : null;
+    const outcome = await transcribeWithElevenLabs(attachment, audioBuffer, opts.apiKey);
+    return outcome !== null
+      ? {
+          text: outcome.text,
+          actualProvider: 'elevenlabs',
+          sttEngine: outcome.engine,
+          sttVersion: outcome.version,
+        }
+      : null;
   }
   return null;
-}
-
-/** Convert a Buffer to a standalone ArrayBuffer (never a view into Node's pooled allocator). */
-function toArrayBuffer(buffer: Buffer): ArrayBuffer {
-  return buffer.buffer.slice(
-    buffer.byteOffset,
-    buffer.byteOffset + buffer.byteLength
-  ) as ArrayBuffer;
-}
-
-/**
- * Sniff and prepare the effective attachment + bytes for STT.
- *
- * A Vencord/Vesktop voice message declares `video/webm`, as does a plain
- * audio-only WebM upload; `resolveVoiceAudioLabel`
- * sniffs the downloaded bytes and relabels it (logged below for both the
- * `relabeled` and `unrecognized` outcomes; `not-applicable` logs nothing).
- * When the sniff recognizes EBML/WebM specifically, the bytes are ALSO
- * transcoded to Ogg, because voice-engine's in-memory decoder (librosa)
- * cannot read WebM and rejects it with "Format not recognised" (probed at
- * runtime). It decodes, re-times the frames contiguously and re-encodes,
- * rather than stream-copying, because libsndfile rejects the granule
- * positions a stream copy carries over from the recording client's
- * jittered timeline. No claim is made that any STT provider itself accepts
- * WebM — the transcode exists to give every provider (BYOK and
- * voice-engine alike) a container they can read.
- *
- * A transcode failure (spawn error, non-zero exit, timeout, over-size) is
- * caught and logged; this function falls back to the
- * relabeled-but-untranscoded WebM bytes rather than throwing, so a BYOK
- * provider still gets a chance at it.
- */
-async function prepareVoiceAudioForStt(
-  attachment: AttachmentMetadata,
-  audioBuffer: ArrayBuffer
-): Promise<{ attachment: AttachmentMetadata; audioBuffer: ArrayBuffer }> {
-  const label = resolveVoiceAudioLabel(attachment, new Uint8Array(audioBuffer));
-  if (label.outcome === 'relabeled') {
-    logger.info(
-      { declaredContentType: attachment.contentType, contentType: label.contentType },
-      'Relabeled voice attachment from its container bytes'
-    );
-  } else if (label.outcome === 'unrecognized') {
-    logger.info(
-      { declaredContentType: attachment.contentType, byteLength: audioBuffer.byteLength },
-      'Voice attachment container not recognized; keeping declared content type'
-    );
-  }
-
-  const relabeled: AttachmentMetadata = {
-    ...attachment,
-    contentType: label.contentType,
-    name: label.name,
-  };
-
-  if (label.outcome !== 'relabeled' || label.contentType !== CONTENT_TYPES.AUDIO_WEBM) {
-    return { attachment: relabeled, audioBuffer };
-  }
-
-  try {
-    const transcoded = await transcodeWebmToOgg(Buffer.from(audioBuffer));
-    logger.info(
-      {
-        declaredContentType: attachment.contentType,
-        inputBytes: audioBuffer.byteLength,
-        outputBytes: transcoded.length,
-      },
-      'Transcoded WebM voice attachment to Ogg for STT'
-    );
-    return {
-      attachment: {
-        ...attachment,
-        contentType: CONTENT_TYPES.AUDIO_OGG,
-        name: withAudioExtension(attachment.name, '.ogg'),
-      },
-      audioBuffer: toArrayBuffer(transcoded),
-    };
-  } catch (error) {
-    logger.warn(
-      { err: error, declaredContentType: attachment.contentType },
-      'WebM-to-Ogg transcode failed; sending the relabeled WebM to STT'
-    );
-    return { attachment: relabeled, audioBuffer };
-  }
 }
 
 /**
@@ -552,16 +494,19 @@ export async function transcribeAudio(
   attachment: AttachmentMetadata,
   opts: SttDispatch,
   prefetched?: ArrayBuffer,
-  quotaContext?: VoiceEngineSttQuotaContext
+  quotaContext?: VoiceEngineSttQuotaContext,
+  options?: { bypassCache?: boolean }
 ): Promise<TranscribeAudioResult> {
-  const cached = await lookupCachedTranscript(attachment);
-  if (cached !== null) {
-    // Cache stores text only — original provider isn't recorded, so omit
-    // attribution rather than re-claim it as the currently-resolved provider.
-    // Naming Mistral in the transcript attribution over a cached voice-engine
-    // transcript would be the exact misattribution this fix is designed to
-    // prevent.
-    return { text: cached };
+  if (options?.bypassCache !== true) {
+    const cached = await lookupCachedTranscript(attachment);
+    if (cached !== null) {
+      // Cache stores text only — original provider isn't recorded, so omit
+      // attribution rather than re-claim it as the currently-resolved provider.
+      // Naming Mistral in the transcript attribution over a cached voice-engine
+      // transcript would be the exact misattribution this fix is designed to
+      // prevent.
+      return { text: cached };
+    }
   }
 
   // Free voice-engine requests fail fast before downloading audio or waking
@@ -593,12 +538,17 @@ export async function transcribeAudio(
   }
 
   // Fallback / `provider === 'voice-engine'` — try voice-engine.
-  const voiceEngineText = await transcribeWithVoiceEngine(
+  const voiceEngineOutcome = await transcribeWithVoiceEngine(
     prepared.attachment,
     prepared.audioBuffer
   );
-  if (voiceEngineText !== null) {
-    return { text: voiceEngineText, actualProvider: STT_FALLBACK_LABEL };
+  if (voiceEngineOutcome !== null) {
+    return {
+      text: voiceEngineOutcome.text,
+      actualProvider: STT_FALLBACK_LABEL,
+      sttEngine: voiceEngineOutcome.engine,
+      sttVersion: voiceEngineOutcome.version,
+    };
   }
 
   // No STT provider produced text — surface the issue. voice-engine doesn't

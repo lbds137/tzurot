@@ -28,6 +28,8 @@ const VOICE_DELETE_TIMEOUT_MS = 10_000;
 
 export interface TranscriptionResult {
   text: string;
+  engine?: string;
+  version?: string;
 }
 
 export interface SynthesisResult {

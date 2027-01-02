@@ -52,6 +52,10 @@ export interface ProcessedAttachment {
    * audio render, which skips the voice-transcript wrapper for it.
    */
   processingFailed?: boolean;
+  /** Internal STT engine identifier for audio attachments (not user-visible). */
+  sttEngine?: string;
+  /** Internal STT engine/model version identifier for audio attachments (not user-visible). */
+  sttVersion?: string;
 }
 
 /**
@@ -202,6 +206,8 @@ async function transcribeAudioAttachment(
       description: transcribed.text,
       originalUrl: attachment.url,
       metadata: attachment,
+      ...(transcribed.sttEngine !== undefined ? { sttEngine: transcribed.sttEngine } : {}),
+      ...(transcribed.sttVersion !== undefined ? { sttVersion: transcribed.sttVersion } : {}),
     },
   };
 }

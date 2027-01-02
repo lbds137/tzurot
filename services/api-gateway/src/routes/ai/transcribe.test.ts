@@ -5,6 +5,20 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import express, { type Express } from 'express';
 import request from 'supertest';
+
+const { mockUpdateStoredVoiceTranscripts } = vi.hoisted(() => ({
+  mockUpdateStoredVoiceTranscripts: vi
+    .fn()
+    .mockResolvedValue({ updatedCount: 0, updatedRowIds: [] }),
+}));
+vi.mock('@tzurot/conversation-history', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tzurot/conversation-history')>();
+  return {
+    ...actual,
+    updateStoredVoiceTranscripts: mockUpdateStoredVoiceTranscripts,
+  };
+});
+
 import { handleAiTranscribe } from './transcribe.js';
 import type { Queue, QueueEvents, Job } from 'bullmq';
 import type { PrismaClient } from '@tzurot/common-types/services/prisma';
@@ -219,6 +233,35 @@ describe('POST /api/internal/ai/transcribe', () => {
 
     const falseJobData = aiQueue.add.mock.calls[0][1] as Record<string, unknown>;
     expect(falseJobData).not.toHaveProperty('enforceQuota');
+  });
+
+  it('forwards bypassCache: true into jobData and omits it when absent or false', async () => {
+    const audio = [{ url: 'https://example.com/audio.ogg', contentType: 'audio/ogg' }];
+    aiQueue.add.mockResolvedValue({ id: 'audio-req-bypass' } as Job);
+
+    await request(app)
+      .post('/transcribe')
+      .send({ attachments: audio, userId: '123456789', bypassCache: true });
+
+    expect(aiQueue.add).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ bypassCache: true }),
+      expect.any(Object)
+    );
+
+    aiQueue.add.mockClear();
+    await request(app).post('/transcribe').send({ attachments: audio, userId: '123456789' });
+
+    const omittedJobData = aiQueue.add.mock.calls[0][1] as Record<string, unknown>;
+    expect(omittedJobData).not.toHaveProperty('bypassCache');
+
+    aiQueue.add.mockClear();
+    await request(app)
+      .post('/transcribe')
+      .send({ attachments: audio, userId: '123456789', bypassCache: false });
+
+    const falseJobData = aiQueue.add.mock.calls[0][1] as Record<string, unknown>;
+    expect(falseJobData).not.toHaveProperty('bypassCache');
   });
 
   describe('?wait=true → footerStyle resolution', () => {
@@ -507,6 +550,114 @@ describe('POST /api/internal/ai/transcribe', () => {
 
       expect(response.status).toBe(200);
       expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('?wait=true → targetMessageId stored-transcript update', () => {
+    const audioAttachments = [
+      { url: 'https://example.com/audio.ogg', contentType: 'audio/ogg', name: 'audio.ogg' },
+    ];
+
+    const queueWithResult = (result: Record<string, unknown>) => {
+      const job = {
+        id: 'audio-req-rerun',
+        waitUntilFinished: vi.fn().mockResolvedValue(result),
+        remove: vi.fn().mockResolvedValue(undefined),
+      } as unknown as Job;
+      aiQueue.add.mockResolvedValue(job);
+      return job;
+    };
+
+    it('updates stored voice transcripts with stt metadata when targetMessageId is set and transcription succeeds', async () => {
+      queueWithResult({
+        requestId: 'req-rerun-1',
+        success: true,
+        content: 'Fresh rerun words',
+        provider: 'voice-engine',
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      });
+
+      const response = await request(app).post('/transcribe?wait=true').send({
+        attachments: audioAttachments,
+        userId: '111222333',
+        channelId: 'chan-500',
+        bypassCache: true,
+        targetMessageId: 'target-msg-777',
+      });
+
+      expect(response.status).toBe(200);
+      expect(mockUpdateStoredVoiceTranscripts).toHaveBeenCalledWith(prisma, {
+        discordMessageId: 'target-msg-777',
+        channelId: 'chan-500',
+        transcript: 'Fresh rerun words',
+        stt: {
+          engine: 'parakeet-cpp',
+          version: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+          transcribedAt: expect.any(String),
+        },
+      });
+    });
+
+    it('does not update DB when targetMessageId is omitted', async () => {
+      queueWithResult({
+        requestId: 'req-rerun-no-target',
+        success: true,
+        content: 'Auto transcript',
+        provider: 'voice-engine',
+        sttEngine: 'nemo',
+        sttVersion: 'nvidia/parakeet-tdt-0.6b-v3',
+      });
+
+      const response = await request(app).post('/transcribe?wait=true').send({
+        attachments: audioAttachments,
+        userId: '111222333',
+        channelId: 'chan-500',
+      });
+
+      expect(response.status).toBe(200);
+      expect(mockUpdateStoredVoiceTranscripts).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['failed job', { requestId: 'r1', success: false, error: 'timeout', content: 'partial' }],
+      ['empty transcript', { requestId: 'r2', success: true, content: '' }],
+      ['whitespace transcript', { requestId: 'r3', success: true, content: '   \n\t  ' }],
+      ['missing content', { requestId: 'r4', success: true }],
+    ])('does not update DB on %s', async (_label, jobResult) => {
+      queueWithResult(jobResult);
+
+      const response = await request(app).post('/transcribe?wait=true').send({
+        attachments: audioAttachments,
+        userId: '111222333',
+        channelId: 'chan-500',
+        targetMessageId: 'target-msg-777',
+      });
+
+      expect(response.status).toBe(200);
+      expect(mockUpdateStoredVoiceTranscripts).not.toHaveBeenCalled();
+    });
+
+    it('logs and returns 200 when updateStoredVoiceTranscripts throws (non-fatal)', async () => {
+      queueWithResult({
+        requestId: 'req-rerun-db-err',
+        success: true,
+        content: 'Still return this transcript',
+        provider: 'mistral',
+        sttEngine: 'mistral',
+        sttVersion: 'voxtral-mini-latest',
+      });
+      mockUpdateStoredVoiceTranscripts.mockRejectedValueOnce(new Error('db transient'));
+
+      const response = await request(app).post('/transcribe?wait=true').send({
+        attachments: audioAttachments,
+        userId: '111222333',
+        channelId: 'chan-500',
+        targetMessageId: 'target-msg-777',
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.result.content).toBe('Still return this transcript');
     });
   });
 });

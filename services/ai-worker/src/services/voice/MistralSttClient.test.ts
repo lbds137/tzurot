@@ -67,12 +67,28 @@ const baseOpts = {
 };
 
 describe('mistralTranscribeAudio', () => {
-  it('returns the text on a 200 with valid shape', async () => {
+  it('returns the text and resolved modelId on a 200 with valid shape', async () => {
     mockFetch.mockResolvedValue(jsonResponse(200, { text: 'Hello, this is a test.' }));
 
     const result = await mistralTranscribeAudio(baseOpts);
 
-    expect(result.text).toBe('Hello, this is a test.');
+    expect(result).toEqual({
+      text: 'Hello, this is a test.',
+      modelId: 'voxtral-mini-latest',
+    });
+  });
+
+  it('prefers the response model field when returned by Mistral', async () => {
+    mockFetch.mockResolvedValue(
+      jsonResponse(200, { text: 'Pinned model reply', model: 'voxtral-mini-26-02' })
+    );
+
+    const result = await mistralTranscribeAudio(baseOpts);
+
+    expect(result).toEqual({
+      text: 'Pinned model reply',
+      modelId: 'voxtral-mini-26-02',
+    });
   });
 
   it('POSTs to /v1/audio/transcriptions with Bearer auth and multipart body', async () => {

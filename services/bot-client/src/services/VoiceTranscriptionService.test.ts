@@ -2041,6 +2041,38 @@ describe('VoiceTranscriptionService', () => {
       expect(human.reply).toHaveBeenCalledTimes(1);
       expect(botAudio.reply).not.toHaveBeenCalled();
     });
+
+    it('returns sttEngine and sttVersion on the result without rendering them in the Discord reply', async () => {
+      const message = createMockMessage({
+        id: '7010',
+        channelId: 'chan-stt-meta',
+        createdTimestamp: 1_000,
+        attachments: [
+          { url: 'https://cdn.discord.com/voice/meta.ogg', contentType: 'audio/ogg', duration: 3 },
+        ],
+      });
+      vi.mocked(transcribe).mockResolvedValueOnce({
+        content: 'hello with metadata',
+        provider: 'voice-engine',
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+        footerStyle: 'compact',
+      });
+
+      const result = await service.transcribe(message, false, false);
+
+      expect(result).toEqual({
+        transcript: 'hello with metadata',
+        continueToPersonalityHandler: false,
+        sttEngine: 'parakeet-cpp',
+        sttVersion: 'parakeet.cpp-v0.6.1/tdt-0.6b-v3-q8_0',
+      });
+      const replyContent = (message.reply as ReturnType<typeof vi.fn>).mock.calls[0][0]
+        .content as string;
+      expect(replyContent).toContain('hello with metadata');
+      expect(replyContent).not.toContain('parakeet-cpp');
+      expect(replyContent).not.toContain('tdt-0.6b-v3-q8_0');
+    });
   });
 });
 

@@ -201,6 +201,10 @@ interface VoiceTranscriptionResult {
   transcript: string;
   /** Whether the message also targets a personality (mention/reply) */
   continueToPersonalityHandler: boolean;
+  /** Internal STT engine identifier (not user-visible). */
+  sttEngine?: string;
+  /** Internal STT engine/model version identifier (not user-visible). */
+  sttVersion?: string;
 }
 
 /**
@@ -314,6 +318,8 @@ export class VoiceTranscriptionService {
       return {
         transcript: response.content,
         continueToPersonalityHandler,
+        ...(response.sttEngine !== undefined ? { sttEngine: response.sttEngine } : {}),
+        ...(response.sttVersion !== undefined ? { sttVersion: response.sttVersion } : {}),
       };
     } catch (error) {
       await stopIndicators();

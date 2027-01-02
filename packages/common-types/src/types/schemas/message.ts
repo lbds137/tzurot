@@ -320,6 +320,13 @@ export const proxyRepostDeferralSchema = z.object({
 });
 export type ProxyRepostDeferral = z.infer<typeof proxyRepostDeferralSchema>;
 
+export const sttTranscriptionMetadataSchema = z.object({
+  engine: z.string().min(1),
+  version: z.string().min(1),
+  transcribedAt: z.string().datetime(),
+});
+export type SttTranscriptionMetadata = z.infer<typeof sttTranscriptionMetadataSchema>;
+
 export const messageMetadataSchema = z.object({
   // Referenced messages (replies, message links) - snapshot at time of message
   referencedMessages: z.array(storedReferencedMessageSchema).optional(),
@@ -381,6 +388,8 @@ export const messageMetadataSchema = z.object({
    * dropping sibling keys such as `incognito`.
    */
   proxyRepostDeferral: proxyRepostDeferralSchema.optional().catch(undefined),
+  /** Internal STT engine/version metadata for the latest transcript written to this row. Not user-visible. */
+  voiceTranscription: sttTranscriptionMetadataSchema.optional().catch(undefined),
   // Future expansion: sentiment, mood, topic tags, etc.
 });
 

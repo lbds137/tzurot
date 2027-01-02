@@ -206,6 +206,8 @@ STT_CHUNK_WINDOW_SEC: float = 60.0
 STT_CHUNK_OVERLAP_SEC: float = 2.0
 # STT engine: "nemo" (in-process) or "parakeet-cpp" (CLI per piece, NeMo never loaded).
 STT_BACKEND: str = os.environ.get("STT_BACKEND", "nemo")
+# NeMo STT model identifier (used both to load the model and to report version metadata).
+NEMO_STT_MODEL_NAME: str = "nvidia/parakeet-tdt-0.6b-v3"
 # parakeet-cpp only: longest piece one CLI run gets. Measured peak RSS grows with
 # length (15/30/60/87/120 s: 1,035/1,157/1,427/1,727/2,148 MB).
 STT_CPP_SPLIT_THRESHOLD_SEC: float = 60.0
@@ -459,7 +461,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         import nemo.collections.asr as nemo_asr
 
         _reroute_third_party_stream_loggers()
-        asr_model = nemo_asr.models.ASRModel.from_pretrained(model_name="nvidia/parakeet-tdt-0.6b-v3")
+        asr_model = nemo_asr.models.ASRModel.from_pretrained(model_name=NEMO_STT_MODEL_NAME)
         asr_model = asr_model.cpu()
         asr_model.eval()
         models["asr"] = asr_model
@@ -851,6 +853,15 @@ async def _run_asr(
     return text
 
 
+def _stt_engine_metadata() -> tuple[str, str]:
+    """Return `(engine, version)` for the active STT backend."""
+    if STT_BACKEND == "parakeet-cpp":
+        from parakeet_backend import PARAKEET_CPP_ENGINE_NAME, PARAKEET_CPP_ENGINE_VERSION
+
+        return (PARAKEET_CPP_ENGINE_NAME, PARAKEET_CPP_ENGINE_VERSION)
+    return ("nemo", NEMO_STT_MODEL_NAME)
+
+
 # ---------------------------------------------------------------------------
 # STT Endpoint
 # ---------------------------------------------------------------------------
@@ -861,7 +872,7 @@ async def transcribe(file: UploadFile = File(...)) -> dict[str, str]:
 
     Accepts: WAV, FLAC, OGG, MP3
     Undecodable bytes (the codec can't be read) return 415.
-    Returns: { "text": "Properly punctuated transcription." }
+    Returns: { "text": "Properly punctuated transcription.", "engine": "...", "version": "..." }
     """
     asr_model = models.get("asr")
     # parakeet-cpp has no model object; its startup config lands in models["parakeet_cpp"].
@@ -921,7 +932,8 @@ async def transcribe(file: UploadFile = File(...)) -> dict[str, str]:
         del audio_bytes, audio_array
         gc.collect()
 
-        return {"text": text}
+        engine, version = _stt_engine_metadata()
+        return {"text": text, "engine": engine, "version": version}
 
     except HTTPException:
         raise
