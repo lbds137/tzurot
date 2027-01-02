@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import itertools
+import json
 import logging
 import os
 import subprocess
@@ -27,8 +28,33 @@ SR = 16000
 _FILES = {"file": ("a.wav", b"\x00" * 64, "audio/wav")}
 
 
-def _done(stdout: bytes = b"piece\n", returncode: int = 0, stderr: bytes = b"") -> subprocess.CompletedProcess[bytes]:
+def _cli_json(words: list[tuple[str, float, float]], text: str | None = None) -> bytes:
+    joined = " ".join(w for w, _, _ in words) if text is None else text
+    payload = {
+        "text": joined,
+        "frame_sec": 0.08,
+        "words": [{"w": w, "start": s, "end": e, "conf": 0.9} for w, s, e in words],
+        "tokens": [],
+    }
+    return json.dumps(payload).encode()
+
+
+# Default fake word spans the full 60s max piece length so multi-piece tests with
+# constant-amplitude audio do not trigger unintended tail gap retries.
+_DEFAULT_PIECE_STDOUT = _cli_json([("piece", 0.0, 60.0)])
+
+
+def _done(
+    stdout: bytes = _DEFAULT_PIECE_STDOUT,
+    returncode: int = 0,
+    stderr: bytes = b"",
+) -> subprocess.CompletedProcess[bytes]:
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+def _wav_frames(wav_bytes: bytes) -> int:
+    with wave.open(io.BytesIO(wav_bytes)) as wav:
+        return int(wav.getnframes())
 
 
 def _script(path: Path, body: str) -> str:
@@ -37,10 +63,14 @@ def _script(path: Path, body: str) -> str:
     return str(path)
 
 
-def _set_audio(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+def _set_audio_array(monkeypatch: pytest.MonkeyPatch, audio: np.ndarray[Any, np.dtype[np.floating[Any]]]) -> None:
     librosa = MagicMock()
-    librosa.load.return_value = (np.full(int(seconds * SR), 0.5, dtype=np.float32), SR)
+    librosa.load.return_value = (audio, SR)
     monkeypatch.setattr(server, "librosa", librosa)
+
+
+def _set_audio(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    _set_audio_array(monkeypatch, np.full(int(seconds * SR), 0.5, dtype=np.float32))
 
 
 @pytest.fixture()
@@ -107,10 +137,19 @@ async def test_cpp_backend_never_imports_nemo(
 async def test_join_skips_empty_pieces(
     client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _set_audio(monkeypatch, 130)
-    run.side_effect = [_done(b"one\n"), _done(b"  \n"), _done(b"three\n")]
+    audio = np.full(130 * SR, 0.5, dtype=np.float32)
+    # Piece 2 spans [45.2s, 90.4s); zeroing [45.0s, 90.6s) keeps the pause cuts
+    # at 45.2s and 90.4s and leaves piece 2 silent so no gap retry runs.
+    audio[45 * SR : round(90.6 * SR)] = 0.0
+    _set_audio_array(monkeypatch, audio)
+    run.side_effect = [
+        _done(_cli_json([("one", 0.0, 60.0)])),
+        _done(_cli_json([], text="  ")),
+        _done(_cli_json([("three", 0.0, 60.0)])),
+    ]
     async with server.lifespan(server.app):
         assert (await _post(client)).json() == {"text": "one three"}
+    assert run.call_count == 3
 
 
 async def test_duration_cap_applies_before_the_cli(
@@ -147,7 +186,7 @@ async def test_cli_is_run_as_argv_with_no_shell(client: httpx.AsyncClient, cpp: 
         await _post(client)
 
     argv = [cpp["PARAKEET_CPP_BIN"], "transcribe", "--model", cpp["PARAKEET_CPP_MODEL"]]
-    assert run.call_args.args == ([*argv, "--input", "-", "--threads", "4"],)
+    assert run.call_args.args == ([*argv, "--input", "-", "--threads", "4", "--json", "--timestamps"],)
     assert set(run.call_args.kwargs) == {"input", "capture_output", "timeout"}
     assert run.call_args.kwargs["timeout"] == 120
 
@@ -159,16 +198,40 @@ async def test_cli_is_run_as_argv_with_no_shell(client: httpx.AsyncClient, cpp: 
         _done(b"x" * (parakeet_backend.CLI_MAX_STDOUT_BYTES + 1)),
         _done(b"\xff\xfe"),
         subprocess.TimeoutExpired("parakeet-cli", 120),
+        _done(b"{bad SECRET_TRANSCRIPT"),
+        _done(b'{"text":"SECRET_TRANSCRIPT"}'),
+        _done(b'{"text":"SECRET_TRANSCRIPT","words":[{"w":"SECRET_TRANSCRIPT","start":"bad","end":1.0}]}'),
     ],
-    ids=["nonzero-exit", "oversize-stdout", "undecodable", "timeout"],
+    ids=[
+        "nonzero-exit",
+        "oversize-stdout",
+        "undecodable",
+        "timeout",
+        "malformed-json",
+        "missing-words",
+        "non-numeric-start",
+    ],
 )
 async def test_cli_failure_fails_only_that_request(
-    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, failure: Any
+    client: httpx.AsyncClient,
+    cpp: dict[str, str],
+    run: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: Any,
 ) -> None:
-    run.side_effect = [failure, _done(b"fine")]
-    async with server.lifespan(server.app):
-        assert (await _post(client)).status_code == 500
-        assert (await _post(client)).json() == {"text": "fine"}
+    monkeypatch.setattr(logging.getLogger("voice-engine"), "propagate", True)
+    run.side_effect = [failure, _done(_cli_json([("fine", 0.0, 0.5)]))]
+    with caplog.at_level(logging.ERROR, logger="voice-engine"):
+        async with server.lifespan(server.app):
+            failed = await _post(client)
+            assert failed.status_code == 500
+            assert "SECRET_TRANSCRIPT" not in failed.text
+            assert (await _post(client)).json() == {"text": "fine"}
+    assert "SECRET_TRANSCRIPT" not in caplog.text
+    for record in caplog.records:
+        if record.exc_info and record.exc_info[1] is not None:
+            assert "SECRET_TRANSCRIPT" not in str(record.exc_info[1])
 
 
 def test_timeout_kills_the_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -231,12 +294,15 @@ async def test_concurrent_requests_alternate_per_piece(
     monkeypatch.setattr(server, "librosa", librosa)
     events: list[str] = []
 
-    def piece(_config: object, wav: bytes) -> str:
+    def piece(_config: object, wav: bytes) -> parakeet_backend.PieceTranscript:
         tag = _piece_tag(wav)
         events.append(f"start {tag}")
         time.sleep(0.2)
         events.append(f"finish {tag}")
-        return "piece"
+        return parakeet_backend.PieceTranscript(
+            text="piece",
+            words=(parakeet_backend.TimedWord("piece", 0.0, 60.0),),
+        )
 
     monkeypatch.setattr(parakeet_backend, "transcribe_piece", piece)
     async with server.lifespan(server.app):
@@ -257,11 +323,14 @@ async def test_cancelled_request_keeps_lock_until_orphan_child_exits(
 ) -> None:
     events: list[str] = []
 
-    def piece(_config: object, _wav: bytes) -> str:
+    def piece(_config: object, _wav: bytes) -> parakeet_backend.PieceTranscript:
         events.append("start")
         time.sleep(0.4)
         events.append("finish")
-        return "piece"
+        return parakeet_backend.PieceTranscript(
+            text="piece",
+            words=(parakeet_backend.TimedWord("piece", 0.0, 0.5),),
+        )
 
     monkeypatch.setattr(parakeet_backend, "transcribe_piece", piece)
     async with server.lifespan(server.app):
@@ -343,3 +412,285 @@ async def test_health_default_shape_is_unchanged(client: httpx.AsyncClient, mock
     body = (await client.get("/health")).json()
 
     assert set(body) == {"status", "asr_loaded", "tts_loaded", "voices_loaded"}
+
+
+async def test_gap_retry_recovers_middle_loud_hole(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_audio(monkeypatch, 10)
+    run.side_effect = [
+        _done(_cli_json([("hello", 0.5, 1.5), ("world", 6.0, 9.5)])),
+        _done(_cli_json([("missing", 0.5, 1.5), ("middle", 2.0, 3.0)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    # Retry covers [gap_start - 0.2, gap_end] = [1.3, 6.0] -> 4.7 s.
+    assert _wav_frames(run.call_args_list[1].kwargs["input"]) == round(4.7 * SR)
+    assert response.json() == {"text": "hello missing middle world"}
+
+
+async def test_gap_retry_recovers_head_loud_hole_clamped_at_zero(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_audio(monkeypatch, 8)
+    run.side_effect = [
+        _done(_cli_json([("after", 4.0, 7.5)])),
+        _done(_cli_json([("before", 0.0, 1.0), ("it", 1.5, 2.5)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    assert _wav_frames(run.call_args_list[1].kwargs["input"]) == 4 * SR
+    assert response.json() == {"text": "before it after"}
+
+
+async def test_gap_retry_recovers_tail_loud_hole(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_audio(monkeypatch, 8)
+    run.side_effect = [
+        _done(_cli_json([("start", 0.5, 3.0)])),
+        _done(_cli_json([("ending", 0.5, 1.5), ("words", 2.0, 3.0)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    # Retry covers [3.0 - 0.2, 8.0] = [2.8, 8.0] -> 5.2 s.
+    assert _wav_frames(run.call_args_list[1].kwargs["input"]) == round(5.2 * SR)
+    assert response.json() == {"text": "start ending words"}
+
+
+async def test_gap_retry_recovers_loud_piece_with_empty_words(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_audio(monkeypatch, 4)
+    run.side_effect = [
+        _done(_cli_json([], text="")),
+        _done(_cli_json([("recovered", 0.5, 1.5), ("speech", 2.0, 3.0)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    assert _wav_frames(run.call_args_list[1].kwargs["input"]) == 4 * SR
+    assert response.json() == {"text": "recovered speech"}
+
+
+async def test_gap_retry_skips_silent_hole(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    audio = np.full(10 * SR, 0.5, dtype=np.float32)
+    audio[2 * SR : 6 * SR] = 0.0
+    _set_audio_array(monkeypatch, audio)
+    run.side_effect = [
+        _done(_cli_json([("hello", 0.5, 2.0), ("world", 6.0, 9.5)], text="Hello, world.")),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 1
+    assert response.json() == {"text": "Hello, world."}
+
+
+async def test_gap_retry_skips_short_loud_gap(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_audio(monkeypatch, 8)
+    run.side_effect = [
+        _done(_cli_json([("first", 0.5, 2.0), ("second", 4.5, 7.5)], text="First, second.")),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 1
+    assert response.json() == {"text": "First, second."}
+
+
+async def test_gap_retry_skips_sparse_loud_burst_in_gap(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    audio = np.full(10 * SR, 0.5, dtype=np.float32)
+    # 4.0 s gap [2.0, 6.0] with only 1.0 s of loud audio [3.0, 4.0] (< GAP_LOUD_MIN_SEC).
+    audio[2 * SR : 3 * SR] = 0.0
+    audio[4 * SR : 6 * SR] = 0.0
+    _set_audio_array(monkeypatch, audio)
+    run.side_effect = [
+        _done(_cli_json([("before", 0.5, 2.0), ("after", 6.0, 9.5)], text="Before, after.")),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 1
+    assert response.json() == {"text": "Before, after."}
+
+
+async def test_gap_retry_empty_result_warns_without_transcript_text(
+    client: httpx.AsyncClient,
+    cpp: dict[str, str],
+    run: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_audio(monkeypatch, 10)
+    run.side_effect = [
+        _done(
+            _cli_json(
+                [("PRIVATE_ALPHA", 0.5, 1.5), ("PRIVATE_OMEGA", 6.0, 9.5)],
+                text="PRIVATE_ALPHA PRIVATE_OMEGA",
+            )
+        ),
+        _done(_cli_json([], text="")),
+    ]
+    monkeypatch.setattr(logging.getLogger("voice-engine"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="voice-engine"):
+        async with server.lifespan(server.app):
+            response = await _post(client)
+
+    assert run.call_count == 2
+    assert response.json() == {"text": "PRIVATE_ALPHA PRIVATE_OMEGA"}
+    warning = next(
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and r.getMessage() == "parakeet-cpp gap retry returned no words"
+    )
+    assert getattr(warning, "piece", None) == 1
+    assert getattr(warning, "gap_sec", None) == 4.5
+    for record in caplog.records:
+        assert "PRIVATE_ALPHA" not in record.getMessage()
+        assert "PRIVATE_OMEGA" not in record.getMessage()
+        assert "PRIVATE_ALPHA" not in repr(record.__dict__)
+        assert "PRIVATE_OMEGA" not in repr(record.__dict__)
+
+
+async def test_gap_retry_logs_summary_and_transcribed_metrics_without_text(
+    client: httpx.AsyncClient,
+    cpp: dict[str, str],
+    run: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _set_audio(monkeypatch, 10)
+    run.side_effect = [
+        _done(_cli_json([("SECRET_ONE", 0.5, 1.5), ("SECRET_THREE", 6.0, 9.5)])),
+        _done(_cli_json([("SECRET_TWO", 1.0, 2.0)])),
+    ]
+    monkeypatch.setattr(logging.getLogger("voice-engine"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="voice-engine"):
+        async with server.lifespan(server.app):
+            response = await _post(client)
+
+    assert response.json() == {"text": "SECRET_ONE SECRET_TWO SECRET_THREE"}
+    summary = next(r for r in caplog.records if r.getMessage() == "parakeet-cpp retried speech gaps")
+    assert summary.levelno == logging.INFO
+    assert getattr(summary, "retries", None) == 1
+    assert getattr(summary, "gap_sec", None) == 4.5
+
+    transcribed = next(r for r in caplog.records if r.getMessage() == "Transcribed audio")
+    assert getattr(transcribed, "gap_retries", None) == 1
+    assert getattr(transcribed, "gap_retry_sec", None) == 4.5
+
+    for record in caplog.records:
+        for secret in ("SECRET_ONE", "SECRET_TWO", "SECRET_THREE"):
+            assert secret not in record.getMessage()
+            assert secret not in repr(record.__dict__)
+
+
+async def test_gap_retry_never_loops_on_partial_recovery(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_audio(monkeypatch, 12)
+    run.side_effect = [
+        _done(_cli_json([("start", 0.5, 1.5), ("end", 10.0, 11.5)])),
+        # Partial recovery leaves a 7.7 s loud gap [2.3, 10.0]; must not retry again.
+        _done(_cli_json([("partial", 0.5, 1.0)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    assert response.json() == {"text": "start partial end"}
+
+
+async def test_gap_retry_deduplicates_preroll_overlap(
+    client: httpx.AsyncClient, cpp: dict[str, str], run: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Direct unit check of pre-roll boundary behavior.
+    words = [
+        parakeet_backend.TimedWord("dup_before", 0.0, 0.15),
+        parakeet_backend.TimedWord("dup_exact", 0.0, 0.2),
+        parakeet_backend.TimedWord("crossing", 0.1, 0.35),
+        parakeet_backend.TimedWord("inside", 0.5, 1.0),
+    ]
+    shifted = parakeet_backend.offset_retry_words(words, retry_start=1.8, gap_start=2.0)
+    assert [w.word for w in shifted] == ["crossing", "inside"]
+    assert shifted[0].start == pytest.approx(1.9)
+    assert shifted[0].end == pytest.approx(2.15)
+    assert shifted[1].start == pytest.approx(2.3)
+    assert shifted[1].end == pytest.approx(2.8)
+
+    # gap_start == 0.0 keeps all words including zero-length words at 0.0.
+    zero_shifted = parakeet_backend.offset_retry_words(
+        [parakeet_backend.TimedWord("zero", 0.0, 0.0)], retry_start=0.0, gap_start=0.0
+    )
+    assert zero_shifted == [parakeet_backend.TimedWord("zero", 0.0, 0.0)]
+
+    # End-to-end check: pre-roll duplicate of "hello" is dropped while crossing word is kept.
+    _set_audio(monkeypatch, 10)
+    run.side_effect = [
+        _done(_cli_json([("hello", 0.5, 2.0), ("world", 6.0, 9.5)])),
+        _done(_cli_json([("hello", 0.0, 0.2), ("bridge", 0.1, 0.35), ("middle", 1.0, 2.0)])),
+    ]
+    async with server.lifespan(server.app):
+        response = await _post(client)
+
+    assert run.call_count == 2
+    assert response.json() == {"text": "hello bridge middle world"}
+
+
+@pytest.mark.parametrize(
+    "raw_stdout",
+    [
+        "{bad SECRET_PAYLOAD",
+        "[]",
+        '{"text":"SECRET_PAYLOAD"}',
+        '{"text":123,"words":[]}',
+        '{"text":"SECRET_PAYLOAD","words":["not-a-dict"]}',
+        '{"text":"SECRET_PAYLOAD","words":[{"w":123,"start":0.0,"end":1.0}]}',
+        '{"text":"SECRET_PAYLOAD","words":[{"w":"SECRET_PAYLOAD","start":true,"end":1.0}]}',
+        '{"text":"SECRET_PAYLOAD","words":[{"w":"SECRET_PAYLOAD","start":0.0,"end":false}]}',
+        '{"text":"SECRET_PAYLOAD","words":[{"w":"SECRET_PAYLOAD","start":-0.1,"end":1.0}]}',
+        '{"text":"SECRET_PAYLOAD","words":[{"w":"SECRET_PAYLOAD","start":NaN,"end":1.0}]}',
+        '{"text":"SECRET_PAYLOAD","words":[{"w":"SECRET_PAYLOAD","start":0.0,"end":Infinity}]}',
+    ],
+)
+def test_parse_cli_json_rejects_malformed_payloads_without_leaking_text(raw_stdout: str) -> None:
+    with pytest.raises(RuntimeError) as caught:
+        parakeet_backend.parse_cli_json(raw_stdout)
+
+    assert "SECRET_PAYLOAD" not in str(caught.value)
+
+
+def test_parse_cli_json_normalizes_words() -> None:
+    raw = json.dumps(
+        {
+            "text": "  later earlier  ",
+            "words": [
+                {"w": " later ", "start": 2.0, "end": 1.5},
+                {"w": "   ", "start": 1.0, "end": 1.2},
+                {"w": "earlier", "start": 0.5, "end": 0.9},
+            ],
+        }
+    )
+    parsed = parakeet_backend.parse_cli_json(raw)
+
+    assert parsed == parakeet_backend.PieceTranscript(
+        text="later earlier",
+        words=(
+            parakeet_backend.TimedWord("earlier", 0.5, 0.9),
+            parakeet_backend.TimedWord("later", 2.0, 2.0),
+        ),
+    )

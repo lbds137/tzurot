@@ -34,7 +34,7 @@ from pocket_tts import TTSModel
 # parakeet_backend is imported inside the parakeet-cpp branches only: the image
 # copies server.py alone, so a module-top import would fail there.
 if TYPE_CHECKING:
-    from parakeet_backend import ParakeetCppConfig
+    from parakeet_backend import ParakeetCppConfig, PieceTranscript, TimedWord
 
 # ---------------------------------------------------------------------------
 # Logging — JSON-structured for Railway log aggregation
@@ -695,16 +695,28 @@ async def _run_parakeet_cpp(
     audio_sec: float,
     loop: asyncio.AbstractEventLoop,
 ) -> str:
-    """Split at pauses, run the CLI once per piece off the event loop, space-join the texts."""
-    from parakeet_backend import encode_wav, spans, to_pcm16, transcribe_piece
+    """Split at pauses, run the CLI per piece (retrying loud speech gaps once), space-join the texts."""
+    from parakeet_backend import (
+        encode_wav,
+        find_speech_gaps,
+        merge_piece_words,
+        offset_retry_words,
+        retry_slice_bounds,
+        slice_pcm_window,
+        spans,
+        to_pcm16,
+        transcribe_piece,
+    )
 
     config: ParakeetCppConfig = models["parakeet_cpp"]
     started = time.monotonic()
     pcm = to_pcm16(audio_array)
     pieces = spans(pcm, STT_SAMPLE_RATE, STT_CPP_SPLIT_THRESHOLD_SEC)
     texts: list[str] = []
+    gap_retries = 0
+    gap_retry_sec = 0.0
 
-    def _release_when_done(fut: asyncio.Future[str]) -> None:
+    def _release_when_done(fut: asyncio.Future[PieceTranscript]) -> None:
         _parakeet_cpp_lock.release()
         if not fut.cancelled():
             # Belt-and-braces: after an outer cancel, shield resets the inner
@@ -712,9 +724,7 @@ async def _run_parakeet_cpp(
             # marks a failed orphan's error as retrieved.
             fut.exception()
 
-    for start, end in pieces:
-        # encode outside the lock: pure CPU, no child process
-        wav_bytes = encode_wav(pcm[start:end], STT_SAMPLE_RATE)
+    async def _call_cli(wav_bytes: bytes) -> PieceTranscript:
         await _parakeet_cpp_lock.acquire()
         try:
             fut = loop.run_in_executor(None, transcribe_piece, config, wav_bytes)
@@ -722,7 +732,39 @@ async def _run_parakeet_cpp(
             _parakeet_cpp_lock.release()
             raise
         fut.add_done_callback(_release_when_done)
-        texts.append(await asyncio.shield(fut))
+        return await asyncio.shield(fut)
+
+    for piece_index, (start, end) in enumerate(pieces, start=1):
+        piece_pcm = pcm[start:end]
+        piece_sec = len(piece_pcm) / STT_SAMPLE_RATE
+        # encode outside the lock: pure CPU, no child process
+        transcript = await _call_cli(encode_wav(piece_pcm, STT_SAMPLE_RATE))
+        gaps = find_speech_gaps(transcript.words, piece_pcm, STT_SAMPLE_RATE)
+        recovered: list[TimedWord] = []
+        for gap_start, gap_end in gaps:
+            retry_start, retry_end = retry_slice_bounds(gap_start, gap_end, piece_sec)
+            retry_pcm = slice_pcm_window(piece_pcm, STT_SAMPLE_RATE, retry_start, retry_end)
+            retry_wav = encode_wav(retry_pcm, STT_SAMPLE_RATE)
+            retry_transcript = await _call_cli(retry_wav)
+            gap_sec = gap_end - gap_start
+            gap_retries += 1
+            gap_retry_sec += gap_sec
+            shifted = offset_retry_words(retry_transcript.words, retry_start, gap_start)
+            if not shifted:
+                logger.warning(
+                    "parakeet-cpp gap retry returned no words",
+                    extra={"piece": piece_index, "gap_sec": round(gap_sec, 2)},
+                )
+            else:
+                recovered.extend(shifted)
+        texts.append(merge_piece_words(transcript, recovered))
+
+    if gap_retries > 0:
+        logger.info(
+            "parakeet-cpp retried speech gaps",
+            extra={"retries": gap_retries, "gap_sec": round(gap_retry_sec, 2)},
+        )
+
     text = " ".join(t for t in texts if t.strip())
     inference_sec = time.monotonic() - started
     logger.info(
@@ -735,6 +777,8 @@ async def _run_parakeet_cpp(
             "chunked": len(pieces) > 1,
             "chunks": len(pieces),
             "backend": STT_BACKEND,
+            "gap_retries": gap_retries,
+            "gap_retry_sec": round(gap_retry_sec, 2),
         },
     )
     return text
