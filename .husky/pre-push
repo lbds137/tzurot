@@ -33,11 +33,13 @@ printf '%s\n' "$PUSH_REFS" | .claude/hooks/cloud-results-push-gate.sh || exit 1
 # non-HEAD pushes targeting valid remote refs (e.g. release:publish and
 # release:finalize) are judged on what is pushed rather than HEAD alone.
 NON_DELETE_COUNT=0
+DELETE_COUNT=0
 TAG_REF_COUNT=0
 ALL_TAGS_MERGED=1
 ALL_REMOTE_BRANCHES_VALID=1
+ALL_REMOTE_BRANCHES_SCRATCH=1
 HAS_NON_HEAD_BRANCH=0
-HAS_UNMERGED_NON_ANCESTOR_TAG=0
+HAS_UNRESOLVABLE_REF=0
 HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
 HEAD_TREE=$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null || echo "")
 PUSHED_TREE_DIFFERS_FROM_HEAD=0
@@ -47,13 +49,20 @@ if [ -n "$PUSH_REFS" ]; then
     while read -r _ lsha rref rsha; do
         [ -n "${lsha:-}" ] || continue
         if echo "$lsha" | grep -qE '^0+$'; then
+            DELETE_COUNT=$((DELETE_COUNT + 1))
+            case "${rref:-}" in
+                refs/heads/scratch/?*) ;;
+                *) ALL_REMOTE_BRANCHES_SCRATCH=0 ;;
+            esac
             continue
         fi
         NON_DELETE_COUNT=$((NON_DELETE_COUNT + 1))
         case "${rref:-}" in
             refs/tags/?*)
+                ALL_REMOTE_BRANCHES_SCRATCH=0
                 TAG_REF_COUNT=$((TAG_REF_COUNT + 1))
                 TAG_COMMIT=$(git rev-parse -q --verify "${lsha}^{commit}" 2>/dev/null || echo "")
+                [ -n "$TAG_COMMIT" ] || HAS_UNRESOLVABLE_REF=1
                 TAG_MERGED=0
                 if [ -n "$TAG_COMMIT" ] \
                     && { git merge-base --is-ancestor "$TAG_COMMIT" origin/main 2>/dev/null \
@@ -67,7 +76,6 @@ if [ -n "$PUSH_REFS" ]; then
                     if [ -z "$HEAD_TREE" ] || [ -z "$REF_TREE" ] || [ "$REF_TREE" != "$HEAD_TREE" ]; then
                         UNMERGED_TAG_DIFFERS_FROM_HEAD=1
                         if [ -z "$TAG_COMMIT" ] || ! git merge-base --is-ancestor "$TAG_COMMIT" HEAD 2>/dev/null; then
-                            HAS_UNMERGED_NON_ANCESTOR_TAG=1
                             PUSHED_TREE_DIFFERS_FROM_HEAD=1
                         fi
                     fi
@@ -75,9 +83,15 @@ if [ -n "$PUSH_REFS" ]; then
                 ;;
             refs/heads/?*)
                 TARGET_BRANCH=${rref#refs/heads/}
+                if ! echo "$TARGET_BRANCH" | grep -q "^scratch/"; then
+                    ALL_REMOTE_BRANCHES_SCRATCH=0
+                fi
                 if [ "$TARGET_BRANCH" != "develop" ] && [ "$TARGET_BRANCH" != "main" ] \
                     && ! echo "$TARGET_BRANCH" | grep -qE "^(feat|fix|chore|refactor|docs|test|ci|build|perf|style|revert|debug|dependabot)/"; then
                     ALL_REMOTE_BRANCHES_VALID=0
+                fi
+                if ! git rev-parse -q --verify "${lsha}^{commit}" >/dev/null 2>&1; then
+                    HAS_UNRESOLVABLE_REF=1
                 fi
                 if [ "$lsha" != "$HEAD_SHA" ]; then
                     HAS_NON_HEAD_BRANCH=1
@@ -88,6 +102,7 @@ if [ -n "$PUSH_REFS" ]; then
                 fi
                 ;;
             *)
+                ALL_REMOTE_BRANCHES_SCRATCH=0
                 ALL_REMOTE_BRANCHES_VALID=0
                 ;;
         esac
@@ -111,21 +126,45 @@ if [ "$IS_TAG_ONLY" -eq 1 ] && [ "$ALL_TAGS_MERGED" -eq 1 ]; then
     exit 0
 fi
 
-# 1. Validate branch name (skip for main/develop/scratch, tag-only pushes, and
-# detached-HEAD or non-HEAD pushes targeting valid remote branch refs)
+# 1. Validate branch name (skip for main/develop/scratch, tag-only pushes,
+# delete-only pushes, and detached-HEAD or non-HEAD pushes targeting valid
+# remote branch refs). When git passes PUSH_REFS on stdin, judge the pushed
+# remote ref(s) too so a scratch/* or valid local branch cannot push to an
+# invalid or non-scratch remote ref unchecked.
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$IS_TAG_ONLY" -eq 1 ]; then
     echo "${YELLOW}Tag-only push detected - skipping branch-name check${NC}"
-elif [ "$NON_DELETE_COUNT" -gt 0 ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ]; }; then
+elif [ "$NON_DELETE_COUNT" -eq 0 ] && [ "$DELETE_COUNT" -gt 0 ]; then
+    echo "${YELLOW}Delete-only push detected - skipping branch-name check${NC}"
+elif [ "$NON_DELETE_COUNT" -gt 0 ]; then
+    # Allow scratch/ skip ONLY when BOTH checked-out branch and every pushed
+    # remote ref are scratch/* and match HEAD (no non-scratch smuggling).
+    if echo "$BRANCH" | grep -q "^scratch/" \
+        && [ "$ALL_REMOTE_BRANCHES_SCRATCH" -eq 1 ] \
+        && [ "$HAS_NON_HEAD_BRANCH" -eq 0 ] \
+        && [ "$PUSHED_TREE_DIFFERS_FROM_HEAD" -eq 0 ]; then
+        echo "${YELLOW}Scratch branch detected - skipping all checks${NC}"
+        exit 0
+    fi
     if [ "$ALL_REMOTE_BRANCHES_VALID" -ne 1 ]; then
         echo "${RED}Pushed branch name must follow pattern: type/description${NC}"
         echo "   Valid types: feat, fix, chore, refactor, docs, test, ci, build, perf, style, revert, debug, dependabot"
         echo "   Example: feat/add-user-auth"
         exit 1
     fi
-    echo "${YELLOW}Pushing explicit remote ref(s) - using pushed refs for checks${NC}"
+    if [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ]; then
+        echo "${YELLOW}Pushing explicit remote ref(s) - using pushed refs for checks${NC}"
+    elif [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ] \
+        && ! echo "$BRANCH" | grep -q "^scratch/" \
+        && ! echo "$BRANCH" | grep -qE "^(feat|fix|chore|refactor|docs|test|ci|build|perf|style|revert|debug|dependabot)/"; then
+        echo "${RED}Branch name must follow pattern: type/description${NC}"
+        echo "   Valid types: feat, fix, chore, refactor, docs, test, ci, build, perf, style, revert, debug, dependabot"
+        echo "   Example: feat/add-user-auth"
+        echo "   Use scratch/ prefix for WIP branches that skip checks"
+        exit 1
+    fi
 elif [ "$BRANCH" != "develop" ] && [ "$BRANCH" != "main" ]; then
-    # Allow scratch/ prefix for WIP branches (skip all checks)
+    # Fallback when stdin is empty (direct invocation, legacy probes).
     if echo "$BRANCH" | grep -q "^scratch/"; then
         echo "${YELLOW}Scratch branch detected - skipping all checks${NC}"
         exit 0
@@ -154,7 +193,7 @@ fi
 pnpm ops guard:env-example || exit 1
 
 # 2. Determine what files are being pushed
-if [ -n "$PUSH_REFS" ] && { [ "$BRANCH" = "HEAD" ] || [ "$HAS_NON_HEAD_BRANCH" -eq 1 ] || [ "$IS_TAG_ONLY" -eq 1 ] || [ "$HAS_UNMERGED_NON_ANCESTOR_TAG" -eq 1 ]; }; then
+if [ -n "$PUSH_REFS" ] && { [ "$NON_DELETE_COUNT" -gt 0 ] || [ "$DELETE_COUNT" -gt 0 ]; }; then
     BASE_BRANCH=$(git rev-parse --verify origin/develop 2>/dev/null || git rev-parse --verify origin/main 2>/dev/null || echo "")
     CHANGED_FILES=""
     while read -r _ lsha rref rsha; do
@@ -210,6 +249,11 @@ else
             CHANGED_FILES=""
         fi
     fi
+fi
+
+if [ "$HAS_UNRESOLVABLE_REF" -eq 1 ]; then
+    echo "${RED}One or more pushed refs could not be resolved to a commit - refusing push.${NC}"
+    exit 1
 fi
 
 # 2b. Surface tracker tasks referencing files in this push (branch-level
@@ -324,11 +368,10 @@ run_python_checks() {
 # so a cloud stamp cannot vouch for it. A new blocking check added to steps 4-11
 # must also run under `scripts.quality` or `pnpm test`, or be added to the stamped
 # arm, or a stamped push skips it silently.
-# The stamp is checked per pushed ref, and when pushing a detached HEAD, a
-# non-HEAD ref, a tag-only push, or a push carrying an unmerged non-ancestor
-# tag (HAS_UNMERGED_NON_ANCESTOR_TAG) Step 2 derives
-# CHANGED_FILES/PYTHON_FILES from the pushed refs. Both guard:workflow-sync and run_python_checks inspect
-# the invoking checkout, so assert_pushed_tree_matches_head runs first here.
+# The stamp is checked per pushed ref, and whenever stdin carries refs Step 2
+# derives CHANGED_FILES/PYTHON_FILES from PUSH_REFS rather than HEAD. Both
+# guard:workflow-sync and run_python_checks inspect the invoking checkout, so
+# assert_pushed_tree_matches_head runs first here.
 if [ "$CLOUD_VERDICT" = stamped ]; then
     assert_pushed_tree_matches_head
     echo "${GREEN}A green cloud suite run covered this exact tree - skipping build, lint, test and guard steps${NC}"

@@ -802,4 +802,112 @@ else
     fail=1
 fi
 
+# PUSH_REFS judging on lsha == HEAD, scratch smuggling, tags, deletes, and
+# multi-ref pushes (TASK-678).
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" branch -m scratch/wip
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "scratch/wip pushing HEAD:refs/heads/fix/x runs turbo and exits 0" \
+    "HEAD $head_sha refs/heads/fix/x 0000000000000000000000000000000000000000" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" branch -m scratch/wip
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "scratch/wip pushing HEAD:refs/heads/scratch/wip skips all checks" \
+    "refs/heads/scratch/wip $head_sha refs/heads/scratch/wip 0000000000000000000000000000000000000000" 0 no "$repo" yes
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" branch -m scratch/wip
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "scratch/wip pushing HEAD:refs/heads/badname exits 1 without turbo" \
+    "HEAD $head_sha refs/heads/badname 0000000000000000000000000000000000000000" 1 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" config remote.origin.url "https://example.invalid/repo.git"
+git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+head_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" update-ref refs/remotes/origin/fix/probe "$head_sha"
+git -C "$repo" branch --set-upstream-to=origin/fix/probe fix/probe >/dev/null
+check_push_refs "clean-upstream fix/probe pushing HEAD:refs/heads/fix/copy runs turbo and exits 0" \
+    "HEAD $head_sha refs/heads/fix/copy 0000000000000000000000000000000000000000" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "fix/probe pushing HEAD:refs/heads/badname exits 1 without turbo" \
+    "HEAD $head_sha refs/heads/badname 0000000000000000000000000000000000000000" 1 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" checkout -q -b fix/other "$(git -C "$repo" rev-parse origin/develop)"
+mkdir -p "$repo/services/z/src"
+echo tag-other >"$repo/services/z/src/other.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "other commit for tag"
+git -C "$repo" tag -a v3.0.0-other -m "Unmerged non-HEAD tag" HEAD
+tag_sha=$(git -C "$repo" rev-parse refs/tags/v3.0.0-other)
+git -C "$repo" checkout -q fix/probe
+check_push_refs "unmerged tag pointing to non-HEAD commit exits 1 with tree mismatch" \
+    "refs/tags/v3.0.0-other $tag_sha refs/tags/v3.0.0-other 0000000000000000000000000000000000000000" 1 no "$repo"
+grep -qF 'Pushed ref tree differs from checked-out HEAD' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: missing tree-mismatch error for unmerged non-HEAD tag push"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+check_push_refs "delete-only push from fix/probe with unpushed code exits 0 without turbo" \
+    "(delete) 0000000000000000000000000000000000000000 refs/heads/old-branch $old_dev" 0 no "$repo"
+grep -qF 'No files detected in push' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: delete-only push missing 'No files detected in push'"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+old_dev=$(git -C "$repo" rev-parse origin/develop)
+check_push_refs "mixed delete and HEAD branch push runs turbo and exits 0" \
+    "$(printf '(delete) 0000000000000000000000000000000000000000 refs/heads/old-branch %s\nrefs/heads/fix/probe %s refs/heads/fix/probe 0000000000000000000000000000000000000000' "$old_dev" "$head_sha")" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" config remote.origin.url "https://example.invalid/repo.git"
+git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+head_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" update-ref refs/remotes/origin/fix/probe "$head_sha"
+git -C "$repo" branch --set-upstream-to=origin/fix/probe fix/probe >/dev/null
+check_push_refs "multi-ref push of clean-upstream fix/probe and new fix/copy at HEAD runs turbo and exits 0" \
+    "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe %s\nHEAD %s refs/heads/fix/copy 0000000000000000000000000000000000000000' "$head_sha" "$head_sha" "$head_sha")" 0 yes "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+base_dev=$(git -C "$repo" rev-parse origin/develop)
+git -C "$repo" checkout -q -b fix/other "$base_dev"
+mkdir -p "$repo/services/z/src"
+echo other-multi >"$repo/services/z/src/other.ts"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "other branch commit"
+other_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q fix/probe
+check_push_refs "multi-ref push with HEAD branch and mismatched non-HEAD branch exits 1 without turbo" \
+    "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe %s\nrefs/heads/fix/other %s refs/heads/fix/other %s' "$head_sha" "$base_dev" "$other_sha" "$base_dev")" 1 no "$repo"
+grep -qF 'Pushed ref tree differs from checked-out HEAD' "$TMPDIR_PROBE/case-$n.out" \
+    || { echo "FAIL: missing tree-mismatch error for multi-ref mismatched push"; cat "$TMPDIR_PROBE/case-$n.out"; fail=1; }
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+git -C "$repo" branch -m scratch/wip
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "multi-ref push of scratch/wip and fix/x at HEAD from scratch/wip exits 1 without turbo" \
+    "$(printf 'refs/heads/scratch/wip %s refs/heads/scratch/wip 0000000000000000000000000000000000000000\nHEAD %s refs/heads/fix/x 0000000000000000000000000000000000000000' "$head_sha" "$head_sha")" 1 no "$repo"
+
+n=$((n + 1)); repo="$TMPDIR_PROBE/case-$n"
+build_repo "$repo" "services/x/src/a.ts"
+head_sha=$(git -C "$repo" rev-parse HEAD)
+check_push_refs "multi-ref push of fix/probe and badname at HEAD exits 1 without turbo" \
+    "$(printf 'refs/heads/fix/probe %s refs/heads/fix/probe 0000000000000000000000000000000000000000\nHEAD %s refs/heads/badname 0000000000000000000000000000000000000000' "$head_sha" "$head_sha")" 1 no "$repo"
+
 exit $fail
