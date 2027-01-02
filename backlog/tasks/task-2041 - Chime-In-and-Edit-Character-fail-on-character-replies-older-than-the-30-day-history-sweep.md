@@ -3,15 +3,14 @@ id: TASK-2041
 title: >-
   Chime In and Edit Character fail on character replies older than the 30-day
   history sweep
-status: In Progress
-assignee:
-  - tzurot-b
+status: Done
+assignee: []
 created_date: '2027-01-01T19:36:44Z'
-updated_date: '2027-01-01T23:33:08Z'
+updated_date: '2027-01-02T01:16:22Z'
 field_updated_at:
-  content: '2027-01-01T19:39:50.380Z'
-  status: '2027-01-01T23:33:08.724Z'
-  assignee: '2027-01-01T23:33:08.725Z'
+  status: '2027-01-02T01:16:22.022Z'
+  assignee: '2027-01-02T01:16:22.022Z'
+  content: '2027-01-02T01:16:22.022Z'
 labels:
   - area:bot-client
   - size:M
@@ -26,6 +25,10 @@ workflow_history:
   - at: '2027-01-01T23:33:08Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-02T01:16:22Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4, 5, 6, 7]}
 ---
 
 ## Description
@@ -41,11 +44,11 @@ Acceptance: Chime In and Edit Character on a reply older than the sweep resolve 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Swept-row message whose footer carries a no-trace tag (incognito, stranger, off-record, or the legacy incognito line) chimes in incognito: footerIsIncognito path with the row absent
-- [ ] #2 Swept-row message with a footer lacking a no-trace tag chimes in NOT incognito (new behavior; today the memory check ends at incognito)
-- [ ] #3 Swept-row message with no footer at all chimes in incognito (anonymous default, ConversationalRAGService.ts:325)
-- [ ] #4 Multi-part reply: footer on the last part only — read the last part of the same reply before case 3 (build verifies the footerLines.ts multi-part shape first, then pins it)
-- [ ] #5 Reply older than the date anonymous replies first carried a tag: a footer without a tag proves nothing, so case 3 (build runs the git-history check and pins the boundary)
-- [ ] #6 Footer style off: verify what a normal reply renders under footerLines.ts style off before trusting no-footer means anonymous; pin the verified shape
-- [ ] #7 Rows that still exist keep the 2026-11-26 rulings (existing TASK-1558 tests stay green)
+- [x] #1 Swept-row message whose footer carries a no-trace tag (incognito, stranger, off-record, or the legacy incognito line) chimes in incognito: footerIsIncognito path with the row absent
+- [x] #2 Swept-row message with a footer lacking a no-trace tag chimes in NOT incognito (new behavior; today the memory check ends at incognito)
+- [x] #3 Swept-row message with no footer at all chimes in incognito (anonymous default, ConversationalRAGService.ts:325)
+- [x] #4 Multi-part reply: footer on the last part only — read the last part of the same reply before case 3 (build verifies the footerLines.ts multi-part shape first, then pins it)
+- [x] #5 Reply older than the date anonymous replies first carried a tag: a footer without a tag proves nothing, so case 3 (build runs the git-history check and pins the boundary)
+- [x] #6 Footer style off: verify what a normal reply renders under footerLines.ts style off before trusting no-footer means anonymous; pin the verified shape
+- [x] #7 Rows that still exist keep the 2026-11-26 rulings (existing TASK-1558 tests stay green)
 <!-- AC:END -->
