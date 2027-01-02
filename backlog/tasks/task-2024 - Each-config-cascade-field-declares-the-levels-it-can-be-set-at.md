@@ -1,10 +1,14 @@
 ---
 id: TASK-2024
 title: Each config cascade field declares the levels it can be set at
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - tzurot-b
 created_date: '2026-12-30T06:10:19Z'
-updated_date: '2026-12-30T06:10:19Z'
+updated_date: '2027-01-02T01:17:47Z'
+field_updated_at:
+  status: '2027-01-02T01:17:47.561Z'
+  assignee: '2027-01-02T01:17:47.561Z'
 labels:
   - area:common-types
   - size:M
@@ -12,6 +16,10 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 1982000
+workflow_history:
+  - at: '2027-01-02T01:17:47Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
