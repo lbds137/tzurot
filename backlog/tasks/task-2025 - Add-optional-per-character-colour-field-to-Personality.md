@@ -1,10 +1,14 @@
 ---
 id: TASK-2025
 title: Add optional per-character colour field to Personality
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Tzurot B
 created_date: '2026-12-30T06:27:03Z'
-updated_date: '2026-12-30T06:27:03Z'
+updated_date: '2027-01-02T08:06:35Z'
+field_updated_at:
+  status: '2027-01-02T08:06:35.744Z'
+  assignee: '2027-01-02T08:06:35.745Z'
 labels:
   - area:bot-client
   - size:S
@@ -12,6 +16,10 @@ labels:
 dependencies: []
 priority: medium
 ordinal: 1983000
+workflow_history:
+  - at: '2027-01-02T08:06:35Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

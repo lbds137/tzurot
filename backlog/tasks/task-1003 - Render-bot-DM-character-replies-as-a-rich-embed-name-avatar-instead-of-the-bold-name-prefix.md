@@ -5,13 +5,16 @@ title: >-
   bold-name prefix
 status: To Do
 assignee: []
-created_date: '2026-09-17 22:12'
-updated_date: '2026-12-30T06:27:03Z'
+created_date: '2026-09-17T22:12:00Z'
+updated_date: '2027-01-02T08:06:54Z'
+field_updated_at:
+  content: '2027-01-02T08:06:54.270Z'
 labels:
-  - 'area:bot-client'
-  - 'size:M'
-  - 'state:ready'
-dependencies: []
+  - area:bot-client
+  - size:M
+  - state:ready
+dependencies:
+  - TASK-2025
 priority: medium
 ordinal: 999000
 ---
