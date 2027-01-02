@@ -3,16 +3,25 @@ id: TASK-678
 title: >-
   pre-push gate reads HEAD, so pushing a non-checked-out branch skips every
   check
-status: To Do
-assignee: []
-created_date: '2026-08-19 10:57'
+status: In Progress
+assignee:
+  - '@tzurot-b'
+created_date: '2026-08-19T10:57:00Z'
+updated_date: '2027-01-02T06:19:49Z'
+field_updated_at:
+  status: '2027-01-02T06:19:49.211Z'
+  assignee: '2027-01-02T06:19:49.211Z'
 labels:
-  - 'area:hooks'
-  - 'size:M'
-  - 'state:ready'
+  - area:hooks
+  - size:M
+  - state:ready
 dependencies: []
 priority: medium
 ordinal: 678000
+workflow_history:
+  - at: '2027-01-02T06:19:49Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -28,5 +37,5 @@ Fix shape: git passes pre-push hooks the refs being pushed on STDIN, one line pe
 
 Watch out: the probe must exercise the not-checked-out case specifically. The current probe passes today, so a probe that pushes the branch it is standing on cannot see this bug.
 
-Acceptance: a branch with code changes pushed while checked out elsewhere runs the full gate; the existing probe still passes; a new probe case covers the not-checked-out push.
+Acceptance: a branch with code changes pushed while checked out elsewhere runs the full gate; the existing probe still passes; a new probe case covers the not-checked-out push. The hook judges pushed local SHA and target ref from PUSH_REFS whenever stdin carries refs (never loosening any push refused today), failing closed when pushed trees disagree with checked-out HEAD, with probe cases covering scratch -> HEAD:fix/x, tag pushes, deletes, and multi-ref pushes.
 <!-- SECTION:DESCRIPTION:END -->
